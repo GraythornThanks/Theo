@@ -1,0 +1,38 @@
+node_modules/
+dist/
+dist-release/
+tsconfig.tsbuildinfo
+
+# Databases & local data (never commit personal data)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+.secrets/
+*.local
+
+# Python backend
+server/.venv/
+server/.pytest_cache/
+**/__pycache__/
+*.pyc
+
+# Android / Capacitor
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks
+
+# Test artifacts & OS
+test-results/
+playwright-report/
+.DS_Store

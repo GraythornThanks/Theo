@@ -1,0 +1,307 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Icemint Contour Design System (DESIGN.md) for 日课 (shadcn/ui)
+   - Ice-white canvas #F5F8FA, borderless pure-white 8px cards
+   - Single saturated accent: Teal #2BB7BA (#3CC6C9 dark)
+   - Five quiet sibling pastels: Lavender, Cream, Ice Blue, Blush, Mint
+   - Selected / current = 1.5px Ink outline + Semibold/Bold text
+   - Sharp low radii: 4px bars, 5px icon tiles, 6px controls/chips, 8px cards
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  --background: #F5F8FA;
+  --foreground: #2A2F33;
+  --card: #FFFFFF;
+  --card-foreground: #2A2F33;
+  --popover: #FFFFFF;
+  --popover-foreground: #2A2F33;
+  --primary: #2BB7BA;
+  --primary-foreground: #FFFFFF;
+  --secondary: #FFFFFF;
+  --secondary-foreground: #2A2F33;
+  --muted: #EDF2F5;
+  --muted-foreground: #5C686E;
+  --accent: #D8EFEC;
+  --accent-foreground: #2A2F33;
+  --destructive: #C4483E;
+  --destructive-foreground: #FFFFFF;
+  --border: #E1E7EB;
+  --input: #E1E7EB;
+  --ring: #1F2326;
+
+  /* Icemint Contour specific tokens */
+  --ic-ink: #1F2326;
+  --ic-tertiary: #7C888E;
+  --ic-ring-rest: #C3CCD2;
+  --ic-tab-rest: #56626A;
+  --ic-teal-soft: #BFE9EA;
+  --ic-band: #D8EFEC;
+  --ic-disc: #FDF3E1;
+  --ic-hover: #EDF2F5;
+
+  /* Priority semantic strokes (subtle & crisp) */
+  --pri-3: #C4483E;
+  --pri-2: #C98223;
+  --pri-1: #2BB7BA;
+  --pri-0: #C3CCD2;
+
+  /* Five sibling pastels (ordered: lavender -> cream -> ice -> blush -> mint) */
+  --pastel-lavender: #E7E7F5;
+  --pastel-lavender-edge: #C8C8E6;
+  --pastel-cream: #FDF3E1;
+  --pastel-cream-edge: #EAD4AC;
+  --pastel-ice: #D9EDF0;
+  --pastel-ice-edge: #B1D7DD;
+  --pastel-blush: #FFDEDA;
+  --pastel-blush-edge: #F0BCB5;
+  --pastel-mint: #D8EFEC;
+  --pastel-mint-edge: #AFDBD6;
+
+  /* Elevation shadows */
+  --shadow-card: 0 3px 8px rgba(31, 35, 38, 0.07);
+  --shadow-bar: 0 -2px 8px rgba(31, 35, 38, 0.06);
+  --shadow-float: 0 4px 12px rgba(31, 35, 38, 0.14);
+
+  /* Radii */
+  --radius: 8px;
+  --radius-bar: 4px;
+  --radius-tile: 5px;
+  --radius-ctl: 6px;
+  --radius-card: 8px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+
+  /* Form-factor target size */
+  --target-size: 28px;
+
+  /* Scrollbar styling (no transition on scrollbar-color per WebKit bug) */
+  --scrollbar-thumb: #C3CCD2;
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--primary);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #12181B;
+  --foreground: #EEF3F5;
+  --card: #1B2428;
+  --card-foreground: #EEF3F5;
+  --popover: #1B2428;
+  --popover-foreground: #EEF3F5;
+  --primary: #3CC6C9;
+  --primary-foreground: #0D191A;
+  --secondary: #1B2428;
+  --secondary-foreground: #EEF3F5;
+  --muted: #222D33;
+  --muted-foreground: #A5B1B6;
+  --accent: #17302F;
+  --accent-foreground: #EEF3F5;
+  --destructive: #E57368;
+  --destructive-foreground: #12181B;
+  --border: #28353B;
+  --input: #28353B;
+  --ring: #EEF3F5;
+
+  --ic-ink: #EEF3F5;
+  --ic-tertiary: #7C888E;
+  --ic-ring-rest: #4B5B63;
+  --ic-tab-rest: #8F9FA6;
+  --ic-teal-soft: #1E4A4C;
+  --ic-band: #17302F;
+  --ic-disc: #253036;
+  --ic-hover: #222D33;
+
+  --pri-3: #E87D74;
+  --pri-2: #E6A94D;
+  --pri-1: #3CC6C9;
+  --pri-0: #4B5B63;
+
+  --pastel-lavender: color-mix(in oklab, #9E9FE8 16%, #1B2428);
+  --pastel-lavender-edge: color-mix(in oklab, #9E9FE8 34%, #1B2428);
+  --pastel-cream: color-mix(in oklab, #F0C77A 16%, #1B2428);
+  --pastel-cream-edge: color-mix(in oklab, #F0C77A 34%, #1B2428);
+  --pastel-ice: color-mix(in oklab, #7AC6D4 16%, #1B2428);
+  --pastel-ice-edge: color-mix(in oklab, #7AC6D4 34%, #1B2428);
+  --pastel-blush: color-mix(in oklab, #F29A90 16%, #1B2428);
+  --pastel-blush-edge: color-mix(in oklab, #F29A90 34%, #1B2428);
+  --pastel-mint: color-mix(in oklab, #6ED1C4 16%, #1B2428);
+  --pastel-mint-edge: color-mix(in oklab, #6ED1C4 34%, #1B2428);
+
+  --shadow-card: 0 3px 10px rgba(0, 0, 0, 0.32);
+  --shadow-bar: 0 -2px 10px rgba(0, 0, 0, 0.36);
+  --shadow-float: 0 6px 18px rgba(0, 0, 0, 0.48);
+
+  --scrollbar-thumb: #3B4B52;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-ic-ink: var(--ic-ink);
+  --color-ic-tertiary: var(--ic-tertiary);
+  --color-ic-ring-rest: var(--ic-ring-rest);
+  --color-ic-tab-rest: var(--ic-tab-rest);
+  --color-ic-teal-soft: var(--ic-teal-soft);
+  --color-ic-band: var(--ic-band);
+  --color-ic-hover: var(--ic-hover);
+
+  --color-pastel-lavender: var(--pastel-lavender);
+  --color-pastel-cream: var(--pastel-cream);
+  --color-pastel-ice: var(--pastel-ice);
+  --color-pastel-blush: var(--pastel-blush);
+  --color-pastel-mint: var(--pastel-mint);
+
+  --font-sans: var(--font-sans);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html {
+  height: 100%;
+  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+body {
+  height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--foreground);
+  background-color: var(--background);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  height: 100%;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
+}
+
+* {
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 4px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--ic-ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Pastel utility helpers */
+.pastel-lavender { background-color: var(--pastel-lavender); border-color: var(--pastel-lavender-edge); }
+.pastel-cream    { background-color: var(--pastel-cream);    border-color: var(--pastel-cream-edge); }
+.pastel-ice      { background-color: var(--pastel-ice);      border-color: var(--pastel-ice-edge); }
+.pastel-blush    { background-color: var(--pastel-blush);    border-color: var(--pastel-blush-edge); }
+.pastel-mint     { background-color: var(--pastel-mint);     border-color: var(--pastel-mint-edge); }
+
+/* Icemint Contour selected ring (drawn inside edge so layout never shifts) */
+.ic-selected {
+  box-shadow: inset 0 0 0 1.5px var(--ic-ink);
+}
+
+.ic-card {
+  background-color: var(--card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.ic-icon-tile {
+  border-radius: var(--radius-tile);
+  border: 1.2px solid var(--ic-ink);
+}
+
+/* Drag states */
+html.is-dragging, html.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.is-resizing-x, html.is-resizing-x * {
+  cursor: ew-resize !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.is-resizing-y, html.is-resizing-y * {
+  cursor: ns-resize !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drop-highlight {
+  box-shadow: inset 0 0 0 1.5px var(--primary) !important;
+  background-color: color-mix(in oklab, var(--primary) 10%, var(--card)) !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
