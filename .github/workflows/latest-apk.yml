@@ -1,0 +1,57 @@
+name: Keep the latest Theo APK
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: theo-release-cleanup
+
+jobs:
+  verify-and-prune:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the latest signed download before retiring older APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO/releases"
+          latest=$(gh api "$base/latest")
+          tag=$(jq -er '.tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))' <<< "$latest")
+          digest=$(jq -er '[.assets[] | select(.name | endswith(".apk"))] |
+            select(length == 1 and .[0].name == "theo.apk") | .[0].digest |
+            select(test("^sha256:[a-f0-9]{64}$"))' <<< "$latest")
+          gh release download "$tag" --pattern theo.apk
+          echo "${digest#sha256:}  theo.apk" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify theo.apk
+          "$tools/aapt" dump badging theo.apk > badging.txt
+          grep -F "package: name='com.graythorn.theo'" badging.txt | grep -F "versionName='${tag#v}'"
+
+          # Keep Git tags, drafts, unrelated assets and any newer versions.
+          gh api --paginate "$base?per_page=100" | jq -r '
+            .[] | select(.draft == false and .prerelease == false) |
+            select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$")) |
+            [.assets[] | select(.name | test("^theo([._-].*)?[.]apk$"; "i")) | .id] as $apk |
+            select($apk | length > 0) |
+            [.tag_name, .id, (.assets | length), ($apk | join(","))] | @tsv' > releases.tsv
+          while IFS=$'\t' read -r old id total ids; do
+            [[ "$old" != "$tag" && "$(printf '%s\n' "$old" "$tag" | sort -V | tail -1)" == "$tag" ]] || continue
+            [[ "$(gh api "$base/latest" --jq .tag_name)" == "$tag" ]] || exit 1
+            IFS=, read -ra assets <<< "$ids"
+            if [[ "${#assets[@]}" == "$total" ]]; then
+              gh api --method DELETE "$base/$id"
+            else
+              for asset in "${assets[@]}"; do
+                gh api --method DELETE "$base/assets/$asset"
+              done
+            fi
+          done < releases.tsv

@@ -7,13 +7,14 @@ import { defineConfig } from "vitest/config";
 
 const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8")
-) as { version?: string };
+) as { version: string; androidVersionCode: number };
 
 const APP_VERSION = pkgJson.version || "0.2.0";
-const APP_VERSION_CODE = 1;
+const APP_VERSION_CODE = pkgJson.androidVersionCode;
 
 export default defineConfig({
   base: "/",
+  build: { outDir: process.env.CAPACITOR_BUILD === "1" ? "dist-android" : "dist" },
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __APP_VERSION_CODE__: JSON.stringify(APP_VERSION_CODE),

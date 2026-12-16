@@ -1,5 +1,9 @@
 # Theo
 
+[下载最新版 Android 安装包](https://github.com/GraythornThanks/Theo/releases/latest/download/theo.apk) · [查看发布说明与校验值](https://github.com/GraythornThanks/Theo/releases/latest)
+
+首次打开时，请在登录页确认服务器地址。自建服务可在「服务器连接设置」中填写完整地址，无需追加 `/api`。Theo 使用独立的应用包名，迁移后可用原厨房账号登录。
+
 个人效率（Planner）与私厨生活（Kitchen）一体化全栈工作台，基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui (Radix UI) + Zustand v5 + IndexedDB** 与 **FastAPI + SQLModel + Alembic + SQLite WAL** 构建，支持 **Web PWA** 与 **Capacitor 7 Android APK（`com.graythorn.theo`）**。全站视觉严格遵循 [DESIGN.md](./DESIGN.md)（**Icemint Contour v2.0**）设计系统。
 
 ## 已实现功能（Phase 1–4 已完成）
@@ -68,11 +72,47 @@ pnpm dev                    # 默认监听 http://localhost:5173（代理 /api -
 
 | 变量名 | 作用 | 默认值 |
 | :--- | :--- | :--- |
-| `THEO_DATA_DIR` | 后端数据库与 `media/` 存储目录 | `../data` |
+| `THEO_DB_FILE` | 后端 SQLite 数据库文件 | `../data/theo.db` |
+| `THEO_DATA_DIR` | Compose 映射到容器 `/data` 的宿主机目录 | `./data` |
 | `THEO_SEED_DEMO` | 空库启动是否自动写入示例数据（`1` / `0`） | `1` |
 | `THEO_ADMIN_USER` / `THEO_ADMIN_PASSWORD` | 容器无人值守部署静默预建主理人账号 | 留空（走首次网页向导） |
 | `VITE_DEFAULT_SERVER_ORIGIN` | 客户端默认预填后端地址（Android 打包用） | 留空（Web 走同源 `/api`） |
 | `VITE_PUBLIC_WEB_ORIGIN` | 生成好友点菜 `/invite` 外链使用的公开域名 | 当前浏览器 `origin` |
+
+## Docker 部署与旧库迁移
+
+在与目标主机架构一致的 Linux 上准备 Web 和 Python 3.12 依赖，需要 pnpm、uv 和 pip。镜像构建使用已校验的离线依赖。API 只在 Compose 网络内提供服务，Nginx 默认监听 `18088`，可用 `THEO_WEB_PORT` 更改。生产配置关闭示例数据。
+
+```sh
+./deploy/prepare.sh
+export THEO_UID="$(id -u)" THEO_GID="$(id -g)"
+mkdir -p -m 700 data
+docker compose build
+# 迁移旧站时，先完成下方导入，再启动服务。
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:18088/api/health
+```
+
+从 liwa-kitchen 迁移时，先停止旧站写入，用 SQLite 的 `.backup` 或 Python `Connection.backup()` 生成独立快照，避免遗漏 WAL 中的记录。将快照放在仓库外，按以下命令在首次启动前导入。导入器只接受新目标文件，检查数据库完整性与外键，并保留账号、会话、访问令牌、菜谱、点菜与厨房设置。旧站本地未同步到服务器的内容需要单独导出。
+
+```sh
+docker compose run --rm --no-deps -v "/absolute/path/kitchen-backup.db:/source.db:ro" \
+    api python -m app.import_liwa /source.db /data/theo.db
+```
+
+验收时核对记录数量、聚餐明细与账号登录。若需回滚，先停止 Theo，备份新库并处理切换后的新增记录，再启动原服务。保留旧站数据目录和快照，避免用旧库直接覆盖新库。
+
+## Android 发布
+
+使用 JDK 21、Android SDK 35 与 Build Tools 35.0.0。在 `package.json` 同步递增 `version` 和 `androidVersionCode`。在仓库外的 `THEO_SIGNING_DIR` 下保管同一套发布密钥 `theo.p12`（别名 `theo`）与 `store.pass`，默认目录为 `~/.local/share/theo/android-signing`。需安全备份这两个文件才能持续发布覆盖安装包。
+
+```sh
+pnpm install --frozen-lockfile
+VITE_DEFAULT_SERVER_ORIGIN=https://theo.example.org \
+VITE_PUBLIC_WEB_ORIGIN=https://theo.example.org ./deploy/build-apk.sh
+```
+
+脚本将静态资源单独输出至 `dist-android/`，签名并验证 `dist-release/theo.apk`。推送源码后，将唯一的 `theo.apk` 附加到对应的 `v主版本.次版本.修订号` 正式 Release。发布工作流下载最新版，验证 SHA-256、签名、包名与版本，再清理较旧正式版本的 Theo APK。仅包含旧安装包的 Release 会被移除，Git 标签及其他附件保留。
 
 ## 测试与构建
 
@@ -82,7 +122,7 @@ pnpm typecheck
 pnpm test
 pnpm build
 
-# 后端全量测试（8 项：迁移 / 鉴权 / 媒体 / 效率多用户隔离 / 厨房事务 / 零信任邀约 / 示例数据清恢）
+# 后端全量测试（含 liwa-kitchen 导入、鉴权、媒体与用户隔离）
 cd server && uv run pytest -v
 ```
 
@@ -96,4 +136,4 @@ cd server && uv run pytest -v
   - ✅ **Phase 3**：效率四模块迁移、`@dnd-kit` + `Pointer Events` 跨端拖拽与云同步
   - ✅ **Phase 4**：私房厨房全模块、暗色跟做、零信任 `/invite`、统一 `/settings` 与示例数据清/恢
   - ⏳ **Phase 5**：聚餐 ↔ 日历/时间线跨模块联动与「今日安排」厨房摘要卡
-  - ⏳ **Phase 6**：Playwright E2E 验收、Capacitor 7 Android APK 工程与 Docker Compose 部署编排
+  - 🚧 **Phase 6**：已提供 Capacitor 7 Android APK 工程和 Docker Compose 部署编排，完整 Playwright E2E 验收待补充

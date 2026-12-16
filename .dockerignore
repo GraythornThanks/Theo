@@ -1,0 +1,14 @@
+*
+!server/
+server/*
+!server/app/
+!server/alembic/
+!server/alembic.ini
+!dist/
+!deploy/
+deploy/*
+!deploy/nginx.conf
+!deploy/wheels/
+**/__pycache__/
+**/*.pyc
+**/.env*

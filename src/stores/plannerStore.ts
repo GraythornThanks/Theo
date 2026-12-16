@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage, type PlannerUiPrefs } from "@/adapters/storage";
-import { defaultUI } from "@/data/seed";
 import {
   addDays,
   coversDate,
@@ -186,20 +185,20 @@ export interface PlannerStoreState {
 }
 
 function createInitialUI(): UIState {
-  const base = defaultUI();
   const prefs = storage.getPlannerUiPrefs();
+  const view = prefs.view && prefs.view !== "search" ? prefs.view : "today";
   const td = todayISO();
   const savedTheme = storage.getTheme();
   return {
-    ...base,
-    view: prefs.view && prefs.view !== "search" ? prefs.view : base.view,
-    prevView: prefs.view && prefs.view !== "search" ? prefs.view : base.prevView,
-    calView: prefs.calView ?? base.calView,
-    tlScope: prefs.tlScope ?? base.tlScope,
+    module: "tasks",
+    view,
+    prevView: view,
+    calView: prefs.calView ?? "month",
+    tlScope: prefs.tlScope ?? "all",
     tlSpan: prefs.tlSpan === 14 ? 14 : 7,
     tlOnlyMulti: Boolean(prefs.tlOnlyMulti),
     collapsed: prefs.collapsed ?? {},
-    sort: prefs.sort ?? base.sort,
+    sort: prefs.sort ?? "time",
     listMode: prefs.listMode ?? {},
     quadScope: prefs.quadScope === "week" ? "week" : "all",
     calDate: td,

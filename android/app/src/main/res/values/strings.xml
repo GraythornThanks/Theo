@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Theo</string>
+    <string name="title_activity_main">Theo</string>
+    <string name="package_name">com.graythorn.theo</string>
+    <string name="custom_url_scheme">com.graythorn.theo</string>
+</resources>

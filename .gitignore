@@ -1,6 +1,8 @@
 node_modules/
 dist/
+dist-android/
 dist-release/
+deploy/wheels/
 tsconfig.tsbuildinfo
 
 # Databases & local data (never commit personal data)
@@ -31,6 +33,10 @@ android/.gradle/
 android/local.properties
 *.keystore
 *.jks
+*.p12
+*.pass
+*.apk
+*.idsig
 
 # Test artifacts & OS
 test-results/

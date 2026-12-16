@@ -1,6 +1,7 @@
 {
   "name": "theo",
   "version": "0.2.0",
+  "androidVersionCode": 1,
   "private": true,
   "type": "module",
   "description": "Theo —— 个人效率与私厨生活一体化工作台 (React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + Zustand v5)",
@@ -11,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cap:sync": "CAPACITOR_BUILD=1 pnpm build && npx cap sync android"
+    "cap:sync": "CAPACITOR_BUILD=1 pnpm build && cap sync android"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^7.0.0",
