@@ -1,7 +1,7 @@
 # Theo —— 个人效率与私厨生活一体化应用融合计划
 
-> **文档状态**：设计规范与技术选型已定稿（待按路线图分阶段启动全栈编码）  
-> **参考基准**：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0）、[TECH_STACK.md](./TECH_STACK.md)（全栈技术选型规范）、[src/App.tsx](./src/App.tsx)（Theo 效率前端基础）、`liwa-kitchen`（私厨参考工程）
+> **文档状态**：**Phase 1–4 已全部实施并通过全量验证（37 项 Vitest + 8 项 pytest）**，当前准备进入 Phase 5（跨模块联动）与 Phase 6（多端打包与 E2E 验收）  
+> **参考基准**：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0）、[TECH_STACK.md](./TECH_STACK.md)（全栈技术选型规范）、[src/App.tsx](./src/App.tsx)、`liwa-kitchen`（本地只读私厨参考工程）
 
 ---
 
@@ -52,25 +52,28 @@ Theo/
 │   │       └── invite.py           # 微信免登录公开路由（物理隔离效率数据）
 │   ├── scripts/                    # 延后按需执行：migrate_legacy_kitchen.py（开发期不调用）
 │   └── tests/
-│       ├── test_auth_and_invite.py
+│       ├── conftest.py
+│       ├── test_migrations_and_bootstrap.py
+│       ├── test_auth_and_media.py
 │       ├── test_planner_api.py
-│       └── test_kitchen_api.py
+│       └── test_kitchen_and_invite.py
 ├── src/                            # React 19 + TS + Vite 6 + Tailwind v4 + shadcn/ui + Zustand v5
 │   ├── index.css                   # Icemint Contour v2.0 全局 Token + 物理碗/调料架/跟做深墨青主题
 │   ├── types/
 │   │   ├── auth.ts                 # AccountUser / ApiTokenRecord / UserRole
 │   │   ├── planner.ts              # Task (含 endDate, linkedEventId) / TaskList / Habit
 │   │   └── kitchen.ts              # Recipe / IngredientBowl / MealEvent / FridgeItem / ShoppingItem
+│   ├── lib/                        # dates.ts (含农历与跨日NLP) / timeline-layout.ts / utils.ts
+│   ├── data/                       # seed.ts (默认 UI 与演示数据辅助)
 │   ├── core/
-│   │   ├── planner/                # dates.ts (含农历与跨日NLP) / timeline-layout.ts
-│   │   └── kitchen/                # dict/ / seed/ / aggregator.ts / matcher.ts / parser.ts / scaler.ts / taboo.ts / timerTokens.ts / exporter.ts (v2 全站备份)
+│   │   └── kitchen/                # dict/ / aggregator.ts / matcher.ts / parser.ts / scaler.ts / taboo.ts / timerTokens.ts / formatDate.ts / exporter.ts (v2 全站备份)
 │   ├── adapters/
 │   │   ├── storage.ts              # idb-keyval (IndexedDB 快照/离线写队列) + localStorage (主题/鉴权键)
-│   │   ├── apiRepository.ts        # 统一鉴权、串行云写队列与双层本地缓存协同
+│   │   ├── apiRepository.ts        # 统一鉴权、串行云写队列（含 PATCH 浅合并）与双层本地缓存协同
 │   │   ├── device.ts               # Web WakeLock + Capacitor KeepAwake / Haptics / Notifications / 图片压缩
 │   │   └── updater.ts              # Android APK 检查与下载安装 (com.graythorn.theo.AppUpdaterPlugin)
 │   ├── stores/
-│   │   ├── authStore.ts            # 登录态、多账号、API Token、邀请令牌、忌口
+│   │   ├── authStore.ts            # 登录态、多账号、API Token、邀请令牌、忌口、示例数据清/恢
 │   │   ├── plannerStore.ts         # Zustand v5 效率 Store（乐观更新 + IndexedDB + 5 秒撤销栈）
 │   │   ├── recipeStore.ts          # 菜谱与标签
 │   │   ├── kitchenStore.ts         # 聚餐、买菜清单、三温区冰箱与设置
@@ -79,18 +82,19 @@ Theo/
 │   ├── components/
 │   │   ├── ui/                     # Icemint Contour 风格 shadcn/ui 组件族 (Radix UI)
 │   │   ├── contour/                # ContourDrawing.tsx (7 款双域标准轮廓插画)
-│   │   ├── shell/                  # TheoShell.tsx / TheoRail.tsx / GlobalTimerBar.tsx / DetailPanel.tsx
-│   │   ├── planner/                # TaskSidebar.tsx / CalendarSidebar.tsx / TodayKitchenDigest.tsx / TimelineView.tsx
+│   │   ├── shell/                  # TheoShell.tsx / TheoRail.tsx / GlobalTimerBar.tsx / DetailPanel.tsx / PlannerDialogs.tsx / ToastHost.tsx
+│   │   ├── planner/                # PlannerDndContext.tsx / TaskSidebar.tsx / CalendarSidebar.tsx / TimelineView.tsx (+ Phase 5 TodayKitchenDigest.tsx)
 │   │   └── kitchen/                # Bowls.tsx / StepHeatBadge.tsx / MealDatePicker.tsx / QuickPickComboInput.tsx
-│   └── pages/
-│       ├── public/                 # LoginPage.tsx / InvitePage.tsx (路由级懒加载拆包)
-│       ├── planner/                # TasksPage.tsx / CalendarPage.tsx / MatrixPage.tsx / HabitsPage.tsx
-│       ├── kitchen/                # RecipesPage.tsx / RecipeDetailPage.tsx / RecipeEditPage.tsx / CookModePage.tsx / TagsManagePage.tsx / EventsPage.tsx / EventMatchPage.tsx / KitchenPage.tsx
-│       └── settings/               # SettingsPage.tsx (合并外观/快捷键/账号/令牌/忌口/全站备份/APK更新)
-├── android/                        # Capacitor 7 Android 工程 (com.graythorn.theo)
-├── deploy/                         # Dockerfile / Dockerfile.api / nginx.conf / docker-compose.yml
-├── tests/                          # Vitest 效率 + 厨房双域单测
-├── e2e/                            # Playwright 端到端验收测试
+│   ├── pages/
+│   │   ├── public/                 # LoginPage.tsx / InvitePage.tsx (路由级懒加载拆包)
+│   │   ├── planner/                # TasksPage.tsx / CalendarPage.tsx / MatrixPage.tsx / HabitsPage.tsx
+│   │   ├── kitchen/                # RecipesPage.tsx / RecipeDetailPage.tsx / RecipeEditPage.tsx / CookModePage.tsx / TagsManagePage.tsx / EventsPage.tsx / EventMatchPage.tsx / KitchenPage.tsx
+│   │   └── settings/               # SettingsPage.tsx (合并外观/示例数据清恢/账号/令牌/忌口/全站备份/APK更新)
+│   └── __tests__/                  # timeline-and-dates / phase2-foundation / phase3-planner / phase4-kitchen
+├── public/                         # icon.svg / apple-touch-icon.png / pwa-192.png / pwa-512.png
+├── android/                        # （Phase 6）Capacitor 7 Android 工程 (com.graythorn.theo)
+├── deploy/                         # （Phase 6）Dockerfile / Dockerfile.api / nginx.conf / docker-compose.yml
+├── e2e/                            # （Phase 6）Playwright 端到端验收测试
 └── package.json / vite.config.ts / capacitor.config.ts / components.json / tsconfig.json
 ```
 
@@ -267,14 +271,15 @@ erDiagram
 | :--- | :--- | :--- |
 | `GET/POST /api/auth/bootstrap` | 公开（仅空库生效） | 检测是否需要首次初始化；空库且未设 `THEO_ADMIN_PASSWORD` 时在网页端创建首个 `owner` 主理人账号（创建后永久关闭） |
 | `GET /api/space/snapshot` / `POST /api/auth/login` | Session / API Token | 单次请求完成全站双域水合：返回按当前 `user_id` 隔离的 `plannerLists` / `plannerTasks` / `plannerHabits`，以及家庭共享的 `recipes` / `recipeTags` / `events` / `fridgeItems` / `shoppingItems` / `kitchenSettings` |
+| `POST /api/space/demo/clear` & `POST /api/space/demo/restore` | `require_auth` | 按范围（`scope: "all" \| "planner" \| "kitchen"`）安全清空或恢复内置示例条目，**完整保留用户自建数据**并返回最新全站快照 |
 | `POST /api/media` & `GET /api/media/{filename}` | 写需鉴权 / 读强缓存 | 菜谱成品图内容寻址落盘至 `data/media/{sha256}.jpg`，读取返回 `Cache-Control: immutable`，保障快照与 `/invite` `<80KB` 秒开 |
 | `PUT /api/planner/tasks/{task_id}` / `DELETE` | `require_auth` | 幂等 Upsert / 删除单条任务（覆盖创建、编辑、勾选、日历/时间线拖拽平移与拉伸跨日天数） |
-| `POST /api/planner/tasks/bulk` | `require_auth` | 批量写入（`mode: "upsert" \| "replace"`），支撑「顺延都挪到今天」、撤销快照恢复与批量导入 |
+| `POST /api/planner/tasks/bulk` | `require_auth` | 批量写入（`mode: "merge" \| "replace"`），支撑「顺延都挪到今天」、撤销快照恢复与批量导入 |
 | `PUT /api/planner/lists` / `DELETE /api/planner/lists/{list_id}` | `require_auth` | 保存自定义清单与分组 `sections`；删清单时归属任务自动转入 `inbox` |
 | `PUT /api/planner/habits/{habit_id}` / `POST .../bulk` / `DELETE` | `require_auth` | 幂等 Upsert / 批量恢复 / 删除习惯与每日打卡 `logs` |
-| `PUT/DELETE /api/recipes/*` & `/api/events/*` | `require_auth` | 菜谱、分类标签与聚餐饭局增删改查、截单锁定与克隆 |
-| `PUT/PATCH/DELETE /api/kitchen/shopping/*` & `POST .../restock` | `require_auth` | 行级买菜勾选、调量、按聚餐重建清单及**事务化一键入三温区冰箱** |
-| `PUT/PATCH/DELETE /api/kitchen/fridge/*` & `PUT /api/kitchen/settings` | `require_auth` | 行级冰箱入库、标临期、跨温区挪动与厨房偏好（常备调料/分区/忌口）保存 |
+| `PUT/DELETE /api/recipes/*`、`POST /api/recipes/bulk` & `/api/events/*` | `require_auth` | 菜谱（含批量合并/替换导入）、分类标签与聚餐饭局增删改查、截单锁定与克隆 |
+| `PUT/PATCH/DELETE /api/kitchen/shopping/*`、`POST .../bulk` & `POST .../restock` | `require_auth` | 行级买菜勾选、调量、按聚餐重建清单及**事务化一键入三温区冰箱** |
+| `PUT/PATCH/DELETE /api/kitchen/fridge/*`、`POST .../bulk` & `PATCH /api/kitchen/settings` | `require_auth` | 行级冰箱入库、标临期、跨温区挪动与厨房偏好（常备调料/分区/忌口）保存 |
 | `GET /api/invite` / `POST /api/invite/*` | 公开（`inviteToken`） | **严格零信任隔离**：仅查询 `recipes(is_draft=False)`、目标 `meal_events` 与忌口，从 ORM 层物理隔绝 `users` 与 `planner_*` |
 
 > [!IMPORTANT]
@@ -288,18 +293,18 @@ erDiagram
 
 | 路由分组 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| **公开路由** | `/login` | 账号密码 / `lkt_` 访问令牌登录页 |
-| **公开路由** | `/invite` | 微信群好友免登录点菜、附议、改份数、报忌口 |
+| **公开路由** | `/login` | 账号密码 / `tht_`（兼容 `lkt_`）访问令牌登录与首次初始化向导页 |
+| **公开路由** | `/invite` | 微信群好友免登录点菜、附议、改份数、报忌口（`React.lazy` 独立零信任分包） |
 | **默认入口** | `/` | 重定向至 `/tasks` |
 | **效率域** | `/tasks`、`/calendar`、`/matrix`、`/habits` | 任务（支持 `?view=`）、五视图日历（含跨日时间线 `?view=timeline&scope=`）、四象限、习惯 |
-| **厨房域** | `/recipes`、`/recipes/new`、`/recipes/:id`、`/recipes/:id/edit`、`/recipes/:id/cook`、`/tags` | 菜本浏览与筛选、物理分碗详情、编辑、全屏跟做模式（隐藏导航）、标签管理 |
-| **厨房域** | `/events`、`/events/match`、`/kitchen` | 聚餐管理与点菜、冰箱可做菜谱匹配、买菜清单与三温区虚拟冰箱（`?tab=shopping\|fridge`） |
-| **全局设置** | `/settings` | 合并外观主题、快捷键、账号安全、API 令牌、好友忌口、v2 全站备份导入导出、Android APK 检查更新 |
+| **厨房域** | `/recipes`、`/recipes/new`、`/recipes/:id`、`/recipes/:id/edit`、`/recipes/:id/cook`、`/tags` | 菜本浏览与筛选、物理分碗详情、编辑、全屏无壳暗色跟做模式（置于 `TheoShell` 之外）、标签管理 |
+| **厨房域** | `/events`、`/events/match`、`/kitchen` | 聚餐管理与点菜、聚餐选菜、买菜清单与三温区虚拟冰箱（`?tab=shopping\|fridge`） |
+| **全局设置** | `/settings`（`/manage` 自动重定向） | 合并外观主题、示例数据一键清空/恢复、账号安全、API 令牌、好友忌口、v2 全站备份导入导出、Android APK 检查更新 |
 
 ### 4.2 桌面端与移动端一体化壳层（`TheoShell`）
 
 - **桌面端（`≥768px`）**：
-  - **左侧 `72px` 分区导航轨（`TheoRail`）**：
+  - **左侧 `68px` 分区导航轨（`TheoRail`）**：
     - 顶部：`5px` 薄荷色墨框 `T` 品牌印记（右下 `#2BB7BA` 圆点）；
     - **效率区**：`任务 [1]`、`日历 [2]`（动态当日数字图标）、`四象限 [3]`、`习惯 [4]`；
     - 1px 细分割线；
@@ -308,7 +313,7 @@ erDiagram
   - **按需二级上下文侧栏（`256–268px`）**：仅在 `/tasks`（搜索、智能清单、自定义清单、过滤器、标签）与 `/calendar`（迷你月历 + 待安排拖拽池）展开；其余页面自动释放全宽画布。
   - **右侧详情面板（`384px` 内联 / `≤1180px` Radix `Sheet` 抽屉）**：承载效率域的任务详情与习惯薄荷热力图详情。
 - **移动端（`<768px`）——「效率 ⇄ 厨房」双面翻转底栏**：
-  - 底部固定白底 Tab 栏（向上柔影、无顶边线、`safe-area-inset-bottom` 适配，单项触控热区 `≥44×44px`），采用 **4 业务位 + 1 翻面键**：
+  - 底部固定白底 Tab 栏（向上柔影、无顶边线、`safe-area-inset-bottom` 适配，单项触控热区 `≥44×44px`），采用 **4 业务位 + 1 翻面键**；进入 `/recipes/*`、`/events/match`、`/tags` 等自带固定底部操作栏的二级子流时自动隐藏移动底栏，避免双层叠压：
     - **效率面**：`任务` | `日历` | `四象限` | `习惯` | **`🍳 厨房`**（后台有烹饪倒计时或待买项时亮 `#2BB7BA` 提示点，点击切至上次停留的厨房子页）
     - **厨房面**：`菜本` | `聚餐`（角标） | `采购冰箱`（角标） | `设置` | **`☑ 日程`**（点击切回上次停留的效率子页）
 - **跨页常驻 `GlobalTimerBar`**：
@@ -359,7 +364,7 @@ erDiagram
 ## 7. 全局设置、全站备份 v2 与多端交付配置
 
 1. **统一 `/settings` 页面**：将原效率设置弹窗与原私厨 `ManagePage` 合并为分组清晰的卡片页：
-   - **外观与效率**：浅色 / 深色 / 跟随系统、全局快捷键速查、效率示例数据重置（仅重置效率域，不动厨房菜谱）；
+   - **外观与效率**：浅色 / 深色 / 跟随系统、**示例数据一键清空与恢复**（支持 `全部（日程 + 厨房） / 仅日程 / 仅厨房` 范围选择，仅清理或恢复系统内置示例，完整保留用户自建数据）；
    - **厨房偏好**：好友忌口规则库、好友邀请点菜链接刷新、常备料与买菜分区设置入口；
    - **账号、服务器连接与安全**：当前登录账号、修改密码、系统账号管理、API 访问令牌（`tht_`/`lkt_`）创建与吊销、**运行时自定义后端服务器地址配置**（供 Capacitor APK / 局域网调试动态切换，源码零硬编码 IP）；
    - **全站备份与恢复（`TheoBackupBundle v2`）**：一键导出包含「效率（清单/任务/习惯）+ 厨房（菜谱/标签/聚餐/冰箱/买菜/忌口）」的完整 JSON（支持可选内联菜谱成品图 Base64，导入时自动解包落盘至 `data/media/`）；导入时兼容旧版 `liwa-kitchen` v1 JSON 备份；保留私房菜谱集 Markdown 导出；
@@ -376,14 +381,14 @@ erDiagram
 > [!TIP]
 > 每个阶段均设计为可独立编译、独立跑通测试的闭环里程碑，降低一次大改的返工风险。
 
-| 阶段 | 核心交付内容 | 阶段验收标准 |
-| :--- | :--- | :--- |
-| **Phase 1：全新后端、SQLModel 建模与 Alembic 迁移** | 在本仓库新建 `server/`（FastAPI + SQLModel / SQLAlchemy 2.0 + Alembic + `uv`）；初始化全新 `data/theo.db` 的 11 张规范化领域表与干净双域 Demo Seed（暂不迁移旧 `kitchen.db`）；实现鉴权、`/api/space/snapshot`、`/api/planner/*`、`/api/recipes/*`、`/api/events/*`、`/api/kitchen/*` 与 `/api/invite/*` | `cd server && uv run pytest` 全量通过（含 `alembic upgrade head` 迁移验证、双域 CRUD、多账号隔离与 `/invite` 越权零泄露测试） |
-| **Phase 2：设计系统、路由底座、双层缓存与 `TheoShell`** | 按 [TECH_STACK.md](./TECH_STACK.md) 合并依赖（`react-router-dom` v7、`zustand` v5、`idb-keyval`、`@dnd-kit`、Capacitor 7、`vite-plugin-pwa`）并修正 `vite.config.ts` `base: "/"`；落地 [DESIGN.md](./DESIGN.md) v2.0 CSS Token 与 `shadcn/ui` 组件族；搭建 `storage.ts`（IndexedDB + localStorage）、`apiRepository.ts` 与 Zustand Store；实现 `/login`、`TheoShell`（桌面分区左栏 + 移动端双面底栏 + 跨页 `GlobalTimerBar`） | `pnpm typecheck` 零错误；登录后自动完成全站快照水合与 IndexedDB 缓存，未登录除 `/invite` 外自动跳转 `/login` |
-| **Phase 3：效率四模块迁移、跨端拖拽升级与云同步联调** | 迁入路由版 `TasksPage`、`CalendarPage`（五视图 + 原生 `Pointer Events` 跨日泳道 `TimelineView`）、`MatrixPage`、`HabitsPage`、响应式 `DetailPanel`；将任务看板/四象限/待排池从 HTML5 DnD 升级为 `@dnd-kit`（桌面+Android 触屏）；打通乐观更新、IndexedDB 队列与 5 秒撤销云同步 | 跨日拖拽、拉伸天数、看板/四象限拖拽、快速添加、习惯打卡刷新后由全新 `theo.db` 持久还原；Vitest 效率单测全绿 |
-| **Phase 4：私厨全模块迁移与视觉重塑** | 迁入菜本（容器查询网格 + `BowlGlyphs`）、物理分碗详情、菜谱编辑（`@dnd-kit` 分碗/步骤排序）、深墨青跟做模式（`.cook-theme`）、标签、聚餐（Mint Hero Band）、冰箱配菜、买菜与三温区虚拟冰箱、路由懒加载 `/invite` 公开页及合并后的 `/settings`（含 v2 全站备份）；全面切换为 Icemint Contour v2.0 + `shadcn/ui` 组件 | 物理分碗、火候计时、行级买菜与三温区冰箱事务入库、`/invite` 微信免登录点菜完整可用；视觉完全统一无旧版搪瓷残留 |
-| **Phase 5：两大跨模块联动落地** | 实现 `MealEvent` 在日历/时间线的 Mint 原生展示、速览 `Popover` 与一键生成 2 天跨日筹备排期；在「今日安排」接入零干扰按需渲染的 `TodayKitchenDigest`（待买/临期/今明聚餐） | 新建聚餐后日历/时间线实时可见并可一键排期；买菜或标临期后「今日安排」即时浮现摘要砖并可一键直达处理 |
-| **Phase 6：全链路测试、多端打包与浏览器验收** | 合并 Vitest 双域单测与 Playwright 端到端测试；执行 `pnpm build` 生成 PWA 产物；初始化 `com.graythorn.theo` Capacitor 7 Android 工程并迁入 `AppUpdaterPlugin.java`；落地 Docker `theo-api`/`theo-web` 编排；在浏览器实测桌面 `1440×900`、移动 `390×844`、深浅与跟做模式及 `/invite` 隔离 | `pnpm test` + `pytest` + `pnpm build` 全绿；桌面与移动端全模块零控制台报错、无溢出截断 |
+| 阶段 | 状态 | 核心交付内容 | 阶段验收标准 |
+| :--- | :--- | :--- | :--- |
+| **Phase 1：全新后端、SQLModel 建模与 Alembic 迁移** | ✅ 已完成 | 在本仓库新建 `server/`（FastAPI + SQLModel / SQLAlchemy 2.0 + Alembic + `uv`）；初始化全新 `data/theo.db` 的 12 张规范化领域表与干净双域 Demo Seed（暂不迁移旧 `kitchen.db`）；实现鉴权、`/api/space/snapshot`、`/api/space/demo/{clear,restore}`、`/api/planner/*`、`/api/recipes/*`、`/api/events/*`、`/api/kitchen/*` 与 `/api/invite/*` | `cd server && uv run pytest -v` **8/8 全绿**（含 `alembic upgrade head`、双域 CRUD、多账号隔离、示例数据清恢与 `/invite` 越权零泄露测试） |
+| **Phase 2：设计系统、路由底座、双层缓存与 `TheoShell`** | ✅ 已完成 | 按 [TECH_STACK.md](./TECH_STACK.md) 合并依赖并修正 `vite.config.ts` `base: "/"`；落地 [DESIGN.md](./DESIGN.md) v2.0 CSS Token 与 `shadcn/ui` 组件族；搭建 `storage.ts`（IndexedDB + localStorage）、`apiRepository.ts` 与 Zustand v5 Stores；实现 `/login`、`TheoShell`（桌面 `68px` 左栏 + 移动端双面底栏 + 跨页 `GlobalTimerBar`） | `pnpm typecheck` 零错误；`phase2-foundation.test.ts` **10/10 全绿**；未登录除 `/invite` 外自动跳转 `/login` |
+| **Phase 3：效率四模块迁移、跨端拖拽升级与云同步联调** | ✅ 已完成 | 迁入路由版 `TasksPage`、`CalendarPage`（五视图 + 原生 `Pointer Events` 跨日泳道 `TimelineView`）、`MatrixPage`、`HabitsPage`、响应式 `DetailPanel`；将任务看板/四象限/待排池从 HTML5 DnD 升级为 `@dnd-kit`（桌面+触屏）；打通乐观更新、IndexedDB 队列与 5 秒撤销云同步并退役旧 `useAppStore` | `timeline-and-dates`（8/8）+ `phase3-planner`（6/6）全绿；跨日拖拽、拉伸天数、看板/四象限拖拽刷新后由 `theo.db` 持久还原 |
+| **Phase 4：私厨全模块迁移与视觉重塑** | ✅ 已完成 | 迁入菜本（容器查询网格 + `.card-stretched` + `BowlGlyphs`）、物理分碗详情、菜谱编辑（`@dnd-kit` 分碗/步骤排序 + `POST /api/media`）、无导航暗色跟做（`.cook-theme`）、标签、聚餐（Mint Hero Band + Blush 忌口预警）、选菜、买菜与三温区虚拟冰箱（事务入库）、独立懒加载 `/invite` 公开页及 5 卡片 `/settings`（含示例数据一键清/恢与 v2 全站备份） | `phase4-kitchen.test.ts` **13/13 全绿**（前端合计 **37/37**）；`InvitePage-*.js` 独立 `11.69 kB` 分包零 `plannerStore`/`TheoShell` 泄漏；视觉完全统一无旧版搪瓷残留 |
+| **Phase 5：两大跨模块联动落地** | ⏳ 待实施 | 实现 `MealEvent` 在日历/时间线的 Mint 原生展示、速览 `Popover` 与一键生成 2 天跨日筹备排期；在「今日安排」接入零干扰按需渲染的 `TodayKitchenDigest`（待买/临期/今明聚餐） | 新建聚餐后日历/时间线实时可见并可一键排期；买菜或标临期后「今日安排」即时浮现摘要砖并可一键直达处理 |
+| **Phase 6：全链路测试、多端打包与浏览器验收** | ⏳ 待实施 | 补齐 Playwright 端到端测试；执行 `pnpm build` 生成 PWA 产物；初始化 `com.graythorn.theo` Capacitor 7 Android 工程并迁入 `AppUpdaterPlugin.java`；落地 Docker `theo-api`/`theo-web` 编排；在浏览器实测桌面 `1440×900`、移动 `390×844`、深浅与跟做模式及 `/invite` 隔离 | `pnpm test` + `pytest` + `pnpm build` + Playwright 全绿；桌面与移动端全模块零控制台报错、无溢出截断 |
 
 ---
 

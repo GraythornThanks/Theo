@@ -132,11 +132,12 @@ deployment:
 | **`localStorage`** | `theo.theme`、`theo.auth.*`、`theo.server.origin`、`theo.ui.prefs`、`theo.invite.nickname` | 同步读取、严格 `<2KB` | 主题偏好（供 `index.html` 内联脚本在 React 挂载前同步注入 `.dark`，零白屏闪烁）、会话 Token 与基础用户信息、客户端运行时自定义服务器地址（APK/局域网调试）、侧栏/移动翻面记忆、好友点菜昵称 |
 | **`IndexedDB`（`idb-keyval`）** | `theo:snapshot:planner`、`theo:snapshot:kitchen`、`theo:sync:queue` | 异步大容量（数十至数百 MB） | 全站双域快照缓存（含多张压缩 JPEG 成品图 DataURL，彻底告别 `localStorage` 5MB `QuotaExceededError`）、持久化离线待同步写队列 |
 
-**乐观更新与同步流转：**
-1. 用户触发变更（勾选任务、拖拽跨日条、勾选买菜项、标记临期）→ 同步更新 Zustand 内存（`<1ms` 响应 UI），并在需要时向撤销栈压入 `5s` 逆向操作快照；
-2. 异步写入 `idb-keyval` 快照缓存，并将幂等 REST 请求（`PUT / PATCH / DELETE`）追加至持久化 `theo:sync:queue`；
-3. `apiRepository` 串行消费写队列（对同一实体的高频连续拖拽变更做 `250ms` 去重合并），断网或切后台时队列滞留 IndexedDB，网络恢复或切回前台自动续传；
-4. 登录后通过单次 `GET /api/space/snapshot` 拉取最新双域状态，若本地队列为空则水合并刷新 IndexedDB 缓存。
+**乐观更新、Store 绑定模式与同步流转：**
+1. **React 19 + Zustand v5 绑定规范**：所有核心领域 Store（`authStore` / `plannerStore` / `recipeStore` / `kitchenStore` / `timerStore`）均通过 `zustand/vanilla` 的 `createStore` + `React.useSyncExternalStore(api.subscribe, () => sel(api.getState()), () => sel(api.getState()))` 封装，确保在 Vitest `renderToStaticMarkup` 服务端静态快照测试中也能准确读取 `.setState()` 后的实时状态；
+2. 用户触发变更（勾选任务、拖拽跨日条、勾选买菜项、标记临期）→ 同步更新 Zustand 内存（`<1ms` 响应 UI），并在需要时向撤销栈压入 `5s` 逆向操作快照；
+3. 异步写入 `idb-keyval` 快照缓存，并将幂等 REST 请求（`PUT / PATCH / DELETE`）追加至持久化 `theo:sync:queue`；
+4. `apiRepository` 串行消费写队列（同一实体的重复键位原地去重合并；同键 `PATCH` 变更如离线修改 `kitchen:settings` 中的 `pantryStaples` 与 `friendTaboos` 会做对象浅合并，互不覆盖），断网或切后台时队列滞留 IndexedDB，网络恢复或切回前台自动续传；
+5. 登录后通过单次 `GET /api/space/snapshot` 拉取最新双域状态，若本地队列为空则水合并刷新 IndexedDB 缓存。
 
 ### 3.4 跨端拖拽双引擎（`@dnd-kit` + 原生 `Pointer Events`）
 
@@ -182,13 +183,13 @@ PRAGMA cache_size = -32000;
 - **SQLite 关键配置**：在 `env.py` 中强制开启 `render_as_batch=True`（SQLite 原生 `ALTER TABLE` 不支持直接删列/改约束，Batch 模式通过临时表安全重建）。
 - **启动自动化**：Docker 容器启动入口与本地 `dev` 启动前自动执行 `alembic upgrade head`，严禁在业务代码中散落手写 `ALTER TABLE`。
 
-### 4.4 零历史包袱的全新规范化领域表设计（11 张核心表）
+### 4.4 零历史包袱的全新规范化领域表设计（12 张核心表）
 
 摆脱旧版 `liwa-kitchen` 的 `space_kv` 万能键值堆砌与 `data_json` 双存后，全新 `data/theo.db` 采用清晰的领域关系模型：
 
 | 所属域 | 表名 | 数据隔离粒度 | 核心字段与结构说明 |
 | :--- | :--- | :--- | :--- |
-| **鉴权域** | `users` | 全局 | `id`, `username` (UNIQUE), `role` (`owner`/`member`), `password_salt`, `password_hash`, `created_at`, `updated_at` |
+| **鉴权域** | `users` | 全局 | `id`, `username` (UNIQUE), `role` (`owner`/`member`), `password_salt`, `password_hash`, `planner_initialized` (bool，防清空后复生示例), `created_at`, `updated_at` |
 | **鉴权域** | `sessions` | 按 `user_id` | `id`, `user_id` (FK), `token_hash` (UNIQUE), `expires_at`, `created_at`, `last_seen_at` |
 | **鉴权域** | `api_tokens` | 按 `user_id` | `id`, `user_id` (FK), `name`, `token_prefix`, `token_hash` (UNIQUE), `expires_at`, `last_used_at`, `revoked_at` |
 | **效率域** | `planner_lists` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `sections` (JSON `list[str]`), `sort_order`, `updated_at` |
@@ -219,9 +220,9 @@ PRAGMA cache_size = -32000;
 - 数据库 `recipes.cover_image` 仅保存轻量相对 URL `/api/media/{sha256}.jpg`，读取接口 `GET /api/media/{filename}` 返回 `Cache-Control: public, max-age=31536000, immutable`，确保 `GET /api/space/snapshot` 与微信 `/api/invite` 的 JSON 体积始终保持 `<80KB` 毫秒级秒开；
 - 导出 `TheoBackupBundle v2` 全站备份时支持按需内联媒体 Base64，导入备份时自动解包还原至 `data/media/` 并重写引用路径。
 
-### 4.7 历史数据延后迁移策略（Deferred Migration Policy）
+### 4.7 示例数据生命周期与历史数据延后迁移策略
 
-- **开发期零迁移**：Phase 1–6 全程运行在全新 `data/theo.db` 上，空库启动时自动注入精简双域 Demo Seed（示例任务/清单/习惯 + 示例分碗菜谱/饭局/冰箱项），避免被旧库历史脏数据拖慢 Schema 迭代与测试编写。
+- **开发期零迁移与安全示例数据管理**：Phase 1–6 全程运行在全新 `data/theo.db` 上，空库启动时自动注入精简双域 Demo Seed（示例任务/清单/习惯 + 示例分碗菜谱/饭局/冰箱项），避免被旧库历史脏数据拖慢 Schema 迭代与测试编写；同时提供 `POST /api/space/demo/clear` 与 `POST /api/space/demo/restore`（支持 `all | planner | kitchen` 范围，精准操作内置示例条目、完整保留用户自建数据）。
 - **未来单向迁移预留**：仅在用户后续明确提出「开始迁移旧厨房数据」时，再编写并执行独立的 `server/scripts/migrate_legacy_kitchen.py`（读取 `liwa-kitchen/data/kitchen.db` 或 v1 备份 JSON，经 Pydantic Schema 清洗后幂等写入全新 SQLModel 表，不修改任何主业务代码）。
 
 ---
