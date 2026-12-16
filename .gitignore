@@ -36,3 +36,6 @@ android/local.properties
 test-results/
 playwright-report/
 .DS_Store
+
+# Local read-only reference project & deferred migration source
+/liwa-kitchen/

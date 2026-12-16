@@ -2,12 +2,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ==========================================================================
-   Icemint Contour Design System (DESIGN.md) for 日课 (shadcn/ui)
+   Icemint Contour v2.0 Design System (DESIGN.md) for Theo (Planner × Kitchen)
    - Ice-white canvas #F5F8FA, borderless pure-white 8px cards
    - Single saturated accent: Teal #2BB7BA (#3CC6C9 dark)
    - Five quiet sibling pastels: Lavender, Cream, Ice Blue, Blush, Mint
-   - Selected / current = 1.5px Ink outline + Semibold/Bold text
-   - Sharp low radii: 4px bars, 5px icon tiles, 6px controls/chips, 8px cards
+   - Selected / current = 1.5px Ink inset outline + Semibold/Bold text
+   - Sharp low radii: 4px bars, 5px icon tiles/bowl rims, 6px controls/chips, 8px cards
+   - Kitchen tactile geometry: U-shaped prep bowls, 1.5px Ink seasoning shelf,
+     6px inline timer chips, and Deep Kettle Slate .cook-theme immersion mode
    ========================================================================== */
 
 :root {
@@ -43,7 +45,7 @@
   --ic-disc: #FDF3E1;
   --ic-hover: #EDF2F5;
 
-  /* Priority semantic strokes (subtle & crisp) */
+  /* Shared priority & stove thermal semantics */
   --pri-3: #C4483E;
   --pri-2: #C98223;
   --pri-1: #2BB7BA;
@@ -81,7 +83,7 @@
   /* Form-factor target size */
   --target-size: 28px;
 
-  /* Scrollbar styling (no transition on scrollbar-color per WebKit bug) */
+  /* Scrollbar styling */
   --scrollbar-thumb: #C3CCD2;
   --scrollbar-track: transparent;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -193,7 +195,7 @@
 
 html {
   height: 100%;
-  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
 }
 
 body {
@@ -206,6 +208,7 @@ body {
   background-color: var(--background);
   overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #root {
@@ -218,6 +221,15 @@ h1, h2, h3 {
 
 p, li {
   text-wrap: pretty;
+}
+
+img, video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
 }
 
 * {
@@ -247,6 +259,24 @@ p, li {
   border-radius: 6px;
 }
 
+/* Safe-area & scroll utilities */
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-bottom-bar {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Pastel utility helpers */
 .pastel-lavender { background-color: var(--pastel-lavender); border-color: var(--pastel-lavender-edge); }
 .pastel-cream    { background-color: var(--pastel-cream);    border-color: var(--pastel-cream-edge); }
@@ -270,23 +300,292 @@ p, li {
   border: 1.2px solid var(--ic-ink);
 }
 
-/* Drag states */
+/* Stretched-link card pattern (modern-web-guidance: card) */
+.card-stretched {
+  position: relative;
+}
+.card-stretched .card-link {
+  text-decoration: none;
+  color: inherit;
+}
+.card-stretched .card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+.card-stretched .card-action {
+  position: relative;
+  z-index: 1;
+}
+
+/* ==========================================================================
+   Kitchen Domain Tactile Geometry (DESIGN.md §7)
+   ========================================================================== */
+
+/* Physical Prep Bowl: 5px Ink-outlined pastel rim + U-shaped white vessel */
+.bowl {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+}
+
+.bowl-rim {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-block-size: 1.85rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-tile);
+  border: 1.2px solid var(--ic-ink);
+  background-color: var(--pastel-ice);
+  color: var(--foreground);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  line-height: 1.1;
+  transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;
+}
+
+.bowl-blush .bowl-rim { background-color: var(--pastel-blush); }
+.bowl-cream .bowl-rim { background-color: var(--pastel-cream); }
+.bowl-ice .bowl-rim { background-color: var(--pastel-ice); }
+.bowl-lavender .bowl-rim { background-color: var(--pastel-lavender); }
+
+.bowl-body {
+  margin-inline: 0.25rem;
+  margin-top: -2px;
+  padding: 0.875rem 0.75rem 1.5rem;
+  background-color: var(--card);
+  border: 1.2px solid var(--ic-ink);
+  border-top: none;
+  border-radius: 0 0 50% 50% / 0 0 2.375rem 2.375rem;
+  flex: 1;
+  min-block-size: 4.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0.3rem;
+  transition: background-color 0.24s ease-out, border-color 0.24s ease-out;
+}
+
+.bowl-item {
+  line-height: 1.4;
+  font-size: 0.90625rem;
+}
+.bowl-item b {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.bowl-item small {
+  margin-left: 0.25rem;
+  font-size: 0.78125rem;
+  color: var(--muted-foreground);
+}
+
+.bowl.is-ready .bowl-rim {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--ic-ink);
+}
+.bowl.is-ready .bowl-body {
+  background-color: var(--pastel-mint);
+}
+
+/* Tiny bowl silhouettes for recipe grid cards */
+.bowl-glyphs {
+  display: inline-flex;
+  gap: 2.5px;
+  align-items: flex-end;
+}
+.bowl-glyph {
+  display: inline-block;
+  inline-size: 11px;
+  block-size: 6px;
+  border-radius: 0 0 6px 6px;
+  background-color: currentColor;
+}
+
+/* Seasoning Shelf: 1.5px Ink ground line + standing Cream bottle labels */
+.shelf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1.5px solid var(--ic-ink);
+}
+.shelf-item {
+  padding: 0.25rem 0.625rem;
+  border-radius: 5px 5px 2px 2px;
+  background-color: var(--pastel-cream);
+  border: 1px solid var(--pastel-cream-edge);
+  color: var(--foreground);
+  font-size: 0.84375rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* Inline step timer chip (6px crisp radius — never pill) */
+.time-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.08rem 0.5rem;
+  margin-inline: 0.2rem;
+  border-radius: var(--radius-ctl);
+  font-size: 0.875em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--ic-teal-soft);
+  color: var(--foreground);
+  border: 1px solid var(--pastel-mint-edge);
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: opacity 0.15s ease-out, background-color 0.15s ease-out;
+}
+.time-chip.is-running {
+  background-color: var(--pri-3);
+  color: #FFFFFF;
+  border-color: var(--pri-3);
+}
+.time-chip.is-paused {
+  background-color: var(--pastel-cream);
+  color: var(--pri-2);
+  border-color: var(--pri-2);
+}
+
+/* Adaptive container-query recipe grid */
+.recipes-grid-container {
+  container: recipes / inline-size;
+}
+.recipes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+@container recipes (inline-size > 40rem) {
+  .recipes-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+@container recipes (inline-size > 60rem) {
+  .recipes-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.recipe-card-item:nth-child(n + 13) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 128px;
+}
+
+/* ==========================================================================
+   Stove-Side Immersion Exception: Deep Kettle Slate (.cook-theme)
+   Forced dark color-scheme with explicit background, color & accent-color
+   ========================================================================== */
+.cook-theme {
+  color-scheme: only dark;
+  --cook-bg: #0F191C;
+  --cook-surface: #18262B;
+  --cook-surface-active: #1F3138;
+  --cook-border: #2B4048;
+  --cook-ink: #F2F7F8;
+  --cook-muted: #9EB0B6;
+  --cook-accent: #3CC6C9;
+  --cook-on-accent: #0A1819;
+  --cook-ready-bg: #163836;
+  --cook-ready-border: #2D6E6B;
+  --cook-fire: #E05247;
+  --cook-simmer: #E6A94D;
+
+  background-color: var(--cook-bg);
+  color: var(--cook-ink);
+  accent-color: var(--cook-accent);
+}
+.cook-theme .bowl-rim {
+  background-color: var(--cook-surface-active);
+  border-color: var(--cook-border);
+  color: var(--cook-ink);
+}
+.cook-theme .bowl-body {
+  background-color: var(--cook-surface);
+  border-color: var(--cook-border);
+}
+.cook-theme .bowl-item b {
+  color: var(--cook-ink);
+}
+.cook-theme .bowl-item small {
+  color: var(--cook-muted);
+}
+.cook-theme .bowl.is-ready .bowl-rim {
+  background-color: var(--cook-accent);
+  color: var(--cook-on-accent);
+  border-color: var(--cook-accent);
+}
+.cook-theme .bowl.is-ready .bowl-body {
+  background-color: var(--cook-ready-bg);
+  border-color: var(--cook-ready-border);
+}
+.cook-theme .time-chip {
+  background-color: #EEF3F5;
+  color: #0F191C;
+  border-color: #EEF3F5;
+}
+.cook-theme .time-chip.is-running {
+  background-color: var(--cook-fire);
+  color: #FFFFFF;
+  border-color: var(--cook-fire);
+}
+.cook-theme .time-chip.is-paused {
+  background-color: #2B2415;
+  color: var(--cook-simmer);
+  border-color: var(--cook-simmer);
+}
+
+/* Drag states & handle-scoped touch action */
+.drag-handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.kanban-column {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px auto 520px;
+}
+
+@supports not (content-visibility: auto) {
+  .kanban-column {
+    contain: layout style paint;
+  }
+}
+
 html.is-dragging, html.is-dragging * {
   cursor: grabbing !important;
-  user-select: none;
   -webkit-user-select: none;
+  user-select: none;
 }
 
 html.is-resizing-x, html.is-resizing-x * {
   cursor: ew-resize !important;
-  user-select: none;
   -webkit-user-select: none;
+  user-select: none;
 }
 
 html.is-resizing-y, html.is-resizing-y * {
   cursor: ns-resize !important;
-  user-select: none;
   -webkit-user-select: none;
+  user-select: none;
 }
 
 .drop-highlight {
@@ -296,6 +595,17 @@ html.is-resizing-y, html.is-resizing-y * {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bowl.is-ready .bowl-body {
+    animation: bowl-settle 0.24s ease-out;
+  }
+  @keyframes bowl-settle {
+    from {
+      transform: scaleY(0.97);
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlmodel import Session, delete, select
+
+from ..config import Settings
+from ..deps import get_session, get_settings, require_auth
+from ..models import MealEventRecord
+from ..schemas import ActiveEventRequest, MealEventPayload, SaveEventsRequest
+from ..security import generate_id, iso_now
+from ..seed import ensure_kitchen_settings
+from ..services import AuthContext, serialize_event
+
+router = APIRouter(prefix="/api/events", tags=["events"])
+
+
+def _upsert_event_record(
+    session: Session,
+    event_id: str,
+    body: MealEventPayload,
+    fallback_order: int = 0,
+) -> MealEventRecord:
+    now = iso_now()
+    existing = session.get(MealEventRecord, event_id)
+    dishes = [dict(d) for d in (body.orderedDishes or []) if isinstance(d, dict)]
+    meal_date = body.mealDate.strip() or date.today().isoformat()
+    headcount = max(1, int(body.headcount or 4))
+
+    if existing:
+        existing.event_type = body.eventType or "gathering"
+        existing.title = body.title.strip() or existing.title
+        existing.meal_date = meal_date
+        existing.meal_slot = body.mealSlot or "晚餐"
+        existing.headcount = headcount
+        existing.status = body.status or "open"
+        existing.ordered_dishes = dishes
+        if body.sortOrder is not None:
+            existing.sort_order = body.sortOrder
+        existing.updated_at = now
+        session.add(existing)
+        return existing
+
+    rec = MealEventRecord(
+        id=event_id,
+        event_type=body.eventType or "gathering",
+        title=body.title.strip() or "好友聚餐",
+        meal_date=meal_date,
+        meal_slot=body.mealSlot or "晚餐",
+        headcount=headcount,
+        status=body.status or "open",
+        ordered_dishes=dishes,
+        sort_order=body.sortOrder if body.sortOrder is not None else fallback_order,
+        created_at=body.createdAt or date.today().isoformat(),
+        updated_at=now,
+    )
+    session.add(rec)
+    return rec
+
+
+@router.get("")
+def list_events(
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    rows = session.exec(
+        select(MealEventRecord).order_by(MealEventRecord.sort_order, MealEventRecord.meal_date.desc())
+    ).all()
+    kcfg = ensure_kitchen_settings(session, settings)
+    return {
+        "ok": True,
+        "events": [serialize_event(e) for e in rows],
+        "activeEventId": kcfg.active_event_id,
+    }
+
+
+# MUST be declared before PUT /{event_id}
+@router.put("/active")
+def set_active_event(
+    body: ActiveEventRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    kcfg = ensure_kitchen_settings(session, settings)
+    kcfg.active_event_id = body.activeEventId.strip()
+    kcfg.updated_at = iso_now()
+    session.add(kcfg)
+    session.commit()
+    return {"ok": True, "activeEventId": kcfg.active_event_id}
+
+
+@router.put("/{event_id}")
+def upsert_event(
+    event_id: str,
+    body: MealEventPayload,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    eid = event_id.strip()
+    if not eid:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的聚餐 ID"})
+    rec = _upsert_event_record(session, eid, body)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "event": serialize_event(rec)})
+
+
+@router.delete("/{event_id}")
+def delete_event(
+    event_id: str,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    eid = event_id.strip()
+    existing = session.get(MealEventRecord, eid)
+    if existing:
+        session.delete(existing)
+        kcfg = ensure_kitchen_settings(session, settings)
+        if kcfg.active_event_id == eid:
+            next_open = session.exec(
+                select(MealEventRecord)
+                .where(MealEventRecord.id != eid, MealEventRecord.status != "done")
+                .order_by(MealEventRecord.sort_order, MealEventRecord.meal_date.desc())
+            ).first()
+            kcfg.active_event_id = next_open.id if next_open else ""
+            kcfg.updated_at = iso_now()
+            session.add(kcfg)
+        session.commit()
+    return {"ok": True}
+
+
+@router.put("")
+def save_events(
+    body: SaveEventsRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    if body.events is not None:
+        incoming_ids: set[str] = set()
+        for idx, item in enumerate(body.events):
+            eid = (item.id or "").strip() or generate_id("evt")
+            incoming_ids.add(eid)
+            _upsert_event_record(session, eid, item, fallback_order=idx)
+
+        existing_all = session.exec(select(MealEventRecord)).all()
+        for rec in existing_all:
+            if rec.id not in incoming_ids:
+                session.delete(rec)
+
+    if body.activeEventId is not None:
+        kcfg = ensure_kitchen_settings(session, settings)
+        kcfg.active_event_id = body.activeEventId.strip()
+        kcfg.updated_at = iso_now()
+        session.add(kcfg)
+
+    session.commit()
+    rows = session.exec(
+        select(MealEventRecord).order_by(MealEventRecord.sort_order, MealEventRecord.meal_date.desc())
+    ).all()
+    kcfg = ensure_kitchen_settings(session, settings)
+    return {
+        "ok": True,
+        "events": [serialize_event(e) for e in rows],
+        "activeEventId": kcfg.active_event_id,
+    }

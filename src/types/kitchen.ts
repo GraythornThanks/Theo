@@ -1,0 +1,215 @@
+import type { AccountUser, AuthType, UserRole } from "./auth";
+import type { Habit, Task, TaskList } from "./planner";
+
+export type IngredientRole = "main" | "sub" | "seasoning";
+
+export type AisleCategory =
+  | "蔬果区"
+  | "肉禽蛋"
+  | "水产区"
+  | "豆制品冷藏"
+  | "粮油调味"
+  | "酒水零食其他"
+  | (string & {});
+
+export interface IngredientDictEntry {
+  standardName: string;
+  aliases: string[];
+  category: AisleCategory;
+  defaultUnit: string;
+  defaultShelfDays: number;
+  isDefaultStaple: boolean;
+}
+
+/**
+ * 按“碗”组织的备菜分组：需要提前切配或兑成碗汁的食材
+ */
+export interface IngredientBowl {
+  id: string;
+  name: string;
+  items: string[];
+}
+
+export interface RecipeIngredient {
+  rawName: string;
+  standardName: string;
+  category: AisleCategory;
+  amount: number | null;
+  unit: string;
+  amountText?: string;
+  role: IngredientRole;
+}
+
+export const STEP_HEAT_OPTIONS = [
+  "大火",
+  "中火",
+  "小火",
+  "中小火",
+  "大火转小火",
+  "大火转中火",
+  "中火转小火",
+  "关火",
+] as const;
+
+export type StepHeat = (typeof STEP_HEAT_OPTIONS)[number] | (string & {});
+
+export interface RecipeStep {
+  stepNo: number;
+  text: string;
+  heat?: StepHeat;
+  timerSeconds?: number;
+  imageFileId?: string;
+  inlineIngredients?: string[];
+}
+
+export interface Recipe {
+  id: string;
+  title: string;
+  coverImage?: string | null;
+  isPublicDemo?: boolean;
+  isSignature?: boolean;
+  isDraft?: boolean;
+  baseServings?: number;
+  cookMinutes?: number;
+  tags: string[];
+  ingredientBowls: IngredientBowl[];
+  condiments?: string[];
+  ingredients: RecipeIngredient[];
+  steps: RecipeStep[];
+  note?: string;
+  pinnedTip?: string;
+  sortOrder?: number;
+  updatedAt?: string;
+}
+
+export type MealSlot = "早餐" | "午餐" | "下午茶" | "晚餐" | "宵夜" | "夜宵" | "家宴聚餐";
+
+export type EventStatus = "open" | "locked" | "done";
+
+export interface OrderedDish {
+  recipeId: string;
+  portions?: number;
+  servings?: number;
+  orderedBy: string;
+  note?: string;
+}
+
+export interface MealEvent {
+  id: string;
+  eventType: "daily" | "gathering" | (string & {});
+  title: string;
+  mealDate: string; // YYYY-MM-DD
+  mealSlot: MealSlot | (string & {});
+  headcount?: number;
+  orderedDishes: OrderedDish[];
+  status: EventStatus;
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StorageZone = "冷藏" | "冷冻" | "常温";
+
+export const STORAGE_ZONES: readonly StorageZone[] = ["冷藏", "冷冻", "常温"] as const;
+
+export interface FridgeItem {
+  id: string;
+  standardName: string;
+  category: AisleCategory;
+  zone?: StorageZone;
+  urgent?: boolean;
+  note?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  expireDate?: string | null;
+  updatedAt?: string;
+}
+
+export interface ShoppingItem {
+  id: string;
+  standardName: string;
+  category: AisleCategory;
+  totalAmount?: number | null;
+  unit: string;
+  displayAmount: string;
+  sources: string[];
+  isStaple: boolean;
+  isManual?: boolean;
+  nonStockable?: boolean;
+  inFridgeHint?: string | null;
+  checked: boolean;
+  sortOrder?: number;
+  updatedAt?: string;
+}
+
+export interface KitchenSettings {
+  activeEventId: string;
+  inviteToken: string;
+  pantryStaples: string[];
+  aisleCategories: string[];
+  ingredientZoneMap: Record<string, string>;
+  quickMiscItems: string[];
+  quickFridgePicks: Record<string, string[]>;
+  friendTaboos: string[];
+  updatedAt?: string;
+}
+
+export interface SpaceSnapshotPayload {
+  ok: boolean;
+  authenticated: boolean;
+  role: UserRole;
+  user: AccountUser;
+  authType: AuthType;
+  token?: string;
+  expiresAt?: string;
+  needsBootstrap?: boolean;
+  // Planner domain
+  plannerInitialized: boolean;
+  plannerLists: TaskList[];
+  plannerTasks: Task[];
+  plannerHabits: Habit[];
+  // Kitchen domain
+  recipes: Recipe[];
+  tags: string[];
+  recipeTags: string[];
+  events: MealEvent[];
+  activeEventId: string;
+  fridgeItems: FridgeItem[];
+  shoppingItems: ShoppingItem[];
+  kitchenSettings: KitchenSettings;
+  inviteToken: string;
+  pantryStaples: string[];
+  aisleCategories: string[];
+  ingredientZoneMap: Record<string, string>;
+  quickMiscItems: string[];
+  quickFridgePicks: Record<string, string[]>;
+  friendTaboos: string[];
+}
+
+export interface KitchenSnapshotCache {
+  recipes: Recipe[];
+  tags: string[];
+  events: MealEvent[];
+  activeEventId: string;
+  fridgeItems: FridgeItem[];
+  shoppingItems: ShoppingItem[];
+  pantryStaples: string[];
+  aisleCategories: string[];
+  ingredientZoneMap: Record<string, string>;
+  quickMiscItems: string[];
+  quickFridgePicks: Record<string, string[]>;
+  friendTaboos: string[];
+  cachedAt: string;
+}
+
+export interface InviteBootstrapPayload {
+  ok: boolean;
+  message?: string;
+  role?: UserRole;
+  inviteToken?: string;
+  event?: MealEvent | null;
+  events?: MealEvent[];
+  recipes?: Recipe[];
+  tags?: string[];
+  friendTaboos?: string[];
+}

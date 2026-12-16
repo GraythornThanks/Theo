@@ -12,8 +12,9 @@
 
 ## 演进路线与文档
 
-- 视觉设计规范：[DESIGN.md](./DESIGN.md)
-- 全栈融合与私厨模块接入计划：[THEO_PLAN.md](./THEO_PLAN.md)（FastAPI + SQLite 云端同步、92 道分碗私房菜本、聚餐微信点菜与日历联动、今日厨房摘要、PWA & Android APK）
+- 视觉设计规范：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0 双域融合版）
+- 技术选型与架构规范：[TECH_STACK.md](./TECH_STACK.md)（React 19 + Zustand v5 + IndexedDB + `@dnd-kit` + FastAPI + SQLModel + Alembic + Capacitor 7）
+- 全栈融合与实施计划：[THEO_PLAN.md](./THEO_PLAN.md)（全新领域建模、物理分碗私房菜本、聚餐微信点菜与日历联动、今日厨房摘要、PWA & Android APK）
 
 ## 本地开发
 

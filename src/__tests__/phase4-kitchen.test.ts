@@ -1,0 +1,605 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiRepository } from "@/adapters/apiRepository";
+import { storage } from "@/adapters/storage";
+import {
+  APP_PACKAGE_ID,
+  compareSemver,
+  isRemoteNewer,
+  resolvePublicOrigin,
+} from "@/adapters/updater";
+import { AppRoutes } from "@/App";
+import { aggregateShoppingList } from "@/core/kitchen/aggregator";
+import {
+  classifyShoppingMisc,
+  DEFAULT_PANTRY_STAPLES,
+  normalizeIngredient,
+} from "@/core/kitchen/dict/ingredients";
+import {
+  buildFullBackupJson,
+  formatRecipesToMarkdown,
+  parseBackupPayload,
+} from "@/core/kitchen/exporter";
+import { formatMealDate } from "@/core/kitchen/formatDate";
+import { matchRecipesByFridge } from "@/core/kitchen/matcher";
+import {
+  deriveIngredientsFromBowls,
+  extractStepHeat,
+  extractTimerSeconds,
+  parseRecipeText,
+} from "@/core/kitchen/parser";
+import { detectRecipeTabooConflicts } from "@/core/kitchen/taboo";
+import { buildStepSegments } from "@/core/kitchen/timerTokens";
+import { InvitePage } from "@/pages/public/InvitePage";
+import { useAuthStore } from "@/stores/authStore";
+import { useKitchenStore } from "@/stores/kitchenStore";
+import { usePlannerStore } from "@/stores/plannerStore";
+import { useRecipeStore } from "@/stores/recipeStore";
+import { formatClock, useTimerStore } from "@/stores/timerStore";
+import { useToastStore } from "@/stores/toastStore";
+import type { MealEvent, Recipe } from "@/types/kitchen";
+
+const originalFetch = globalThis.fetch;
+
+function makeSampleRecipe(overrides: Partial<Recipe> = {}): Recipe {
+  const bowls = overrides.ingredientBowls ?? [
+    { id: "b1", name: "主料", items: ["牛腩 600g 切大块", "白萝卜 1根 滚刀块"] },
+    { id: "b2", name: "料头", items: ["生姜 5片", "大蒜 4瓣"] },
+    { id: "b3", name: "调料", items: ["柱侯酱 2大勺", "蚝油 1勺", "生抽 1勺"] },
+  ];
+  return {
+    id: "rec-brisket",
+    title: "广式柱侯酱焖牛腩",
+    isSignature: true,
+    isDraft: false,
+    tags: ["🐮 牛肉", "🥣 汤羹"],
+    ingredientBowls: bowls,
+    ingredients: deriveIngredientsFromBowls(bowls),
+    steps: [
+      {
+        stepNo: 1,
+        text: "牛腩冷水下锅焯水 5 分钟撇浮沫。",
+        heat: "大火",
+        timerSeconds: 300,
+      },
+      {
+        stepNo: 2,
+        text: "加柱侯酱炒香后冲开水，大火转小火慢焖 45 分钟。",
+        heat: "大火转小火",
+        timerSeconds: 2700,
+      },
+    ],
+    note: "柱侯酱小火炒香最关键",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeSampleEvent(recipeId = "rec-brisket"): MealEvent {
+  return {
+    id: "evt-1",
+    eventType: "gathering",
+    title: "周六老友小聚",
+    mealDate: "2026-12-19",
+    mealSlot: "晚餐",
+    headcount: 4,
+    status: "open",
+    orderedDishes: [{ recipeId, portions: 2, orderedBy: "主理人", note: "少放点油" }],
+  };
+}
+
+function setAuthedOwner() {
+  useAuthStore.setState({
+    authenticated: true,
+    initialized: true,
+    needsBootstrap: false,
+    loading: false,
+    user: { id: "usr-1", username: "owner", role: "owner" },
+    role: "owner",
+    authType: "session",
+    inviteToken: "inv_demo_token",
+    friendTaboos: [],
+  });
+}
+
+beforeEach(async () => {
+  storage.resetMemoryStorageForTests();
+  await apiRepository.clearSyncQueue();
+  usePlannerStore.getState().resetStore();
+  useRecipeStore.getState().resetStore();
+  useKitchenStore.getState().resetStore();
+  useTimerStore.getState().resetStore();
+  useToastStore.getState().clear();
+  useAuthStore.setState({
+    authenticated: false,
+    initialized: true,
+    needsBootstrap: false,
+    loading: false,
+    user: null,
+    role: "guest",
+    authType: null,
+    inviteToken: "",
+    friendTaboos: [],
+    apiTokens: [],
+    users: [],
+  });
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+});
+
+describe("Phase 4 Kitchen Core Engines", () => {
+  it("normalizes ingredients, classifies misc items, and parses free-form recipe text", () => {
+    expect(normalizeIngredient("番茄").category).toBe("蔬果区");
+    expect(normalizeIngredient("鸡粉").isDefaultStaple).toBe(true);
+    expect(classifyShoppingMisc("厨房纸").nonStockable).toBe(true);
+    expect(classifyShoppingMisc("冰可乐").category).toBe("酒水零食其他");
+
+    const raw = [
+      "番茄炒蛋",
+      "【主料】",
+      "番茄 2个 切块",
+      "鸡蛋 3个 打散",
+      "【调料】",
+      "食盐 1小勺、白糖 半勺",
+      "步骤：",
+      "1. 【大火】热油下蛋液划散盛出，约 30 秒。",
+      "2. 中火煸炒番茄 3 分钟出汁，回锅蛋块翻匀出锅。",
+    ].join("\n");
+
+    const parsed = parseRecipeText(raw);
+    expect(parsed.title).toBe("番茄炒蛋");
+    expect(parsed.ingredientBowls).toHaveLength(2);
+    expect(parsed.steps).toHaveLength(2);
+    expect(parsed.steps[0].heat).toBe("大火");
+    expect(parsed.steps[0].timerSeconds).toBe(30);
+    expect(parsed.steps[1].heat).toBe("中火");
+    expect(parsed.steps[1].timerSeconds).toBe(180);
+    expect(extractStepHeat("大火转小火慢炖")).toBe("大火转小火");
+    expect(extractTimerSeconds("小火焖15分钟")).toBe(900);
+  });
+
+  it("extracts inline timer tokens and detects taboo conflicts accurately", () => {
+    const recipe = makeSampleRecipe();
+    const segs = buildStepSegments(recipe.steps[0]);
+    const timerSeg = segs.find((s) => s.type === "timer");
+    expect(timerSeg).toBeDefined();
+    if (timerSeg?.type === "timer") {
+      expect(timerSeg.seconds).toBe(300);
+    }
+
+    // Seafood taboo ignores 蚝油 unless 蚝 is explicitly mentioned
+    expect(detectRecipeTabooConflicts(recipe, ["小明：海鲜过敏"])).toHaveLength(0);
+    // Beef taboo catches 牛腩
+    const beefHits = detectRecipeTabooConflicts(recipe, ["小红：不吃牛肉"]);
+    expect(beefHits).toHaveLength(1);
+    expect(beefHits[0].person).toBe("小红");
+    expect(beefHits[0].matchedItems.some((m) => m.includes("牛"))).toBe(true);
+  });
+
+  it("matches fridge items with null quantity and aggregates shopping list cleanly", () => {
+    const recipe = makeSampleRecipe();
+    // Backend SQLModel returns null for unset quantity/unit/note/expireDate
+    const fridge = [
+      {
+        id: "fr-1",
+        standardName: "牛腩",
+        category: "肉禽蛋",
+        zone: "冷冻" as const,
+        urgent: true,
+        quantity: null,
+        unit: null,
+        note: null,
+        expireDate: null,
+      },
+      {
+        id: "fr-2",
+        standardName: "白萝卜",
+        category: "蔬果区",
+        zone: "冷藏" as const,
+        urgent: false,
+        quantity: null,
+        unit: null,
+        note: "1根",
+        expireDate: null,
+      },
+    ];
+
+    const matches = matchRecipesByFridge([recipe], fridge, DEFAULT_PANTRY_STAPLES);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].status).toBe("ready");
+    expect(matches[0].usesExpiringSoon).toBe(true);
+
+    const shop = aggregateShoppingList(
+      [{ recipe, portions: 2 }],
+      DEFAULT_PANTRY_STAPLES,
+      fridge,
+    );
+    const brisketShop = shop.find((i) => i.standardName === "牛腩");
+    expect(brisketShop?.displayAmount).toBe("1200g");
+    expect(brisketShop?.inFridgeHint).toBe("冰箱冷冻已有");
+    const radishShop = shop.find((i) => i.standardName === "白萝卜");
+    expect(radishShop?.inFridgeHint).toBe("冰箱已有 1根");
+  });
+
+  it("exports & parses unified Theo v2, legacy kitchen v1, raw Recipe[], and legacy Planner v1 backups", () => {
+    const recipe = makeSampleRecipe();
+    const jsonV2 = buildFullBackupJson({
+      planner: { lists: [], tasks: [], habits: [] },
+      recipes: [recipe],
+      tags: ["🐮 牛肉"],
+      pantryStaples: ["食盐"],
+      friendTaboos: ["小明：不吃香菜"],
+    });
+    const parsedV2 = parseBackupPayload(jsonV2);
+    expect(parsedV2.ok).toBe(true);
+    expect(parsedV2.format).toBe("theo-v2");
+    expect(parsedV2.recipes).toHaveLength(1);
+    expect(parsedV2.planner).toBeDefined();
+
+    // Legacy kitchen v1
+    const parsedKitchenV1 = parseBackupPayload(
+      JSON.stringify({ version: 1, recipes: [recipe], tags: ["🐮 牛肉"] }),
+    );
+    expect(parsedKitchenV1.ok).toBe(true);
+    expect(parsedKitchenV1.format).toBe("kitchen-v1");
+
+    // Raw Recipe[]
+    const parsedArray = parseBackupPayload(JSON.stringify([recipe]));
+    expect(parsedArray.ok).toBe(true);
+    expect(parsedArray.format).toBe("recipes-array");
+
+    // Legacy Planner v1
+    const parsedPlannerV1 = parseBackupPayload(
+      JSON.stringify({ v: 1, lists: [], tasks: [], habits: [] }),
+    );
+    expect(parsedPlannerV1.ok).toBe(true);
+    expect(parsedPlannerV1.format).toBe("planner-v1");
+
+    // Markdown export
+    const md = formatRecipesToMarkdown([recipe]);
+    expect(md).toContain("# Theo 私房食谱集");
+    expect(md).toContain("## 广式柱侯酱焖牛腩 `招牌`");
+  });
+
+  it("checks updater semver comparison and zero hardcoded origin", () => {
+    expect(APP_PACKAGE_ID).toBe("com.graythorn.theo");
+    expect(compareSemver("0.3.0", "0.2.0")).toBe(1);
+    expect(
+      isRemoteNewer(
+        {
+          version: "0.3.0",
+          versionCode: 2,
+          tag: "v0.3.0",
+          fileName: "theo-v0.3.0.apk",
+          apkUrl: "/downloads/theo-v0.3.0.apk",
+          latestUrl: "/downloads/theo.apk",
+          githubReleaseUrl: "",
+          githubPageUrl: "",
+          source: "cloud",
+        },
+        { versionName: "0.2.0", versionCode: 1, canInstallPackages: true },
+      ),
+    ).toBe(true);
+    expect(resolvePublicOrigin()).not.toContain("134.175.43.231");
+    expect(formatMealDate("2026-12-19")).toContain("12月19日");
+  });
+});
+
+describe("Phase 4 API Repository & Kitchen Stores", () => {
+  it("shallow-merges coalesced offline PATCH mutations on kitchen:settings and keeps enterInvite zero-trust", async () => {
+    storage.setAuthToken("ths_owner_token");
+    const failFetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    globalThis.fetch = failFetch as unknown as typeof fetch;
+
+    await apiRepository.patchKitchenSettings({ pantryStaples: ["食盐", "生抽"] });
+    await apiRepository.flushQueue();
+    await apiRepository.patchKitchenSettings({ friendTaboos: ["小明：不吃葱"] });
+    await apiRepository.flushQueue();
+
+    const queued = await storage.getSyncQueue();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].body).toEqual({
+      pantryStaples: ["食盐", "生抽"],
+      friendTaboos: ["小明：不吃葱"],
+    });
+
+    // Zero-trust enterInvite must NOT attach Authorization header even when owner token is stored
+    const inviteFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, recipes: [], tags: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = inviteFetch as unknown as typeof fetch;
+
+    await apiRepository.enterInvite("inv_public_token", "evt-1");
+    const headers = inviteFetch.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers?.Authorization).toBeUndefined();
+  });
+
+  it("supports kitchen shopping rebuild, offline restock fallback, and recipe timer toggling", async () => {
+    const recipe = makeSampleRecipe();
+    const evt = makeSampleEvent(recipe.id);
+    useRecipeStore.setState({ recipes: [recipe], loaded: true });
+    useKitchenStore.setState({ events: [evt], activeEventId: evt.id });
+
+    useKitchenStore.getState().rebuildShoppingFromEvent(evt.id);
+    const items = useKitchenStore.getState().shoppingItems.filter((i) => !i.isStaple);
+    expect(items.length).toBeGreaterThan(0);
+
+    // Check first item and restock (offline local path since no auth token set)
+    useKitchenStore.getState().toggleShoppingCheck(items[0].id);
+    const res = await useKitchenStore.getState().restockCheckedToFridge();
+    expect(res.addedCount).toBe(1);
+    expect(useKitchenStore.getState().fridgeItems.length).toBe(1);
+
+    // Timer store tapRecipeTimeTag
+    await useTimerStore.getState().tapRecipeTimeTag({
+      recipeId: recipe.id,
+      recipeTitle: recipe.title,
+      stepNo: 1,
+      segKey: "s1-tm-0",
+      label: "5分钟",
+      seconds: 300,
+    });
+    const activeTimer = useTimerStore.getState().getTimer(recipe.id, "s1-tm-0");
+    expect(activeTimer?.remainingSec).toBe(300);
+    expect(formatClock(300)).toBe("05:00");
+    useTimerStore.getState().togglePause(activeTimer!.key);
+    expect(useTimerStore.getState().getTimer(recipe.id, "s1-tm-0")?.paused).toBe(true);
+  });
+});
+
+describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
+  beforeEach(() => {
+    setAuthedOwner();
+    const recipe = makeSampleRecipe();
+    const evt = makeSampleEvent(recipe.id);
+    useRecipeStore.setState({
+      recipes: [recipe],
+      managedTags: ["🐮 牛肉", "🥣 汤羹"],
+      loaded: true,
+    });
+    useKitchenStore.setState({
+      events: [evt],
+      activeEventId: evt.id,
+      fridgeItems: [
+        {
+          id: "fr-1",
+          standardName: "牛腩",
+          category: "肉禽蛋",
+          zone: "冷冻",
+          urgent: true,
+          quantity: null,
+          unit: null,
+          note: "600g",
+        },
+      ],
+      shoppingItems: [
+        {
+          id: "shop-radish",
+          standardName: "白萝卜",
+          category: "蔬果区",
+          totalAmount: 2,
+          unit: "根",
+          displayAmount: "2根",
+          sources: ["广式柱侯酱焖牛腩×2"],
+          isStaple: false,
+          isManual: false,
+          nonStockable: false,
+          checked: false,
+        },
+      ],
+    });
+    useAuthStore.setState({ friendTaboos: ["小红：不吃牛肉"] });
+  });
+
+  it("renders /recipes with semantic <search> and stretched-link <article> cards", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/recipes"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(html).toContain("<search");
+    expect(html).toContain("card-stretched");
+    expect(html).toContain("card-link");
+    expect(html).toContain("广式柱侯酱焖牛腩");
+  });
+
+  it("renders /recipes/:id detail countertop and chromeless /recipes/:id/cook dark mode", () => {
+    const detailHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/recipes/rec-brisket"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(detailHtml).toContain("广式柱侯酱焖牛腩");
+    expect(detailHtml).toContain("time-chip");
+    expect(detailHtml).toContain("大火转小火");
+    expect(detailHtml).toContain("开始跟做");
+
+    const cookHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/recipes/rec-brisket/cook"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(cookHtml).toContain("cook-theme");
+    expect(cookHtml).toContain("出锅完成");
+    expect(cookHtml).not.toContain('aria-label="主导航"');
+  });
+
+  it("renders /events with Mint Hero Band and taboo conflict alert, plus /events/match and /tags", () => {
+    const eventsHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/events"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(eventsHtml).toContain("周六老友小聚");
+    expect(eventsHtml).toContain("碰到了朋友的忌口");
+    expect(eventsHtml).toContain("生成买菜清单");
+
+    const matchHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/events/match"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(matchHtml).toContain("选菜");
+    expect(matchHtml).toContain("选好了，回聚餐");
+
+    const tagsHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/tags"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(tagsHtml).toContain("新建分类");
+    expect(tagsHtml).toContain("🐮 牛肉");
+  });
+
+  it("renders /kitchen?tab=shopping and /kitchen?tab=fridge plus unified /settings", () => {
+    const shopHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/kitchen?tab=shopping"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(shopHtml).toContain("白萝卜");
+    expect(shopHtml).toContain("家里的调料");
+
+    const fridgeHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/kitchen?tab=fridge"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(fridgeHtml).toContain("冷冻");
+    expect(fridgeHtml).toContain("牛腩");
+    expect(fridgeHtml).toContain("用冰箱里的能做");
+
+    const settingsHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/settings"] },
+        React.createElement(AppRoutes),
+      ),
+    );
+    expect(settingsHtml).toContain("外观与效率");
+    expect(settingsHtml).toContain("清空示例数据");
+    expect(settingsHtml).toContain("恢复示例数据");
+    expect(settingsHtml).toContain("厨房偏好与邀约链接");
+    expect(settingsHtml).toContain("全站备份与导出");
+    expect(settingsHtml).toContain("账号与云端同步");
+    expect(settingsHtml).toContain("客户端版本与更新");
+  });
+
+  it("calls /space/demo/clear and /space/demo/restore via authStore and hydrates all stores", async () => {
+    storage.setAuthToken("ths_owner_token");
+    const mockSnap = (withDemo: boolean) => ({
+      ok: true,
+      authenticated: true,
+      role: "owner",
+      user: { id: "usr-1", username: "owner", role: "owner" },
+      authType: "session",
+      plannerInitialized: true,
+      plannerLists: withDemo
+        ? [{ id: "life", name: "生活", emoji: "🌿", pastel: "mint", sections: [] }]
+        : [],
+      plannerTasks: withDemo
+        ? [
+            {
+              id: "t-demo-prep",
+              title: "筹备聚餐",
+              list: "life",
+              section: null,
+              date: "2026-12-16",
+              endDate: null,
+              time: null,
+              dur: 60,
+              pri: 2,
+              tags: [],
+              notes: "",
+              items: [],
+              done: false,
+              doneAt: null,
+              created: "2026-12-16",
+              order: 0,
+            },
+          ]
+        : [],
+      plannerHabits: [],
+      recipes: withDemo ? [makeSampleRecipe()] : [],
+      tags: ["🐮 牛肉"],
+      recipeTags: ["🐮 牛肉"],
+      events: withDemo ? [makeSampleEvent()] : [],
+      activeEventId: withDemo ? "evt-1" : "",
+      fridgeItems: [],
+      shoppingItems: [],
+      kitchenSettings: {
+        activeEventId: withDemo ? "evt-1" : "",
+        inviteToken: "inv_demo",
+        pantryStaples: ["食盐"],
+        aisleCategories: ["蔬果区"],
+        ingredientZoneMap: {},
+        quickMiscItems: ["水"],
+        quickFridgePicks: {},
+        friendTaboos: [],
+      },
+      inviteToken: "inv_demo",
+      pantryStaples: ["食盐"],
+      aisleCategories: ["蔬果区"],
+      ingredientZoneMap: {},
+      quickMiscItems: ["水"],
+      quickFridgePicks: {},
+      friendTaboos: [],
+    });
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      const isRestore = String(url).includes("/space/demo/restore");
+      return Promise.resolve(
+        new Response(JSON.stringify(mockSnap(isRestore)), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as unknown as typeof fetch;
+
+    const clearedOk = await useAuthStore.getState().clearDemoData("all");
+    expect(clearedOk).toBe(true);
+    expect(useRecipeStore.getState().recipes).toHaveLength(0);
+    expect(usePlannerStore.getState().tasks).toHaveLength(0);
+
+    const restoredOk = await useAuthStore.getState().restoreDemoData("all");
+    expect(restoredOk).toBe(true);
+    expect(useRecipeStore.getState().recipes).toHaveLength(1);
+    expect(usePlannerStore.getState().tasks).toHaveLength(1);
+  });
+
+  it("renders zero-trust <InvitePage /> without TheoRail or planner chrome", () => {
+    const inviteHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ["/invite?event=evt-1&token=inv_test"] },
+        React.createElement(InvitePage),
+      ),
+    );
+    expect(inviteHtml).toContain("Theo 私房厨房");
+    expect(inviteHtml).not.toContain('aria-label="主导航"');
+  });
+});

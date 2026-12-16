@@ -1,0 +1,525 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlmodel import Session, delete, select
+
+from ..deps import get_session, require_auth
+from ..models import MealEventRecord, PlannerHabit, PlannerList, PlannerTask, User
+from ..schemas import (
+    BulkHabitsRequest,
+    BulkTasksRequest,
+    HabitPayload,
+    SaveListsRequest,
+    TaskListPayload,
+    TaskPatchRequest,
+    TaskPayload,
+)
+from ..security import generate_id, iso_now
+from ..seed import seed_planner_for_user
+from ..services import (
+    AuthContext,
+    normalize_string_list,
+    serialize_habit,
+    serialize_list,
+    serialize_task,
+)
+
+router = APIRouter(prefix="/api/planner", tags=["planner"])
+
+
+def _sanitize_linked_event_id(session: Session, linked_event_id: str | None) -> str | None:
+    if not linked_event_id:
+        return None
+    clean = linked_event_id.strip()
+    if not clean:
+        return None
+    return clean if session.get(MealEventRecord, clean) is not None else None
+
+
+def _upsert_task_record(session: Session, user_id: str, task_id: str, body: TaskPayload) -> PlannerTask:
+    now = iso_now()
+    existing = session.get(PlannerTask, (user_id, task_id))
+    linked_id = _sanitize_linked_event_id(session, body.linkedEventId)
+    start_date = body.resolved_start_date()
+    end_date = body.resolved_end_date()
+    if end_date and start_date and end_date < start_date:
+        end_date = start_date
+
+    if existing:
+        existing.title = body.title
+        existing.list_id = body.resolved_list_id()
+        existing.section = body.section
+        existing.start_date = start_date
+        existing.end_date = end_date
+        existing.start_time = body.resolved_start_time()
+        existing.duration_min = body.resolved_duration()
+        existing.priority = body.resolved_priority()
+        existing.tags = normalize_string_list(body.tags)
+        existing.notes = body.notes
+        existing.subtasks = body.resolved_subtasks()
+        existing.done = bool(body.done)
+        existing.done_at = body.doneAt if existing.done else None
+        existing.linked_event_id = linked_id
+        existing.sort_order = body.resolved_order()
+        existing.updated_at = now
+        session.add(existing)
+        return existing
+
+    rec = PlannerTask(
+        user_id=user_id,
+        id=task_id,
+        list_id=body.resolved_list_id(),
+        section=body.section,
+        title=body.title,
+        notes=body.notes,
+        start_date=start_date,
+        end_date=end_date,
+        start_time=body.resolved_start_time(),
+        duration_min=body.resolved_duration(),
+        priority=body.resolved_priority(),
+        done=bool(body.done),
+        done_at=body.doneAt if body.done else None,
+        linked_event_id=linked_id,
+        tags=normalize_string_list(body.tags),
+        subtasks=body.resolved_subtasks(),
+        sort_order=body.resolved_order(),
+        created_at=(body.created or body.createdAt or now[:10]),
+        updated_at=now,
+    )
+    session.add(rec)
+    return rec
+
+
+def _upsert_habit_record(
+    session: Session,
+    user_id: str,
+    habit_id: str,
+    body: HabitPayload,
+    fallback_order: int = 0,
+) -> PlannerHabit:
+    now = iso_now()
+    existing = session.get(PlannerHabit, (user_id, habit_id))
+    target = max(1, int(body.target or 1))
+    order = body.resolved_order() if (body.order is not None or body.sortOrder is not None) else fallback_order
+    logs = body.resolved_logs()
+
+    if existing:
+        existing.name = body.name.strip() or existing.name
+        existing.emoji = body.emoji or "✨"
+        existing.pastel = body.pastel or "mint"
+        existing.target = target
+        existing.unit = body.unit or ""
+        existing.note = body.note or ""
+        existing.logs = dict(logs)
+        existing.sort_order = order
+        existing.updated_at = now
+        session.add(existing)
+        return existing
+
+    rec = PlannerHabit(
+        user_id=user_id,
+        id=habit_id,
+        name=body.name.strip() or "新习惯",
+        emoji=body.emoji or "✨",
+        pastel=body.pastel or "mint",
+        target=target,
+        unit=body.unit or "",
+        note=body.note or "",
+        logs=dict(logs),
+        sort_order=order,
+        updated_at=now,
+    )
+    session.add(rec)
+    return rec
+
+
+# ── Lists ──────────────────────────────────────────────────────────────────────
+
+
+@router.get("/lists")
+def get_lists(
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    rows = session.exec(
+        select(PlannerList)
+        .where(PlannerList.user_id == auth.user_id)
+        .order_by(PlannerList.sort_order, PlannerList.id)
+    ).all()
+    return {"ok": True, "lists": [serialize_list(x) for x in rows]}
+
+
+@router.put("/lists")
+def save_lists(
+    body: SaveListsRequest,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    now = iso_now()
+    incoming_ids: set[str] = set()
+    for idx, item in enumerate(body.lists):
+        lid = item.id.strip() or generate_id("lst")
+        if lid == "inbox":
+            continue
+        incoming_ids.add(lid)
+        existing = session.get(PlannerList, (auth.user_id, lid))
+        sections = normalize_string_list(item.sections)
+        sort_order = item.sortOrder if item.sortOrder is not None else idx
+        if existing:
+            existing.name = item.name.strip() or existing.name
+            existing.emoji = item.emoji or "📋"
+            existing.pastel = item.pastel or "ice"
+            existing.sections = sections
+            existing.sort_order = sort_order
+            existing.updated_at = now
+            session.add(existing)
+        else:
+            session.add(
+                PlannerList(
+                    user_id=auth.user_id,
+                    id=lid,
+                    name=item.name.strip() or "未命名清单",
+                    emoji=item.emoji or "📋",
+                    pastel=item.pastel or "ice",
+                    sections=sections,
+                    sort_order=sort_order,
+                    updated_at=now,
+                )
+            )
+
+    existing_all = session.exec(
+        select(PlannerList).where(PlannerList.user_id == auth.user_id)
+    ).all()
+    removed_ids = [r.id for r in existing_all if r.id not in incoming_ids]
+    for r in existing_all:
+        if r.id not in incoming_ids:
+            session.delete(r)
+
+    if removed_ids:
+        orphans = session.exec(
+            select(PlannerTask).where(
+                PlannerTask.user_id == auth.user_id,
+                PlannerTask.list_id.in_(removed_ids),
+            )
+        ).all()
+        for t in orphans:
+            t.list_id = "inbox"
+            t.section = None
+            t.updated_at = now
+            session.add(t)
+
+    session.commit()
+    rows = session.exec(
+        select(PlannerList)
+        .where(PlannerList.user_id == auth.user_id)
+        .order_by(PlannerList.sort_order, PlannerList.id)
+    ).all()
+    return {"ok": True, "lists": [serialize_list(x) for x in rows]}
+
+
+@router.put("/lists/{list_id}")
+def upsert_list(
+    list_id: str,
+    body: TaskListPayload,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    lid = list_id.strip()
+    if not lid or lid == "inbox":
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的清单 ID"})
+
+    now = iso_now()
+    existing = session.get(PlannerList, (auth.user_id, lid))
+    sections = normalize_string_list(body.sections)
+    if existing:
+        existing.name = body.name.strip() or existing.name
+        existing.emoji = body.emoji or "📋"
+        existing.pastel = body.pastel or "ice"
+        existing.sections = sections
+        if body.sortOrder is not None:
+            existing.sort_order = body.sortOrder
+        existing.updated_at = now
+        session.add(existing)
+        rec = existing
+    else:
+        rec = PlannerList(
+            user_id=auth.user_id,
+            id=lid,
+            name=body.name.strip() or "未命名清单",
+            emoji=body.emoji or "📋",
+            pastel=body.pastel or "ice",
+            sections=sections,
+            sort_order=body.sortOrder if body.sortOrder is not None else 0,
+            updated_at=now,
+        )
+        session.add(rec)
+
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "list": serialize_list(rec)})
+
+
+@router.delete("/lists/{list_id}")
+def delete_list(
+    list_id: str,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    lid = list_id.strip()
+    now = iso_now()
+    existing = session.get(PlannerList, (auth.user_id, lid))
+    if existing:
+        session.delete(existing)
+
+    tasks = session.exec(
+        select(PlannerTask).where(
+            PlannerTask.user_id == auth.user_id,
+            PlannerTask.list_id == lid,
+        )
+    ).all()
+    for t in tasks:
+        t.list_id = "inbox"
+        t.section = None
+        t.updated_at = now
+        session.add(t)
+
+    session.commit()
+    return {"ok": True}
+
+
+# ── Tasks ──────────────────────────────────────────────────────────────────────
+
+
+@router.get("/tasks")
+def get_tasks(
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    rows = session.exec(
+        select(PlannerTask)
+        .where(PlannerTask.user_id == auth.user_id)
+        .order_by(PlannerTask.sort_order, PlannerTask.created_at)
+    ).all()
+    return {"ok": True, "tasks": [serialize_task(x) for x in rows]}
+
+
+@router.put("/tasks/{task_id}")
+def upsert_task(
+    task_id: str,
+    body: TaskPayload,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    tid = task_id.strip()
+    if not tid:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的任务 ID"})
+    rec = _upsert_task_record(session, auth.user_id, tid, body)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "task": serialize_task(rec)})
+
+
+@router.patch("/tasks/{task_id}")
+def patch_task(
+    task_id: str,
+    body: TaskPatchRequest,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    rec = session.get(PlannerTask, (auth.user_id, task_id.strip()))
+    if not rec:
+        return JSONResponse(status_code=404, content={"ok": False, "message": "未找到该任务"})
+
+    fields = body.model_fields_set
+    if "title" in fields and body.title is not None:
+        rec.title = body.title
+    if "list" in fields or "listId" in fields:
+        val = body.list if "list" in fields else body.listId
+        rec.list_id = (val or "inbox").strip() or "inbox"
+    if "section" in fields:
+        rec.section = body.section
+    if "date" in fields or "startDate" in fields:
+        val = body.date if "date" in fields else body.startDate
+        rec.start_date = val.strip() if isinstance(val, str) and val.strip() else None
+    if "endDate" in fields:
+        rec.end_date = body.endDate.strip() if isinstance(body.endDate, str) and body.endDate.strip() else None
+    if "time" in fields or "startTime" in fields:
+        val = body.time if "time" in fields else body.startTime
+        rec.start_time = val.strip() if isinstance(val, str) and val.strip() else None
+    if "dur" in fields or "durationMin" in fields:
+        val = body.dur if "dur" in fields else body.durationMin
+        if val is not None and val > 0:
+            rec.duration_min = int(val)
+    if "pri" in fields or "priority" in fields:
+        val = body.pri if "pri" in fields else body.priority
+        if val is not None:
+            rec.priority = max(0, min(3, int(val)))
+    if "tags" in fields and body.tags is not None:
+        rec.tags = normalize_string_list(body.tags)
+    if "notes" in fields and body.notes is not None:
+        rec.notes = body.notes
+    if "items" in fields or "subtasks" in fields:
+        raw = body.items if "items" in fields else body.subtasks
+        rec.subtasks = [
+            {"id": str(i.get("id") or f"sub-{idx + 1}"), "text": str(i.get("text") or ""), "done": bool(i.get("done", False))}
+            for idx, i in enumerate(raw or [])
+            if isinstance(i, dict)
+        ]
+    if "done" in fields and body.done is not None:
+        rec.done = bool(body.done)
+        if not rec.done:
+            rec.done_at = None
+        elif "doneAt" not in fields and not rec.done_at:
+            rec.done_at = iso_now()[:10]
+    if "doneAt" in fields:
+        rec.done_at = body.doneAt
+    if "linkedEventId" in fields:
+        rec.linked_event_id = _sanitize_linked_event_id(session, body.linkedEventId)
+    if "order" in fields or "sortOrder" in fields:
+        val = body.order if "order" in fields else body.sortOrder
+        if val is not None:
+            rec.sort_order = float(val)
+
+    rec.updated_at = iso_now()
+    session.add(rec)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "task": serialize_task(rec)})
+
+
+@router.post("/tasks/bulk")
+def bulk_tasks(
+    body: BulkTasksRequest,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    if body.mode == "replace":
+        session.exec(delete(PlannerTask).where(PlannerTask.user_id == auth.user_id))
+
+    count = 0
+    for item in body.tasks:
+        tid = (item.id or "").strip() or generate_id("t")
+        _upsert_task_record(session, auth.user_id, tid, item)
+        count += 1
+
+    session.commit()
+    rows = session.exec(
+        select(PlannerTask)
+        .where(PlannerTask.user_id == auth.user_id)
+        .order_by(PlannerTask.sort_order, PlannerTask.created_at)
+    ).all()
+    return {"ok": True, "count": count, "tasks": [serialize_task(x) for x in rows]}
+
+
+@router.delete("/tasks/{task_id}")
+def delete_task(
+    task_id: str,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    existing = session.get(PlannerTask, (auth.user_id, task_id.strip()))
+    if existing:
+        session.delete(existing)
+        session.commit()
+    return {"ok": True}
+
+
+# ── Habits ─────────────────────────────────────────────────────────────────────
+
+
+@router.get("/habits")
+def get_habits(
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    rows = session.exec(
+        select(PlannerHabit)
+        .where(PlannerHabit.user_id == auth.user_id)
+        .order_by(PlannerHabit.sort_order, PlannerHabit.id)
+    ).all()
+    return {"ok": True, "habits": [serialize_habit(x) for x in rows]}
+
+
+@router.put("/habits/{habit_id}")
+def upsert_habit(
+    habit_id: str,
+    body: HabitPayload,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    hid = habit_id.strip()
+    if not hid:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的习惯 ID"})
+    rec = _upsert_habit_record(session, auth.user_id, hid, body)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "habit": serialize_habit(rec)})
+
+
+@router.post("/habits/bulk")
+def bulk_habits(
+    body: BulkHabitsRequest,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    if body.mode == "replace":
+        session.exec(delete(PlannerHabit).where(PlannerHabit.user_id == auth.user_id))
+
+    count = 0
+    for idx, item in enumerate(body.habits):
+        hid = (item.id or "").strip() or generate_id("h")
+        _upsert_habit_record(session, auth.user_id, hid, item, fallback_order=idx)
+        count += 1
+
+    session.commit()
+    rows = session.exec(
+        select(PlannerHabit)
+        .where(PlannerHabit.user_id == auth.user_id)
+        .order_by(PlannerHabit.sort_order, PlannerHabit.id)
+    ).all()
+    return {"ok": True, "count": count, "habits": [serialize_habit(x) for x in rows]}
+
+
+@router.delete("/habits/{habit_id}")
+def delete_habit(
+    habit_id: str,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    existing = session.get(PlannerHabit, (auth.user_id, habit_id.strip()))
+    if existing:
+        session.delete(existing)
+        session.commit()
+    return {"ok": True}
+
+
+@router.post("/reset-demo")
+def reset_planner_demo(
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    user = session.get(User, auth.user_id)
+    if user:
+        seed_planner_for_user(session, user, reset=True)
+    lists = session.exec(
+        select(PlannerList)
+        .where(PlannerList.user_id == auth.user_id)
+        .order_by(PlannerList.sort_order, PlannerList.id)
+    ).all()
+    tasks = session.exec(
+        select(PlannerTask)
+        .where(PlannerTask.user_id == auth.user_id)
+        .order_by(PlannerTask.sort_order, PlannerTask.created_at)
+    ).all()
+    habits = session.exec(
+        select(PlannerHabit)
+        .where(PlannerHabit.user_id == auth.user_id)
+        .order_by(PlannerHabit.sort_order, PlannerHabit.id)
+    ).all()
+    return {
+        "ok": True,
+        "plannerLists": [serialize_list(x) for x in lists],
+        "plannerTasks": [serialize_task(x) for x in tasks],
+        "plannerHabits": [serialize_habit(x) for x in habits],
+    }

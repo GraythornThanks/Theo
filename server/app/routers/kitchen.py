@@ -1,0 +1,505 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlmodel import Session, delete, select
+
+from ..config import Settings
+from ..deps import get_session, get_settings, require_auth
+from ..models import (
+    FridgeItemRecord,
+    KitchenSettingsRecord,
+    RecipeTagRecord,
+    ShoppingItemRecord,
+)
+from ..schemas import (
+    BulkFridgeRequest,
+    BulkShoppingRequest,
+    FridgeItemPatchRequest,
+    FridgeItemPayload,
+    KitchenSettingsPatchRequest,
+    RestockShoppingRequest,
+    ShoppingItemPatchRequest,
+    ShoppingItemPayload,
+)
+from ..security import generate_id, iso_now
+from ..seed import FRIDGE_ZONES, ensure_kitchen_settings
+from ..services import (
+    AuthContext,
+    normalize_string_list,
+    serialize_fridge_item,
+    serialize_kitchen_settings,
+    serialize_shopping_item,
+)
+
+router = APIRouter(prefix="/api/kitchen", tags=["kitchen"])
+
+
+def _normalize_zone(zone: str | None) -> str:
+    val = (zone or "冷藏").strip()
+    return val if val in FRIDGE_ZONES else "冷藏"
+
+
+def _upsert_fridge_record(session: Session, item_id: str, body: FridgeItemPayload) -> FridgeItemRecord:
+    now = iso_now()
+    existing = session.get(FridgeItemRecord, item_id)
+    std_name = body.standardName.strip()
+    zone = _normalize_zone(body.zone)
+    if existing:
+        if std_name:
+            existing.standard_name = std_name
+        existing.category = body.category or existing.category
+        existing.zone = zone
+        existing.urgent = bool(body.urgent)
+        existing.note = body.note
+        existing.quantity = body.quantity
+        existing.unit = body.unit
+        existing.expire_date = body.expireDate
+        existing.updated_at = now
+        session.add(existing)
+        return existing
+
+    rec = FridgeItemRecord(
+        id=item_id,
+        standard_name=std_name or "食材",
+        category=body.category or "蔬果区",
+        zone=zone,
+        urgent=bool(body.urgent),
+        note=body.note,
+        quantity=body.quantity,
+        unit=body.unit,
+        expire_date=body.expireDate,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(rec)
+    return rec
+
+
+def _upsert_shopping_record(
+    session: Session,
+    item_id: str,
+    body: ShoppingItemPayload,
+    fallback_order: int = 0,
+) -> ShoppingItemRecord:
+    now = iso_now()
+    existing = session.get(ShoppingItemRecord, item_id)
+    std_name = body.standardName.strip()
+    sources = normalize_string_list(body.sources)
+    if existing:
+        if std_name:
+            existing.standard_name = std_name
+        existing.category = body.category or existing.category
+        existing.total_amount = body.totalAmount
+        existing.unit = body.unit or ""
+        existing.display_amount = body.displayAmount or "适量"
+        existing.sources = sources
+        existing.is_staple = bool(body.isStaple)
+        existing.is_manual = bool(body.isManual)
+        existing.non_stockable = bool(body.nonStockable)
+        existing.in_fridge_hint = body.inFridgeHint
+        existing.checked = bool(body.checked)
+        if body.sortOrder is not None:
+            existing.sort_order = body.sortOrder
+        existing.updated_at = now
+        session.add(existing)
+        return existing
+
+    rec = ShoppingItemRecord(
+        id=item_id,
+        standard_name=std_name or "待买项",
+        category=body.category or "蔬果区",
+        total_amount=body.totalAmount,
+        unit=body.unit or "",
+        display_amount=body.displayAmount or "适量",
+        sources=sources,
+        is_staple=bool(body.isStaple),
+        is_manual=bool(body.isManual),
+        non_stockable=bool(body.nonStockable),
+        in_fridge_hint=body.inFridgeHint,
+        checked=bool(body.checked),
+        sort_order=body.sortOrder if body.sortOrder is not None else fallback_order,
+        updated_at=now,
+    )
+    session.add(rec)
+    return rec
+
+
+def apply_kitchen_settings_patch(
+    session: Session,
+    settings: Settings,
+    body: KitchenSettingsPatchRequest,
+) -> KitchenSettingsRecord:
+    cfg = ensure_kitchen_settings(session, settings)
+    now = iso_now()
+
+    if body.tags is not None:
+        clean_tags = normalize_string_list(body.tags)
+        session.exec(delete(RecipeTagRecord))
+        for idx, name in enumerate(clean_tags):
+            session.add(RecipeTagRecord(name=name, sort_order=idx, created_at=now))
+
+    if body.fridgeItems is not None:
+        session.exec(delete(FridgeItemRecord))
+        for item in body.fridgeItems:
+            fid = (item.id or "").strip() or generate_id("fr")
+            _upsert_fridge_record(session, fid, item)
+
+    if body.shoppingItems is not None:
+        session.exec(delete(ShoppingItemRecord))
+        for idx, item in enumerate(body.shoppingItems):
+            sid = (item.id or "").strip() or generate_id("sh")
+            _upsert_shopping_record(session, sid, item, fallback_order=idx)
+
+    if body.activeEventId is not None:
+        cfg.active_event_id = body.activeEventId.strip()
+    if body.friendTaboos is not None:
+        cfg.friend_taboos = normalize_string_list(body.friendTaboos)
+    if body.pantryStaples is not None:
+        cfg.pantry_staples = normalize_string_list(body.pantryStaples)
+    if body.aisleCategories is not None:
+        clean_aisles = normalize_string_list(body.aisleCategories)
+        if clean_aisles:
+            cfg.aisle_categories = clean_aisles
+    if body.ingredientZoneMap is not None:
+        cfg.ingredient_zone_map = {
+            str(k).strip(): str(v).strip()
+            for k, v in body.ingredientZoneMap.items()
+            if str(k).strip() and str(v).strip()
+        }
+    if body.quickMiscItems is not None:
+        cfg.quick_misc_items = normalize_string_list(body.quickMiscItems)
+    if body.quickFridgePicks is not None:
+        current = dict(cfg.quick_fridge_picks or {})
+        for z in FRIDGE_ZONES:
+            if z in body.quickFridgePicks:
+                current[z] = normalize_string_list(body.quickFridgePicks[z])
+        cfg.quick_fridge_picks = current
+
+    cfg.updated_at = now
+    session.add(cfg)
+    session.commit()
+    session.refresh(cfg)
+    return cfg
+
+
+# ── Fridge (row-level + bulk) ──────────────────────────────────────────────────
+
+
+@router.get("/fridge")
+def list_fridge(
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    rows = session.exec(
+        select(FridgeItemRecord).order_by(FridgeItemRecord.urgent.desc(), FridgeItemRecord.updated_at.desc())
+    ).all()
+    return {"ok": True, "fridgeItems": [serialize_fridge_item(r) for r in rows]}
+
+
+@router.post("/fridge/bulk")
+def bulk_fridge(
+    body: BulkFridgeRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    if body.mode == "replace":
+        session.exec(delete(FridgeItemRecord))
+    for item in body.items:
+        fid = (item.id or "").strip() or generate_id("fr")
+        _upsert_fridge_record(session, fid, item)
+    session.commit()
+    rows = session.exec(
+        select(FridgeItemRecord).order_by(FridgeItemRecord.urgent.desc(), FridgeItemRecord.updated_at.desc())
+    ).all()
+    return {"ok": True, "fridgeItems": [serialize_fridge_item(r) for r in rows]}
+
+
+@router.put("/fridge/{item_id}")
+def upsert_fridge_item(
+    item_id: str,
+    body: FridgeItemPayload,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    fid = item_id.strip()
+    if not fid:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的冰箱食材 ID"})
+    rec = _upsert_fridge_record(session, fid, body)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "item": serialize_fridge_item(rec)})
+
+
+@router.patch("/fridge/{item_id}")
+def patch_fridge_item(
+    item_id: str,
+    body: FridgeItemPatchRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    rec = session.get(FridgeItemRecord, item_id.strip())
+    if not rec:
+        return JSONResponse(status_code=404, content={"ok": False, "message": "未找到该冰箱食材"})
+
+    fields = body.model_fields_set
+    if "standardName" in fields and body.standardName:
+        rec.standard_name = body.standardName.strip()
+    if "category" in fields and body.category:
+        rec.category = body.category.strip()
+    if "zone" in fields and body.zone:
+        rec.zone = _normalize_zone(body.zone)
+    if "urgent" in fields and body.urgent is not None:
+        rec.urgent = bool(body.urgent)
+    if "note" in fields:
+        rec.note = body.note
+    if "quantity" in fields:
+        rec.quantity = body.quantity
+    if "unit" in fields:
+        rec.unit = body.unit
+    if "expireDate" in fields:
+        rec.expire_date = body.expireDate
+    rec.updated_at = iso_now()
+
+    session.add(rec)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "item": serialize_fridge_item(rec)})
+
+
+@router.delete("/fridge/{item_id}")
+def delete_fridge_item(
+    item_id: str,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    existing = session.get(FridgeItemRecord, item_id.strip())
+    if existing:
+        session.delete(existing)
+        session.commit()
+    return {"ok": True}
+
+
+# ── Shopping (row-level + bulk + transactional restock) ────────────────────────
+
+
+@router.get("/shopping")
+def list_shopping(
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    rows = session.exec(
+        select(ShoppingItemRecord).order_by(ShoppingItemRecord.sort_order, ShoppingItemRecord.standard_name)
+    ).all()
+    return {"ok": True, "shoppingItems": [serialize_shopping_item(r) for r in rows]}
+
+
+@router.post("/shopping/bulk")
+def bulk_shopping(
+    body: BulkShoppingRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    if body.mode == "replace":
+        session.exec(delete(ShoppingItemRecord))
+    for idx, item in enumerate(body.items):
+        sid = (item.id or "").strip() or generate_id("sh")
+        _upsert_shopping_record(session, sid, item, fallback_order=idx)
+    session.commit()
+    rows = session.exec(
+        select(ShoppingItemRecord).order_by(ShoppingItemRecord.sort_order, ShoppingItemRecord.standard_name)
+    ).all()
+    return {"ok": True, "shoppingItems": [serialize_shopping_item(r) for r in rows]}
+
+
+@router.post("/shopping/clear-checked")
+def clear_checked_shopping(
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    session.exec(
+        delete(ShoppingItemRecord).where(
+            ShoppingItemRecord.checked.is_(True),
+            ShoppingItemRecord.is_staple.is_(False),
+        )
+    )
+    session.commit()
+    rows = session.exec(
+        select(ShoppingItemRecord).order_by(ShoppingItemRecord.sort_order, ShoppingItemRecord.standard_name)
+    ).all()
+    return {"ok": True, "shoppingItems": [serialize_shopping_item(r) for r in rows]}
+
+
+@router.post("/shopping/restock")
+def restock_checked_to_fridge(
+    body: RestockShoppingRequest | None = None,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    req = body or RestockShoppingRequest()
+    stmt = select(ShoppingItemRecord).where(
+        ShoppingItemRecord.checked.is_(True),
+        ShoppingItemRecord.is_staple.is_(False),
+    )
+    if req.itemIds:
+        stmt = stmt.where(ShoppingItemRecord.id.in_(req.itemIds))
+
+    checked_items = session.exec(stmt).all()
+    kcfg = ensure_kitchen_settings(session, settings)
+    picks = kcfg.quick_fridge_picks or {}
+    now = iso_now()
+
+    def _infer_zone(name: str, category: str) -> str:
+        if name in req.zoneOverrides:
+            return _normalize_zone(req.zoneOverrides[name])
+        for z in FRIDGE_ZONES:
+            if name in (picks.get(z) or []):
+                return z
+        if category in ("粮油调味", "酒水零食其他"):
+            return "常温"
+        return "冷藏"
+
+    existing_fridge_by_name = {
+        f.standard_name: f for f in session.exec(select(FridgeItemRecord)).all()
+    }
+
+    restocked_count = 0
+    for shop_item in checked_items:
+        if not shop_item.non_stockable:
+            zone = _infer_zone(shop_item.standard_name, shop_item.category)
+            existing = existing_fridge_by_name.get(shop_item.standard_name)
+            if existing:
+                existing.zone = zone
+                existing.urgent = False
+                if shop_item.display_amount and shop_item.display_amount != "适量":
+                    existing.note = shop_item.display_amount
+                existing.updated_at = now
+                session.add(existing)
+            else:
+                new_f = FridgeItemRecord(
+                    id=generate_id("fr"),
+                    standard_name=shop_item.standard_name,
+                    category=shop_item.category,
+                    zone=zone,
+                    urgent=False,
+                    note=shop_item.display_amount if shop_item.display_amount != "适量" else None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(new_f)
+                existing_fridge_by_name[shop_item.standard_name] = new_f
+            restocked_count += 1
+        session.delete(shop_item)
+
+    session.commit()
+
+    fridge_rows = session.exec(
+        select(FridgeItemRecord).order_by(FridgeItemRecord.urgent.desc(), FridgeItemRecord.updated_at.desc())
+    ).all()
+    shopping_rows = session.exec(
+        select(ShoppingItemRecord).order_by(ShoppingItemRecord.sort_order, ShoppingItemRecord.standard_name)
+    ).all()
+    return {
+        "ok": True,
+        "restockedCount": restocked_count,
+        "fridgeItems": [serialize_fridge_item(r) for r in fridge_rows],
+        "shoppingItems": [serialize_shopping_item(r) for r in shopping_rows],
+    }
+
+
+@router.put("/shopping/{item_id}")
+def upsert_shopping_item(
+    item_id: str,
+    body: ShoppingItemPayload,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    sid = item_id.strip()
+    if not sid:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "无效的买菜项 ID"})
+    rec = _upsert_shopping_record(session, sid, body)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "item": serialize_shopping_item(rec)})
+
+
+@router.patch("/shopping/{item_id}")
+def patch_shopping_item(
+    item_id: str,
+    body: ShoppingItemPatchRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    rec = session.get(ShoppingItemRecord, item_id.strip())
+    if not rec:
+        return JSONResponse(status_code=404, content={"ok": False, "message": "未找到该买菜项"})
+
+    fields = body.model_fields_set
+    if "standardName" in fields and body.standardName:
+        rec.standard_name = body.standardName.strip()
+    if "category" in fields and body.category:
+        rec.category = body.category.strip()
+    if "totalAmount" in fields:
+        rec.total_amount = body.totalAmount
+    if "unit" in fields and body.unit is not None:
+        rec.unit = body.unit
+    if "displayAmount" in fields and body.displayAmount is not None:
+        rec.display_amount = body.displayAmount
+    if "sources" in fields and body.sources is not None:
+        rec.sources = normalize_string_list(body.sources)
+    if "isStaple" in fields and body.isStaple is not None:
+        rec.is_staple = bool(body.isStaple)
+    if "isManual" in fields and body.isManual is not None:
+        rec.is_manual = bool(body.isManual)
+    if "nonStockable" in fields and body.nonStockable is not None:
+        rec.non_stockable = bool(body.nonStockable)
+    if "inFridgeHint" in fields:
+        rec.in_fridge_hint = body.inFridgeHint
+    if "checked" in fields and body.checked is not None:
+        rec.checked = bool(body.checked)
+    if "sortOrder" in fields and body.sortOrder is not None:
+        rec.sort_order = body.sortOrder
+    rec.updated_at = iso_now()
+
+    session.add(rec)
+    session.commit()
+    session.refresh(rec)
+    return JSONResponse(status_code=200, content={"ok": True, "item": serialize_shopping_item(rec)})
+
+
+@router.delete("/shopping/{item_id}")
+def delete_shopping_item(
+    item_id: str,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    existing = session.get(ShoppingItemRecord, item_id.strip())
+    if existing:
+        session.delete(existing)
+        session.commit()
+    return {"ok": True}
+
+
+# ── Settings ───────────────────────────────────────────────────────────────────
+
+
+@router.get("/settings")
+def get_kitchen_settings(
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    cfg = ensure_kitchen_settings(session, settings)
+    return {"ok": True, "kitchenSettings": serialize_kitchen_settings(cfg)}
+
+
+@router.patch("/settings")
+def patch_kitchen_settings(
+    body: KitchenSettingsPatchRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    cfg = apply_kitchen_settings_patch(session, settings, body)
+    return {"ok": True, "kitchenSettings": serialize_kitchen_settings(cfg)}

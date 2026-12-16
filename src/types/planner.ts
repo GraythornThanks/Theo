@@ -1,0 +1,124 @@
+export type PastelKey = "lavender" | "cream" | "ice" | "blush" | "mint";
+
+export const PASTEL_ORDER: PastelKey[] = [
+  "lavender",
+  "cream",
+  "ice",
+  "blush",
+  "mint",
+];
+
+export const PASTEL_LABELS: Record<PastelKey, string> = {
+  lavender: "薰衣草",
+  cream: "暖奶油",
+  ice: "冰川蓝",
+  blush: "浅桃粉",
+  mint: "薄荷青",
+};
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  list: string; // 'inbox' or TaskList.id
+  section: string | null;
+  date: string | null; // YYYY-MM-DD start date
+  endDate: string | null; // YYYY-MM-DD optional inclusive end date (>= date)
+  time: string | null; // HH:mm optional intra-day time
+  dur: number; // minutes when time is set
+  pri: 0 | 1 | 2 | 3;
+  tags: string[];
+  notes: string;
+  items: ChecklistItem[];
+  done: boolean;
+  doneAt: string | null;
+  linkedEventId?: string | null;
+  created: string;
+  order: number;
+  updatedAt?: string;
+}
+
+export interface TaskList {
+  id: string;
+  name: string;
+  emoji: string;
+  pastel: PastelKey;
+  sections: string[];
+  sortOrder?: number;
+  updatedAt?: string;
+}
+
+export interface Habit {
+  id: string;
+  name: string;
+  emoji: string;
+  pastel: PastelKey;
+  target: number;
+  unit: string;
+  note: string;
+  log: Record<string, number>;
+  order?: number;
+  updatedAt?: string;
+}
+
+export type ModuleKey = "tasks" | "calendar" | "matrix" | "habits";
+export type CalendarView = "month" | "week" | "days3" | "timeline" | "agenda";
+export type SortMode = "time" | "pri" | "title";
+export type ThemeMode = "system" | "light" | "dark";
+
+export interface UIState {
+  module: ModuleKey;
+  view: string; // 'today' | 'next7' | 'inbox' | 'done' | 'search' | 'list:<id>' | 'f:<id>' | 'tag:<name>'
+  prevView: string;
+  sel: string | null;
+  habitSel: string | null;
+  calView: CalendarView;
+  calDate: string;
+  tlScope: string; // 'all' or TaskList.id
+  tlSpan: 7 | 14;
+  tlOnlyMulti: boolean;
+  habitDate: string;
+  hmMonth: string;
+  collapsed: Record<string, boolean>;
+  sort: SortMode;
+  listMode: Record<string, "list" | "kanban">;
+  quadScope: "all" | "week";
+  search: string;
+  theme: ThemeMode;
+}
+
+export interface AppData {
+  v: 1;
+  tasks: Task[];
+  lists: TaskList[];
+  habits: Habit[];
+  ui: UIState;
+}
+
+export const INBOX_LIST: TaskList = {
+  id: "inbox",
+  name: "收集箱",
+  emoji: "📥",
+  pastel: "ice",
+  sections: [],
+};
+
+export const PRI_LABELS: Record<0 | 1 | 2 | 3, string> = {
+  3: "高优先级",
+  2: "中优先级",
+  1: "低优先级",
+  0: "无优先级",
+};
+
+export interface PlannerSnapshotCache {
+  initialized: boolean;
+  lists: TaskList[];
+  tasks: Task[];
+  habits: Habit[];
+  cachedAt: string;
+}

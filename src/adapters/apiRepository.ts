@@ -1,0 +1,813 @@
+import {
+  normalizeServerOrigin,
+  storage,
+  type PendingMutation,
+} from "./storage";
+import type {
+  AccountUser,
+  ApiTokenRecord,
+  BootstrapStatusPayload,
+  SessionStatusPayload,
+  SyncStatus,
+  UserRole,
+} from "@/types/auth";
+import type {
+  FridgeItem,
+  InviteBootstrapPayload,
+  KitchenSettings,
+  MealEvent,
+  Recipe,
+  ShoppingItem,
+  SpaceSnapshotPayload,
+} from "@/types/kitchen";
+import type { Habit, Task, TaskList } from "@/types/planner";
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type DemoDataScope = "all" | "planner" | "kitchen";
+
+export interface SyncStateSnapshot {
+  status: SyncStatus;
+  pendingCount: number;
+  lastError: string | null;
+}
+
+type SyncListener = (state: SyncStateSnapshot) => void;
+type UnauthorizedHandler = () => void;
+
+let queue: PendingMutation[] = [];
+let queueHydrated = false;
+let flushing = false;
+let flushPromise: Promise<void> | null = null;
+let syncStatus: SyncStatus = "idle";
+let lastSyncError: string | null = null;
+const syncListeners = new Set<SyncListener>();
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+function notifySyncListeners(): void {
+  const snap: SyncStateSnapshot = {
+    status: syncStatus,
+    pendingCount: queue.length,
+    lastError: lastSyncError,
+  };
+  for (const fn of syncListeners) {
+    try {
+      fn(snap);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function getSyncState(): SyncStateSnapshot {
+  return {
+    status: syncStatus,
+    pendingCount: queue.length,
+    lastError: lastSyncError,
+  };
+}
+
+export function subscribeSyncState(listener: SyncListener): () => void {
+  syncListeners.add(listener);
+  listener(getSyncState());
+  return () => {
+    syncListeners.delete(listener);
+  };
+}
+
+export function setUnauthorizedHandler(fn: UnauthorizedHandler | null): void {
+  unauthorizedHandler = fn;
+}
+
+export function resolveServerOrigin(): string {
+  const saved = storage.getServerOrigin();
+  if (saved) return saved;
+  const envDefault =
+    typeof import.meta !== "undefined" && import.meta.env?.VITE_DEFAULT_SERVER_ORIGIN
+      ? normalizeServerOrigin(String(import.meta.env.VITE_DEFAULT_SERVER_ORIGIN))
+      : "";
+  return envDefault;
+}
+
+export function resolveApiBaseUrl(): string {
+  const origin = resolveServerOrigin();
+  if (origin) return `${origin}/api`;
+  const envBase =
+    typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL
+      ? String(import.meta.env.VITE_API_BASE_URL).trim().replace(/\/+$/, "")
+      : "";
+  if (envBase) return envBase;
+  return "/api";
+}
+
+export function resolveMediaUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  const origin = resolveServerOrigin();
+  if (!origin) return url;
+  return `${origin}${url.startsWith("/") ? url : `/${url}`}`;
+}
+
+function buildUrl(path: string): string {
+  const base = resolveApiBaseUrl();
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${base}${cleanPath}`;
+}
+
+async function requestJson<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    auth?: boolean;
+    headers?: Record<string, string>;
+  } = {}
+): Promise<T> {
+  const { method = "GET", body, auth = true, headers = {} } = options;
+  const reqHeaders: Record<string, string> = { ...headers };
+  if (auth) {
+    const token = storage.getAuthToken();
+    if (token) {
+      reqHeaders.Authorization = `Bearer ${token}`;
+    }
+  }
+  let fetchBody: BodyInit | undefined;
+  if (body instanceof FormData) {
+    fetchBody = body;
+  } else if (body !== undefined) {
+    reqHeaders["Content-Type"] = "application/json";
+    fetchBody = JSON.stringify(body);
+  }
+
+  const res = await fetch(buildUrl(path), {
+    method,
+    headers: reqHeaders,
+    body: fetchBody,
+  });
+
+  let data: unknown = null;
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    const text = await res.text().catch(() => "");
+    data = text ? { message: text } : null;
+  }
+
+  if (res.status === 401) {
+    if (auth && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    const errObj = data as { message?: string; code?: string } | null;
+    throw new ApiError(
+      errObj?.message || "登录状态已失效，请重新登录",
+      401,
+      errObj?.code || "UNAUTHORIZED"
+    );
+  }
+
+  if (!res.ok) {
+    const errObj = data as { message?: string; detail?: string; code?: string } | null;
+    throw new ApiError(
+      errObj?.message || errObj?.detail || `请求失败 (${res.status})`,
+      res.status,
+      errObj?.code
+    );
+  }
+
+  return data as T;
+}
+
+// ── Persistent Serial Coalescing Mutation Queue ───────────────────────────────
+
+export async function hydrateQueueFromStorage(): Promise<PendingMutation[]> {
+  const loaded = await storage.getSyncQueue();
+  queue = loaded;
+  queueHydrated = true;
+  if (queue.length > 0 && syncStatus === "idle") {
+    syncStatus = "offline";
+  }
+  notifySyncListeners();
+  return queue;
+}
+
+export async function clearSyncQueue(): Promise<void> {
+  queue = [];
+  queueHydrated = true;
+  syncStatus = "idle";
+  lastSyncError = null;
+  await storage.setSyncQueue([]);
+  notifySyncListeners();
+}
+
+export async function enqueueMutation(item: {
+  key: string;
+  method: PendingMutation["method"];
+  path: string;
+  body?: unknown;
+}): Promise<void> {
+  if (!queueHydrated) {
+    await hydrateQueueFromStorage();
+  }
+  // If index 0 is currently in-flight, coalesce only among items after index 0;
+  // otherwise coalesce across the entire queue.
+  const startIdx = flushing ? 1 : 0;
+  const existingIdx = queue.findIndex(
+    (entry, idx) => idx >= startIdx && entry.key === item.key
+  );
+  const nextEntry: PendingMutation = {
+    id: `mut_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    key: item.key,
+    method: item.method,
+    path: item.path,
+    body: item.body,
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+  };
+
+  if (existingIdx >= 0) {
+    const existing = queue[existingIdx];
+    const shouldMergePatch =
+      existing.method === "PATCH" &&
+      item.method === "PATCH" &&
+      existing.body !== null &&
+      typeof existing.body === "object" &&
+      !Array.isArray(existing.body) &&
+      item.body !== null &&
+      typeof item.body === "object" &&
+      !Array.isArray(item.body);
+
+    queue[existingIdx] = {
+      ...existing,
+      method: item.method,
+      path: item.path,
+      body: shouldMergePatch
+        ? {
+            ...(existing.body as Record<string, unknown>),
+            ...(item.body as Record<string, unknown>),
+          }
+        : item.body,
+    };
+  } else {
+    queue.push(nextEntry);
+  }
+
+  await storage.setSyncQueue([...queue]);
+  notifySyncListeners();
+  void flushQueue();
+}
+
+export function flushQueue(): Promise<void> {
+  if (flushPromise) return flushPromise;
+  flushPromise = (async () => {
+    if (!queueHydrated) {
+      await hydrateQueueFromStorage();
+    }
+    if (queue.length === 0) {
+      if (syncStatus === "syncing" || syncStatus === "offline") {
+        syncStatus = "synced";
+        notifySyncListeners();
+      }
+      return;
+    }
+    if (!storage.getAuthToken()) {
+      return;
+    }
+
+    flushing = true;
+    syncStatus = "syncing";
+    lastSyncError = null;
+    notifySyncListeners();
+
+    try {
+      while (queue.length > 0) {
+        const current = queue[0];
+        try {
+          await requestJson(current.path, {
+            method: current.method,
+            body: current.body,
+            auth: true,
+          });
+          queue.shift();
+          await storage.setSyncQueue([...queue]);
+          notifySyncListeners();
+        } catch (err) {
+          if (err instanceof ApiError) {
+            if (err.status === 401) {
+              syncStatus = "error";
+              lastSyncError = err.message;
+              notifySyncListeners();
+              return;
+            }
+            if (err.status >= 400 && err.status < 500) {
+              // Drop malformed client mutation so it does not block subsequent writes
+              queue.shift();
+              await storage.setSyncQueue([...queue]);
+              syncStatus = "error";
+              lastSyncError = err.message;
+              notifySyncListeners();
+              continue;
+            }
+            // 5xx server error: keep in queue and retry later
+            current.attempts += 1;
+            await storage.setSyncQueue([...queue]);
+            syncStatus = "error";
+            lastSyncError = err.message;
+            notifySyncListeners();
+            return;
+          }
+          // Network error / offline: retain in queue
+          current.attempts += 1;
+          await storage.setSyncQueue([...queue]);
+          syncStatus = "offline";
+          lastSyncError = "网络不可用，变更已暂存本地队列";
+          notifySyncListeners();
+          return;
+        }
+      }
+      syncStatus = "synced";
+      lastSyncError = null;
+      notifySyncListeners();
+    } finally {
+      flushing = false;
+    }
+  })().finally(() => {
+    flushPromise = null;
+  });
+  return flushPromise;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    void flushQueue();
+  });
+}
+
+// ── Repository API Methods ────────────────────────────────────────────────────
+
+export const apiRepository = {
+  resolveServerOrigin,
+  resolveApiBaseUrl,
+  resolveMediaUrl,
+  getAuthToken(): string {
+    return storage.getAuthToken();
+  },
+  hasCachedSession(): boolean {
+    return Boolean(storage.getAuthToken() && storage.getAuthUser());
+  },
+  enqueueMutation,
+  flushQueue,
+  hydrateQueueFromStorage,
+  clearSyncQueue,
+  getSyncState,
+  subscribeSyncState,
+  setUnauthorizedHandler,
+
+  // Auth
+  checkBootstrap(): Promise<BootstrapStatusPayload> {
+    return requestJson<BootstrapStatusPayload>("/auth/bootstrap", { auth: false });
+  },
+
+  bootstrapOwner(payload: {
+    username: string;
+    password: string;
+    deviceLabel?: string;
+  }): Promise<SpaceSnapshotPayload> {
+    return requestJson<SpaceSnapshotPayload>("/auth/bootstrap", {
+      method: "POST",
+      body: payload,
+      auth: false,
+    });
+  },
+
+  resolveSession(): Promise<SessionStatusPayload> {
+    return requestJson<SessionStatusPayload>("/auth/session", { auth: true });
+  },
+
+  loginWithPassword(payload: {
+    username: string;
+    password: string;
+    deviceLabel?: string;
+  }): Promise<SpaceSnapshotPayload> {
+    return requestJson<SpaceSnapshotPayload>("/auth/login", {
+      method: "POST",
+      body: payload,
+      auth: false,
+    });
+  },
+
+  loginWithToken(accessToken: string): Promise<SpaceSnapshotPayload> {
+    return requestJson<SpaceSnapshotPayload>("/auth/login", {
+      method: "POST",
+      body: { accessToken },
+      auth: false,
+    });
+  },
+
+  logout(): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>("/auth/logout", {
+      method: "POST",
+      auth: true,
+    });
+  },
+
+  changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>("/auth/password", {
+      method: "PUT",
+      body: payload,
+    });
+  },
+
+  listUsers(): Promise<{ ok: boolean; users: AccountUser[] }> {
+    return requestJson<{ ok: boolean; users: AccountUser[] }>("/auth/users");
+  },
+
+  createUser(payload: {
+    username: string;
+    password: string;
+    role?: UserRole;
+  }): Promise<{ ok: boolean; user: AccountUser; users: AccountUser[] }> {
+    return requestJson("/auth/users", { method: "POST", body: payload });
+  },
+
+  deleteUser(userId: string): Promise<{ ok: boolean; users: AccountUser[] }> {
+    return requestJson(`/auth/users/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listApiTokens(): Promise<{ ok: boolean; apiTokens: ApiTokenRecord[] }> {
+    return requestJson("/auth/tokens");
+  },
+
+  createApiToken(payload: {
+    name: string;
+    expiresInDays?: number;
+  }): Promise<{
+    ok: boolean;
+    rawToken: string;
+    tokenInfo: ApiTokenRecord;
+    apiTokens: ApiTokenRecord[];
+  }> {
+    return requestJson("/auth/tokens", { method: "POST", body: payload });
+  },
+
+  revokeApiToken(tokenId: string): Promise<{ ok: boolean; apiTokens: ApiTokenRecord[] }> {
+    return requestJson(`/auth/tokens/${encodeURIComponent(tokenId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  issueDownloadTicket(): Promise<{
+    ok: boolean;
+    ticket: string;
+    expiresInSeconds: number;
+    message?: string;
+  }> {
+    return requestJson("/auth/download-ticket", { method: "POST" });
+  },
+
+  rotateInviteToken(): Promise<{ ok: boolean; inviteToken: string }> {
+    return requestJson("/space/invite-token/rotate", { method: "POST" });
+  },
+
+  // Space Snapshot & Demo Data
+  fetchSnapshot(): Promise<SpaceSnapshotPayload> {
+    return requestJson<SpaceSnapshotPayload>("/space/snapshot");
+  },
+
+  async clearDemoData(scope: DemoDataScope = "all"): Promise<SpaceSnapshotPayload> {
+    await flushQueue();
+    return requestJson<SpaceSnapshotPayload>("/space/demo/clear", {
+      method: "POST",
+      body: { scope },
+    });
+  },
+
+  async restoreDemoData(scope: DemoDataScope = "all"): Promise<SpaceSnapshotPayload> {
+    await flushQueue();
+    return requestJson<SpaceSnapshotPayload>("/space/demo/restore", {
+      method: "POST",
+      body: { scope },
+    });
+  },
+
+  // Media
+  uploadMediaFile(file: Blob, filename = "upload.jpg"): Promise<{
+    ok: boolean;
+    filename: string;
+    url: string;
+    sizeBytes: number;
+    sha256: string;
+  }> {
+    const form = new FormData();
+    form.append("file", file, filename);
+    return requestJson("/media", { method: "POST", body: form });
+  },
+
+  uploadMediaDataUrl(dataUrl: string): Promise<{
+    ok: boolean;
+    filename: string;
+    url: string;
+    sizeBytes: number;
+    sha256: string;
+  }> {
+    return requestJson("/media", { method: "POST", body: { dataUrl } });
+  },
+
+  // Planner
+  savePlannerLists(lists: TaskList[]): Promise<void> {
+    return enqueueMutation({
+      key: "planner:lists",
+      method: "PUT",
+      path: "/planner/lists",
+      body: { lists },
+    });
+  },
+
+  upsertPlannerList(list: TaskList): Promise<void> {
+    return enqueueMutation({
+      key: `planner:list:${list.id}`,
+      method: "PUT",
+      path: `/planner/lists/${encodeURIComponent(list.id)}`,
+      body: list,
+    });
+  },
+
+  deletePlannerList(listId: string): Promise<void> {
+    return enqueueMutation({
+      key: `planner:list:${listId}`,
+      method: "DELETE",
+      path: `/planner/lists/${encodeURIComponent(listId)}`,
+    });
+  },
+
+  upsertPlannerTask(task: Task): Promise<void> {
+    return enqueueMutation({
+      key: `planner:task:${task.id}`,
+      method: "PUT",
+      path: `/planner/tasks/${encodeURIComponent(task.id)}`,
+      body: task,
+    });
+  },
+
+  deletePlannerTask(taskId: string): Promise<void> {
+    return enqueueMutation({
+      key: `planner:task:${taskId}`,
+      method: "DELETE",
+      path: `/planner/tasks/${encodeURIComponent(taskId)}`,
+    });
+  },
+
+  bulkPlannerTasks(tasks: Task[], mode: "merge" | "replace" = "merge"): Promise<void> {
+    return enqueueMutation({
+      key: "planner:tasks:bulk",
+      method: "POST",
+      path: "/planner/tasks/bulk",
+      body: { mode, tasks },
+    });
+  },
+
+  upsertPlannerHabit(habit: Habit): Promise<void> {
+    return enqueueMutation({
+      key: `planner:habit:${habit.id}`,
+      method: "PUT",
+      path: `/planner/habits/${encodeURIComponent(habit.id)}`,
+      body: habit,
+    });
+  },
+
+  deletePlannerHabit(habitId: string): Promise<void> {
+    return enqueueMutation({
+      key: `planner:habit:${habitId}`,
+      method: "DELETE",
+      path: `/planner/habits/${encodeURIComponent(habitId)}`,
+    });
+  },
+
+  bulkPlannerHabits(
+    habits: Habit[],
+    mode: "merge" | "replace" = "replace"
+  ): Promise<void> {
+    return enqueueMutation({
+      key: "planner:habits:bulk",
+      method: "POST",
+      path: "/planner/habits/bulk",
+      body: { mode, habits },
+    });
+  },
+
+  resetPlannerDemo(): Promise<{
+    ok: boolean;
+    plannerLists: TaskList[];
+    plannerTasks: Task[];
+    plannerHabits: Habit[];
+  }> {
+    return requestJson("/planner/reset-demo", { method: "POST" });
+  },
+
+  // Recipes
+  upsertRecipe(recipe: Recipe): Promise<void> {
+    return enqueueMutation({
+      key: `recipe:${recipe.id}`,
+      method: "PUT",
+      path: `/recipes/${encodeURIComponent(recipe.id)}`,
+      body: recipe,
+    });
+  },
+
+  deleteRecipe(recipeId: string): Promise<void> {
+    return enqueueMutation({
+      key: `recipe:${recipeId}`,
+      method: "DELETE",
+      path: `/recipes/${encodeURIComponent(recipeId)}`,
+    });
+  },
+
+  saveRecipeTags(tags: string[]): Promise<void> {
+    return enqueueMutation({
+      key: "recipes:tags",
+      method: "PUT",
+      path: "/recipes/tags",
+      body: { tags },
+    });
+  },
+
+  bulkRecipes(
+    recipes: Recipe[],
+    mode: "replace" | "append" | "upsert" = "upsert"
+  ): Promise<void> {
+    return enqueueMutation({
+      key: "recipes:bulk",
+      method: "POST",
+      path: "/recipes/bulk",
+      body: { mode, recipes },
+    });
+  },
+
+  // Events
+  upsertEvent(event: MealEvent): Promise<void> {
+    return enqueueMutation({
+      key: `event:${event.id}`,
+      method: "PUT",
+      path: `/events/${encodeURIComponent(event.id)}`,
+      body: event,
+    });
+  },
+
+  deleteEvent(eventId: string): Promise<void> {
+    return enqueueMutation({
+      key: `event:${eventId}`,
+      method: "DELETE",
+      path: `/events/${encodeURIComponent(eventId)}`,
+    });
+  },
+
+  setActiveEvent(activeEventId: string): Promise<void> {
+    return enqueueMutation({
+      key: "events:active",
+      method: "PUT",
+      path: "/events/active",
+      body: { activeEventId },
+    });
+  },
+
+  // Kitchen (Fridge, Shopping, Settings)
+  upsertFridgeItem(item: FridgeItem): Promise<void> {
+    return enqueueMutation({
+      key: `fridge:${item.id}`,
+      method: "PUT",
+      path: `/kitchen/fridge/${encodeURIComponent(item.id)}`,
+      body: item,
+    });
+  },
+
+  deleteFridgeItem(itemId: string): Promise<void> {
+    return enqueueMutation({
+      key: `fridge:${itemId}`,
+      method: "DELETE",
+      path: `/kitchen/fridge/${encodeURIComponent(itemId)}`,
+    });
+  },
+
+  upsertShoppingItem(item: ShoppingItem): Promise<void> {
+    return enqueueMutation({
+      key: `shopping:${item.id}`,
+      method: "PUT",
+      path: `/kitchen/shopping/${encodeURIComponent(item.id)}`,
+      body: item,
+    });
+  },
+
+  deleteShoppingItem(itemId: string): Promise<void> {
+    return enqueueMutation({
+      key: `shopping:${itemId}`,
+      method: "DELETE",
+      path: `/kitchen/shopping/${encodeURIComponent(itemId)}`,
+    });
+  },
+
+  bulkFridgeItems(
+    items: FridgeItem[],
+    mode: "upsert" | "replace" = "replace"
+  ): Promise<void> {
+    return enqueueMutation({
+      key: "fridge:bulk",
+      method: "POST",
+      path: "/kitchen/fridge/bulk",
+      body: { mode, items },
+    });
+  },
+
+  bulkShoppingItems(
+    items: ShoppingItem[],
+    mode: "upsert" | "replace" = "replace"
+  ): Promise<void> {
+    return enqueueMutation({
+      key: "shopping:bulk",
+      method: "POST",
+      path: "/kitchen/shopping/bulk",
+      body: { mode, items },
+    });
+  },
+
+  restockShoppingToFridge(payload?: {
+    itemIds?: string[];
+    zoneOverrides?: Record<string, string>;
+  }): Promise<{
+    ok: boolean;
+    restockedCount: number;
+    fridgeItems: FridgeItem[];
+    shoppingItems: ShoppingItem[];
+  }> {
+    return requestJson("/kitchen/shopping/restock", {
+      method: "POST",
+      body: payload ?? {},
+    });
+  },
+
+  patchKitchenSettings(
+    patch: Partial<KitchenSettings>
+  ): Promise<void> {
+    return enqueueMutation({
+      key: "kitchen:settings",
+      method: "PATCH",
+      path: "/kitchen/settings",
+      body: patch,
+    });
+  },
+
+  // Public Invite (Zero-trust guest endpoints)
+  enterInvite(token: string, eventId = ""): Promise<InviteBootstrapPayload> {
+    const qs = new URLSearchParams({ token });
+    if (eventId) qs.set("eventId", eventId);
+    return requestJson<InviteBootstrapPayload>(`/invite?${qs.toString()}`, {
+      auth: false,
+    });
+  },
+
+  mutateInviteOrder(payload: {
+    inviteToken: string;
+    eventId?: string;
+    op: "orderOrSecond" | "updateNote" | "removeDish";
+    recipeId: string;
+    orderedBy?: string;
+    portions?: number;
+    note?: string;
+  }): Promise<{ ok: boolean; message?: string; event?: MealEvent }> {
+    return requestJson("/invite/orders", {
+      method: "POST",
+      body: payload,
+      auth: false,
+    });
+  },
+
+  addInviteTaboo(payload: {
+    inviteToken: string;
+    eventId?: string;
+    tabooRule: string;
+  }): Promise<{ ok: boolean; message?: string; friendTaboos?: string[]; event?: MealEvent }> {
+    return requestJson("/invite/taboos", {
+      method: "POST",
+      body: payload,
+      auth: false,
+    });
+  },
+};
