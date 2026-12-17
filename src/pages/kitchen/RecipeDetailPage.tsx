@@ -10,7 +10,7 @@ import {
   Trash2,
   UtensilsCrossed,
 } from "lucide-react";
-import { resolveMediaUrl } from "@/adapters/apiRepository";
+import { RecipeCover } from "@/components/kitchen/RecipeCover";
 import { Bowl, isSeasoningBatch, SeasoningShelf } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { StepHeatBadge } from "@/components/kitchen/StepHeatBadge";
@@ -68,15 +68,15 @@ export function RecipeDetailPage() {
   }
 
   const noteText = recipe.note || recipe.pinnedTip || "";
-  const coverSrc = resolveMediaUrl(recipe.coverImage);
-  const canEdit = role === "owner" || role === "member";
+  const coverSrc = recipe.coverImage;
+  const canEdit = role === "owner";
 
   const handleOrder = async () => {
     if (isOrdered) {
       navigate("/events");
       return;
     }
-    const status = await addDishToEvent(recipe.id, role === "owner" ? "主理人" : "我");
+    const status = await addDishToEvent(recipe.id, "主理人");
     if (status === "locked") {
       toast("当前聚餐已截单", "error");
       return;
@@ -151,7 +151,7 @@ export function RecipeDetailPage() {
         {/* Header */}
         <header className="mb-6">
           {coverSrc && (
-            <img
+            <RecipeCover
               src={coverSrc}
               alt={recipe.title}
               className="w-full max-h-80 object-cover rounded-[8px] mb-4 shadow-[var(--shadow-card)]"

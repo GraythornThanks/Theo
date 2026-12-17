@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import secrets
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from sqlmodel import Session, delete, select
+from sqlalchemy import text
+from sqlmodel import Session, select
 
 from ..config import Settings
 from ..deps import (
@@ -16,14 +18,10 @@ from ..deps import (
     get_settings,
     get_ticket_store,
     require_auth,
-    require_owner,
 )
 from ..models import (
     ApiToken,
     KitchenSettingsRecord,
-    PlannerHabit,
-    PlannerList,
-    PlannerTask,
     User,
     UserSession,
 )
@@ -31,7 +29,6 @@ from ..schemas import (
     BootstrapRequest,
     ChangePasswordRequest,
     CreateApiTokenRequest,
-    CreateUserRequest,
     LoginRequest,
 )
 from ..security import (
@@ -51,11 +48,10 @@ from ..services import (
     AuthContext,
     authenticate_raw_token,
     build_snapshot_payload,
-    get_user_by_username,
+    get_owner,
     issue_user_session,
     needs_bootstrap,
     serialize_api_token,
-    serialize_user,
 )
 
 router = APIRouter(tags=["auth"])
@@ -73,8 +69,11 @@ def _extract_ticket_from_uri(uri: str | None) -> str:
 
 
 @router.get("/api/auth/bootstrap")
-def get_bootstrap_status(session: Session = Depends(get_session)) -> dict:
-    return {"ok": True, "needsBootstrap": needs_bootstrap(session)}
+def get_bootstrap_status(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    return {"ok": True, "needsBootstrap": bool(settings.setup_key) and needs_bootstrap(session)}
 
 
 @router.post("/api/auth/bootstrap")
@@ -83,6 +82,7 @@ def bootstrap_owner(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
+    session.execute(text("BEGIN IMMEDIATE"))
     if not needs_bootstrap(session):
         return JSONResponse(
             status_code=409,
@@ -92,6 +92,11 @@ def bootstrap_owner(
                 "message": "系统已完成初始化，请直接登录",
             },
         )
+
+    if not settings.setup_key or not secrets.compare_digest(
+        settings.setup_key.encode(), body.setupKey.encode()
+    ):
+        return JSONResponse(status_code=403, content={"ok": False, "message": "初始化密钥无效"})
 
     username = body.username.strip()
     password = body.password.strip()
@@ -142,8 +147,9 @@ def bootstrap_owner(
 def get_session_status(
     auth: AuthContext | None = Depends(get_optional_auth),
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> dict:
-    boot = needs_bootstrap(session)
+    boot = bool(settings.setup_key) and needs_bootstrap(session)
     if auth:
         kcfg = session.get(KitchenSettingsRecord, "default")
         return {
@@ -153,7 +159,6 @@ def get_session_status(
             "role": auth.role,
             "user": auth.user_dict,
             "authType": auth.auth_type,
-            "inviteToken": kcfg.invite_token if kcfg else "",
             "friendTaboos": list(kcfg.friend_taboos or []) if kcfg else [],
         }
     return {
@@ -203,8 +208,11 @@ def login(
             content={"ok": False, "message": "请输入账号和密码"},
         )
 
-    matched = get_user_by_username(session, username)
-    if not matched or not verify_password(password, matched.password_salt, matched.password_hash):
+    matched = get_owner(session)
+    if (
+        not matched or matched.username.lower() != username.lower()
+        or not verify_password(password, matched.password_salt, matched.password_hash)
+    ):
         limiter.record_failure(client_ip)
         return JSONResponse(
             status_code=401,
@@ -217,7 +225,7 @@ def login(
         auth_type="session",
         user_id=matched.id,
         username=matched.username,
-        role=matched.role or "owner",
+        role=matched.role,
         session_id=sess_rec.id,
     )
     payload = build_snapshot_payload(session, auth_ctx)
@@ -278,102 +286,12 @@ def change_password(
     return JSONResponse(status_code=200, content={"ok": True})
 
 
-@router.get("/api/auth/users")
-def list_users(
-    _auth: AuthContext = Depends(require_auth),
-    session: Session = Depends(get_session),
-) -> dict:
-    users = session.exec(select(User).order_by(User.created_at)).all()
-    return {"ok": True, "users": [serialize_user(u) for u in users]}
-
-
-@router.post("/api/auth/users")
-def create_user(
-    body: CreateUserRequest,
-    _auth: AuthContext = Depends(require_owner),
-    session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
-) -> JSONResponse:
-    username = body.username.strip()
-    password = body.password.strip()
-    if len(username) < 2 or len(username) > 32:
-        return JSONResponse(status_code=400, content={"ok": False, "message": "账号名需为 2–32 个字符"})
-    if len(password) < 4:
-        return JSONResponse(status_code=400, content={"ok": False, "message": "密码至少需要 4 位字符"})
-    if get_user_by_username(session, username):
-        return JSONResponse(status_code=400, content={"ok": False, "message": "该账号名已存在"})
-
-    role = "owner" if body.role == "owner" else "member"
-    now = iso_now()
-    salt, pwd_hash = hash_password(password)
-    new_user = User(
-        id=generate_id("usr"),
-        username=username,
-        role=role,
-        password_salt=salt,
-        password_hash=pwd_hash,
-        planner_initialized=False,
-        created_at=now,
-        updated_at=now,
-    )
-    session.add(new_user)
-    session.commit()
-    session.refresh(new_user)
-
-    if settings.seed_demo:
-        seed_planner_for_user(session, new_user)
-    else:
-        new_user.planner_initialized = True
-        session.add(new_user)
-        session.commit()
-
-    users = session.exec(select(User).order_by(User.created_at)).all()
-    return JSONResponse(
-        status_code=200,
-        content={"ok": True, "user": serialize_user(new_user), "users": [serialize_user(u) for u in users]},
-    )
-
-
-@router.delete("/api/auth/users/{user_id}")
-def delete_user(
-    user_id: str,
-    auth: AuthContext = Depends(require_owner),
-    session: Session = Depends(get_session),
-    ticket_store: DownloadTicketStore = Depends(get_ticket_store),
-) -> JSONResponse:
-    target_id = user_id.strip()
-    if not target_id:
-        return JSONResponse(status_code=400, content={"ok": False, "message": "缺少账号 ID"})
-    if target_id == auth.user_id:
-        return JSONResponse(status_code=400, content={"ok": False, "message": "不能删除当前正在登录的账号"})
-
-    all_users = session.exec(select(User).order_by(User.created_at)).all()
-    if len(all_users) <= 1:
-        return JSONResponse(status_code=400, content={"ok": False, "message": "至少需要保留一个账号"})
-
-    target = session.get(User, target_id)
-    if target:
-        session.exec(delete(UserSession).where(UserSession.user_id == target_id))
-        session.exec(delete(ApiToken).where(ApiToken.user_id == target_id))
-        session.exec(delete(PlannerTask).where(PlannerTask.user_id == target_id))
-        session.exec(delete(PlannerList).where(PlannerList.user_id == target_id))
-        session.exec(delete(PlannerHabit).where(PlannerHabit.user_id == target_id))
-        session.delete(target)
-        session.commit()
-        ticket_store.revoke_for_user(target_id)
-
-    remaining = session.exec(select(User).order_by(User.created_at)).all()
-    return JSONResponse(status_code=200, content={"ok": True, "users": [serialize_user(u) for u in remaining]})
-
-
 @router.get("/api/auth/tokens")
 def list_tokens(
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> dict:
-    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None))
-    if auth.role != "owner":
-        stmt = stmt.where(ApiToken.user_id == auth.user_id)
+    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None), ApiToken.user_id == auth.user_id)
     tokens = session.exec(stmt.order_by(ApiToken.created_at.desc())).all()
     return {"ok": True, "apiTokens": [serialize_api_token(t) for t in tokens]}
 
@@ -407,9 +325,7 @@ def create_token(
     session.commit()
     session.refresh(rec)
 
-    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None))
-    if auth.role != "owner":
-        stmt = stmt.where(ApiToken.user_id == auth.user_id)
+    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None), ApiToken.user_id == auth.user_id)
     all_tokens = session.exec(stmt.order_by(ApiToken.created_at.desc())).all()
     return JSONResponse(
         status_code=200,
@@ -434,15 +350,13 @@ def revoke_token(
 
     rec = session.get(ApiToken, clean_id)
     if rec:
-        if auth.role != "owner" and rec.user_id != auth.user_id:
+        if rec.user_id != auth.user_id:
             return JSONResponse(status_code=403, content={"ok": False, "message": "无权吊销他人令牌"})
         rec.revoked_at = iso_now()
         session.add(rec)
         session.commit()
 
-    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None))
-    if auth.role != "owner":
-        stmt = stmt.where(ApiToken.user_id == auth.user_id)
+    stmt = select(ApiToken).where(ApiToken.revoked_at.is_(None), ApiToken.user_id == auth.user_id)
     all_tokens = session.exec(stmt.order_by(ApiToken.created_at.desc())).all()
     return JSONResponse(status_code=200, content={"ok": True, "apiTokens": [serialize_api_token(t) for t in all_tokens]})
 

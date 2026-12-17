@@ -6,7 +6,7 @@ class User(SQLModel, table=True):
 
     id: str = Field(primary_key=True)
     username: str = Field(unique=True, index=True)
-    role: str = Field(default="owner")  # "owner" | "member"
+    role: str = Field(default="owner")  # Only the designated owner can authenticate.
     password_salt: str
     password_hash: str
     planner_initialized: bool = Field(default=False)

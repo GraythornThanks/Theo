@@ -10,7 +10,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { resolveMediaUrl } from "@/adapters/apiRepository";
+import { RecipeCover } from "@/components/kitchen/RecipeCover";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { BowlGlyphs } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -307,7 +307,7 @@ export function RecipesPage() {
                 const bowls = countPrepBowls(r.ingredientBowls || []);
                 const isOrdered = orderedSet.has(r.id);
                 const canOrder = !r.isDraft;
-                const coverSrc = resolveMediaUrl(r.coverImage);
+                const coverSrc = r.coverImage;
 
                 return (
                   <article
@@ -318,7 +318,7 @@ export function RecipesPage() {
                     )}
                   >
                     {coverSrc && (
-                      <img
+                      <RecipeCover
                         src={coverSrc}
                         alt=""
                         loading="lazy"

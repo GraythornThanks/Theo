@@ -73,12 +73,14 @@ def test_migrated_login_and_snapshot(tmp_path):
         for key, value in settings.items():
             if key in ("fridgeItems", "shoppingItems"):
                 assert {k: data[key][0][k] for k in value[0]} == value[0]
-            elif key != "_initialized":
+            elif key not in ("_initialized", "inviteToken"):
                 assert data[key] == value
         for token in ["test-session", "test-api"]:
             headers = {"Authorization": f"Bearer {token}"}
             assert client.get("/api/space/snapshot", headers=headers).status_code == 200
-        assert client.get("/api/invite?token=test-invite").json()["event"]["id"] == "e1"
+        assert "inviteToken" not in data
+        assert not data["events"][0]["inviteActive"]
+        assert client.get("/api/invite?eventId=e1", headers={"X-Invite-Token": "test-invite"}).status_code == 404
 
 
 def test_unmapped_data_never_published(tmp_path):

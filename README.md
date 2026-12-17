@@ -2,9 +2,13 @@
 
 [下载最新版 Android 安装包](https://github.com/GraythornThanks/Theo/releases/latest/download/theo.apk) · [查看发布说明与校验值](https://github.com/GraythornThanks/Theo/releases/latest)
 
-首次打开时，请在登录页确认服务器地址。自建服务可在「服务器连接设置」中填写完整地址，无需追加 `/api`。Theo 使用独立的应用包名，迁移后可用原厨房账号登录。
+**Theo 是李娃的单账号个人空间。** 日程和厨房内容仅主理人登录后可见。唯一可免登录访问的业务页面是李娃主动分享的本场点菜页。好友请直接打开收到的完整链接。
 
-个人效率（Planner）与私厨生活（Kitchen）一体化全栈工作台，基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui (Radix UI) + Zustand v5 + IndexedDB** 与 **FastAPI + SQLModel + Alembic + SQLite WAL** 构建，支持 **Web PWA** 与 **Capacitor 7 Android APK（`com.graythorn.theo`）**。全站视觉严格遵循 [DESIGN.md](./DESIGN.md)（**Icemint Contour v2.0**）设计系统。
+[用户指南](./docs/USER_GUIDE.md) · [产品规则与验收](./docs/THEO_PLAN.md#access) · [开发与接口约定](./docs/TECH_STACK.md#access)
+
+首次打开时，请在登录页确认服务器地址。自建服务可在「服务器连接设置」中填写完整地址，无需追加 `/api`。Theo 使用独立的应用包名，迁移后可用原厨房主理人账号登录。
+
+个人效率（Planner）与私厨生活（Kitchen）一体化全栈工作台，基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui (Radix UI) + Zustand v5 + IndexedDB** 与 **FastAPI + SQLModel + Alembic + SQLite WAL** 构建，支持 **Web PWA** 与 **Capacitor 7 Android APK（`com.graythorn.theo`）**。全站视觉严格遵循 [DESIGN.md](./docs/DESIGN.md)（**Icemint Contour v2.0**）设计系统。
 
 ## 已实现功能（Phase 1–4 已完成）
 
@@ -17,12 +21,12 @@
 ### 厨房域（Kitchen）
 - **私房菜本与分碗编辑（`/recipes`、`/recipes/:id`、`/recipes/new`、`/tags`）**：容器查询响应式卡片网格、四色物理备菜碗（`Bowls`）与调料台、粘贴整篇菜谱文本自动拆解、成品图前端压缩 + `POST /api/media` 内容哈希去重上传、`@dnd-kit` 分碗/步骤/分类拖拽排序、随机抽菜弹窗。
 - **无导航暗色常亮跟做（`/recipes/:id/cook`）**：独立 `.cook-theme` 深墨青高对比防油污界面、屏幕常亮（Web `WakeLock` / Capacitor `KeepAwake`）、卡片流与单步大字翻页双模式、行内可点击倒计时标签联动跨页常驻 `GlobalTimerBar`。
-- **聚餐点菜与零信任微信邀约（`/events`、`/events/match`、`/invite`）**：Mint Hero Band 聚餐点菜台、Blush 好友忌口冲突自动红字预警、份数步进与菜品备注、归档复刻；`/invite` 为独立 `React.lazy` 懒加载零信任公开页（仅凭 `inviteToken` 访问，物理隔离所有个人效率数据）。
+- **聚餐与点菜**。李娃在 `/events` 管理聚餐、分享或撤销链接，在 `/events/match` 自己选菜。好友凭 `/invite?eventId=…&token=…` 查看本场菜单、点菜、附议、报忌口及确认后加菜。截单后只读，归档后链接失效。
 - **采购清单与三温区虚拟冰箱（`/kitchen?tab=shopping|fridge`）**：按自定义超市动线分组的买菜清单、两层「家里的调料」货架、**事务化「已购入库」**（`POST /api/kitchen/shopping/restock` 自动跳过日用非食材）；三温区（冷藏/冷冻/常温）冰箱卡片、临期急吃标记与「用冰箱里的能做」智能配菜匹配。
 
 ### 统一壳层、安全与系统设置（`/settings`）
 - **一体化导航壳层**：桌面端 `68px` 分区导航轨（`1–8` 跨模块快捷键 + 在线同步状态点）；移动端「效率 ⇄ 厨房」双面底栏，并在 `/recipes/*`、`/events/match`、`/tags` 二级子流自动隐藏底栏以让位页面底部操作栏。
-- **零硬编码安全与多账号**：首次空库启动自动进入创建主理人向导（`GET/POST /api/auth/bootstrap`），支持多账号管理（效率域按 `user_id` 私有隔离、厨房域家庭共享）、`tht_`/`lkt_` 访问令牌签发与吊销、运行时自定义后端服务器地址（`theo.server.origin`）。
+- **主理人账号**。支持修改密码、管理本人的访问令牌和设置服务器地址。没有注册、添加成员或通用邀请入口。
 - **示例数据一键清空与恢复**：在 `/settings` 提供 **「清空示例数据」** 与 **「恢复示例数据」** 按钮（`POST /api/space/demo/clear` & `restore`），支持按 `全部（日程 + 厨房） / 仅日程 / 仅厨房` 范围操作，**完整保留用户自建的所有任务、清单、菜谱与记录**。
 - **全站备份与客户端更新**：支持 `TheoBackupBundle` v2 全站 JSON 备份导出、Markdown 食谱集导出、兼容旧版 `liwa-kitchen` v1 / `Recipe[]` / 日程 v1 JSON 导入，以及 Android APK 版本检测与签票下载更新。
 
@@ -44,9 +48,12 @@ Theo/
 │   └── tests/              # pytest + httpx 后端 API、迁移与零信任隔离测试
 ├── public/                 # PWA 图标资源
 ├── data/                   # （gitignored）SQLite WAL 数据库 theo.db 与媒体文件 data/media/
-├── DESIGN.md               # Icemint Contour v2.0 视觉设计规范
-├── TECH_STACK.md           # 全栈技术选型与架构规范
-└── THEO_PLAN.md            # 全栈融合实施计划与阶段进度
+├── docs/
+│   ├── USER_GUIDE.md       # 李娃与好友使用指南
+│   ├── THEO_PLAN.md        # 产品规则与实施计划
+│   ├── TECH_STACK.md       # 开发文档与接口约定
+│   └── DESIGN.md           # 视觉与交互设计规范
+└── README.md               # 项目入口、部署与文档索引
 ```
 
 ## 本地全栈开发
@@ -56,10 +63,13 @@ Theo/
 ```bash
 cd server
 uv sync
-uv run uvicorn app.main:create_app --factory --host 0.0.0.0 --port 3001 --reload
+# 仅在新库首次启动时设置。终端中显示的密钥只供主理人使用。
+export THEO_SETUP_KEY="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+printf '%s\n' "$THEO_SETUP_KEY"
+uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 3001 --reload
 ```
 
-> 首次启动会在 `data/theo.db` 自动执行 `alembic upgrade head` 并初始化开发示例数据；打开登录页即可通过引导向导创建主理人账号。
+首次启动自动迁移 `data/theo.db`。打开前端，在登录页输入初始化密钥，创建唯一的主理人账号。也可在空库启动前同时配置 `THEO_ADMIN_USER` 和 `THEO_ADMIN_PASSWORD` 直接预建账号。两种方式任选一种。都未配置时，空库不会开放注册。已有账号的数据库直接登录即可，设置密钥不会重置现有账号。
 
 ### 2. 启动前端（Vite 开发服务）
 
@@ -68,20 +78,23 @@ pnpm install
 pnpm dev                    # 默认监听 http://localhost:5173（代理 /api -> http://127.0.0.1:3001）
 ```
 
-### 常用环境变量（均可选，零硬编码）
+### 常用环境变量
 
 | 变量名 | 作用 | 默认值 |
 | :--- | :--- | :--- |
 | `THEO_DB_FILE` | 后端 SQLite 数据库文件 | `../data/theo.db` |
 | `THEO_DATA_DIR` | Compose 映射到容器 `/data` 的宿主机目录 | `./data` |
 | `THEO_SEED_DEMO` | 空库启动是否自动写入示例数据（`1` / `0`） | `1` |
-| `THEO_ADMIN_USER` / `THEO_ADMIN_PASSWORD` | 容器无人值守部署静默预建主理人账号 | 留空（走首次网页向导） |
+| `THEO_ADMIN_USER` / `THEO_ADMIN_PASSWORD` | 新库启动时预建主理人账号。旧库有多名主理人时用 `THEO_ADMIN_USER` 指定唯一登录名 | 留空 |
+| `THEO_SETUP_KEY` | 仅在空库启用带密钥的网页初始化，完成后可移除 | 留空，关闭网页初始化 |
 | `VITE_DEFAULT_SERVER_ORIGIN` | 客户端默认预填后端地址（Android 打包用） | 留空（Web 走同源 `/api`） |
 | `VITE_PUBLIC_WEB_ORIGIN` | 生成好友点菜 `/invite` 外链使用的公开域名 | 当前浏览器 `origin` |
 
 ## Docker 部署与旧库迁移
 
-在与目标主机架构一致的 Linux 上准备 Web 和 Python 3.12 依赖，需要 pnpm、uv 和 pip。镜像构建使用已校验的离线依赖。API 只在 Compose 网络内提供服务，Nginx 默认监听 `18088`，可用 `THEO_WEB_PORT` 更改。生产配置关闭示例数据。
+在与目标主机架构一致的 Linux 上准备 Web 和 Python 3.12 依赖，需要 pnpm、uv 和 pip。镜像构建使用已校验的离线依赖。API 只在 Compose 网络内提供服务，Nginx 默认监听 `18088`，可用 `THEO_WEB_PORT` 更改。生产配置关闭示例数据。新库先按上节设置初始化密钥或主理人账号密码，再启动 Compose。请在受信任的终端配置，勿将密钥写进前端环境变量或提交到 Git。
+
+对外分享时请使用好友可访问的 HTTPS 站点，确保前端和 `/api` 指向同一实例。只对外发布 Web 服务，勿把数据目录、备份或开发服务器直接对外开放。
 
 ```sh
 ./deploy/prepare.sh
@@ -99,6 +112,8 @@ curl -fsS http://127.0.0.1:18088/api/health
 docker compose run --rm --no-deps -v "/absolute/path/kitchen-backup.db:/source.db:ro" \
     api python -m app.import_liwa /source.db /data/theo.db
 ```
+
+**升级提示**。升级前先备份数据库和媒体文件。迁移 `0003` 不会自动分享已有聚餐。旧版通用点菜链接全部失效，请更新前后端后从对应聚餐重新分享。历史成员记录保留，其密码、会话与访问令牌不再授予访问权限。旧库有多名主理人时需用 `THEO_ADMIN_USER` 指定其中一人。
 
 验收时核对记录数量、聚餐明细与账号登录。若需回滚，先停止 Theo，备份新库并处理切换后的新增记录，再启动原服务。保留旧站数据目录和快照，避免用旧库直接覆盖新库。
 
@@ -128,9 +143,10 @@ cd server && uv run pytest -v
 
 ## 文档索引与路线图进度
 
-- 视觉设计规范：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0）
-- 技术选型与架构规范：[TECH_STACK.md](./TECH_STACK.md)
-- 全栈融合与实施路线图：[THEO_PLAN.md](./THEO_PLAN.md)
+- [李娃与好友使用指南](./docs/USER_GUIDE.md)
+- 视觉设计规范：[DESIGN.md](./docs/DESIGN.md)（Icemint Contour v2.0）
+- 技术选型与架构规范：[TECH_STACK.md](./docs/TECH_STACK.md)
+- 全栈融合与实施路线图：[THEO_PLAN.md](./docs/THEO_PLAN.md)
   - ✅ **Phase 1**：FastAPI + SQLModel + Alembic 12 表后端与全套 REST API
   - ✅ **Phase 2**：Icemint Contour v2.0 底座、双层缓存、鉴权与 `TheoShell`
   - ✅ **Phase 3**：效率四模块迁移、`@dnd-kit` + `Pointer Events` 跨端拖拽与云同步

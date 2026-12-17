@@ -109,7 +109,7 @@ def format_token_prefix(raw_token: str) -> str:
 
 
 def generate_invite_token() -> str:
-    return f"inv-{secrets.token_hex(6)}"
+    return f"inv-{secrets.token_urlsafe(32)}"
 
 
 def generate_download_ticket() -> str:

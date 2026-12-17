@@ -16,6 +16,7 @@ def get_settings(request: Request) -> Settings:
 
 def get_session(request: Request) -> Generator[Session, None, None]:
     with Session(request.app.state.engine) as session:
+        session.info["owner_username"] = request.app.state.settings.admin_username.strip()
         yield session
 
 
@@ -63,21 +64,6 @@ def require_auth(
                 "authenticated": False,
                 "role": "guest",
                 "message": "请先登录账号",
-            },
-        )
-    return auth
-
-
-def require_owner(
-    auth: AuthContext = Depends(require_auth),
-) -> AuthContext:
-    if auth.role != "owner":
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "ok": False,
-                "code": "FORBIDDEN",
-                "message": "仅主理人账号可执行此操作",
             },
         )
     return auth

@@ -1,7 +1,7 @@
 # Theo —— 个人效率与私厨生活一体化应用融合计划
 
-> **文档状态**：**Phase 1–4 已全部实施并通过全量验证（37 项 Vitest + 8 项 pytest）**，当前准备进入 Phase 5（跨模块联动）与 Phase 6（多端打包与 E2E 验收）  
-> **参考基准**：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0）、[TECH_STACK.md](./TECH_STACK.md)（全栈技术选型规范）、[src/App.tsx](./src/App.tsx)、`liwa-kitchen`（本地只读私厨参考工程）
+> 本文中的访问范围以「单账号与聚餐分享」为准。路线图中的阶段验收数字为当时的记录。
+> **参考基准**：[DESIGN.md](./DESIGN.md)（Icemint Contour v2.0）、[TECH_STACK.md](./TECH_STACK.md)（全栈技术选型规范）、[src/App.tsx](../src/App.tsx)、`liwa-kitchen`（本地只读私厨参考工程）
 
 ---
 
@@ -9,18 +9,39 @@
 
 **Theo** 是一款面向个人自用的全能效率与私厨生活工作台，将「任务 / 跨日时间线 / 四象限 / 习惯」与「私房分碗菜本 / 聚餐微信点菜 / 买菜与三温区冰箱 / 厨房跟做计时」融合为**单一应用、统一视觉、统一账号与云端同步**。
 
+<a id="access"></a>
+### 单账号与聚餐分享
+
+李娃是唯一主理人。系统没有家庭成员账号、访客工作台和自助注册。未登录的访问者只会看到登录入口或无效链接提示。唯一允许免登录查看的业务内容是李娃已分享的某一场聚餐的点菜页。操作说明见[用户指南](./USER_GUIDE.md)，实现约定见[开发文档](./TECH_STACK.md#access)。
+
+| 使用者与条件 | 可见内容和操作 | 边界 |
+| --- | --- | --- |
+| 李娃已登录 | 日程、菜本、跟做、聚餐、冰箱、采购、设置及备份 | 只有本人能管理场次、份数、备注和分享权限 |
+| 未登录、没有有效链接 | 登录页或链接失效提示 | 不显示内部导航、缓存快照、业务统计和图片 |
+| 好友持本场有效链接，点菜开放 | 本场名称、日期餐次、可点菜品、整桌已点菜品、份数和点菜昵称。可点菜、附议、取消选择、报忌口、确认和加菜 | 不能切换场次、编辑份数和备注、移除整道菜或查看他人忌口 |
+| 好友持本场有效链接，已截单 | 只读查看本场点菜页 | 仅李娃能重新开放 |
+| 已撤销、归档、删除、缺少参数或场次不匹配 | 同一条失效提示 | 不透露场次是否存在，不跳到其他聚餐，不自动建场 |
+
+#### 产品验收
+
+1. 李娃新建或复刻一场聚餐，默认未分享。只有在开放点菜的聚餐中点「复制点菜链接」或「复制邀请文案」，才启用专属链接。复制后由李娃自行发送。日常用餐不提供分享。
+2. 李娃的「去选菜」进入 `/events/match`，底栏为「选好了，回聚餐」。好友只进入 `/invite`，没有主理人导航。用另一台未登录设备打开管理地址，应进入登录页面。
+3. 可点菜品来自全部非草稿菜谱，仅展示菜名、封面、分类、辣度和食材名称。辣度可不填，微辣、中辣、特辣依次显示一至三颗辣椒。好友看不到备菜碗数、用量、做法、私房笔记、管理备注或个人事务。
+4. 好友每次点菜即时同步，附议只增加署名。「已点菜单」展示整桌已点内容，「确定点餐」只切换本人的页面状态，截单前可「加菜」。好友提交的忌口只出现在李娃的本场聚餐中，不写入长期忌口清单。
+5. 在两场聚餐之间切换不会改变外链指向。复制同一场沿用有效链接，撤销后重新分享产生新链接。截单保留刚收到的点菜，重新开放沿用未撤销的链接。归档、删除或改成日常用餐会终止原链接。李娃退出登录不会撤销之前的分享。
+
 ### 1.1 双域能力来源
 
 | 业务域 | 来源工程 | 核心能力资产 |
 | :--- | :--- | :--- |
-| **效率域（Planner）** | [src/App.tsx](./src/App.tsx) | 自然语言快速添加（含跨日解析）、智能清单与自定义清单（列表/看板双视图）、过滤器与标签、五视图日历（月 / 周 / 3 日 / **跨日泳道时间线** / 日程）、2×2 四象限拖拽、习惯打卡与月度补卡热力图、5 秒撤销栈与快捷键体系 |
+| **效率域（Planner）** | [src/App.tsx](../src/App.tsx) | 自然语言快速添加（含跨日解析）、智能清单与自定义清单（列表/看板双视图）、过滤器与标签、五视图日历（月 / 周 / 3 日 / **跨日泳道时间线** / 日程）、2×2 四象限拖拽、习惯打卡与月度补卡热力图、5 秒撤销栈与快捷键体系 |
 | **厨房域（Kitchen）** | `liwa-kitchen` | 92 道物理分碗私房菜谱、火候徽章与行内倒计时跟做（Web `WakeLock` + Android 原生 `KeepAwake`/`Haptics`/`LocalNotifications`）、好友聚餐管理与 `/invite` 微信免登录点菜、三温区虚拟冰箱与临期匹配、自定义超市分区买菜清单与一键入库、账号/API 令牌/备份/APK 自更新体系 |
 
 ### 1.2 已确认四大核心架构决策
 
 | 决策维度 | 已确认方案 |
 | :--- | :--- |
-| **全栈与多端形态** | **Web PWA + Capacitor 7 Android APK（`com.graythorn.theo`）+ FastAPI / SQLModel（SQLAlchemy 2.0） / Alembic / SQLite WAL / `uv`** 全栈统一；**新开发阶段全新建库（`theo.db` + 干净开发种子），暂不迁移旧 `kitchen.db` 历史数据**，摆脱历史表包袱，待后续显式指令再执行独立迁移脚本；保留 `/invite` 为唯一免登录公开路由（独立懒加载拆包） |
+| **全栈与多端形态** | Web PWA、Capacitor 7 Android APK、FastAPI、SQLModel、Alembic 和 SQLite WAL。工作台只供李娃登录使用，`/invite` 仅接受本场有效链接 |
 | **前端状态与交互引擎** | 全域统一 **Zustand v5 + IndexedDB（`idb-keyval`）异步大容量快照与离线写队列 + `localStorage` 轻量首屏主题/鉴权键**；跨端拖拽统一为 **`@dnd-kit`（看板/四象限/菜谱排序，兼容桌面鼠标与 Android 触屏）+ 原生 `Pointer Events`（时间线跨日泳道 60fps 平移拉伸）** |
 | **导航壳层组织** | **一体化工作台**：桌面端左侧分区导航轨（「效率 4 模块 + 厨房 3 模块」+ 底部设置），全局烹饪倒计时条（`GlobalTimerBar`）跨页常驻；移动端底部采用「效率 ⇄ 厨房」双面快捷翻转，保持单面 4+1 清爽触控栏 |
 | **视觉与组件体系** | 全站统一为 [DESIGN.md](./DESIGN.md)（**Icemint Contour v2.0**）+ **shadcn/ui（Radix UI）**；仅在「厨房跟做模式（`/recipes/:id/cook`）」保留深墨青高对比大字防油污专享主题（`.cook-theme`） |
@@ -34,7 +55,12 @@
 
 ```text
 Theo/
-├── README.md / DESIGN.md / TECH_STACK.md / THEO_PLAN.md
+├── README.md                       # 项目入口、部署与文档索引
+├── docs/
+│   ├── USER_GUIDE.md               # 使用指南
+│   ├── THEO_PLAN.md                # 产品规则与实施计划
+│   ├── TECH_STACK.md               # 开发文档与接口约定
+│   └── DESIGN.md                   # 视觉与交互设计规范
 ├── data/                           # （gitignored）全新 SQLite WAL 数据库 theo.db 与媒体目录 data/media/
 ├── server/                         # FastAPI + SQLModel + Alembic + SQLite WAL (uv 管理)
 │   ├── pyproject.toml / uv.lock / alembic.ini
@@ -73,7 +99,7 @@ Theo/
 │   │   ├── device.ts               # Web WakeLock + Capacitor KeepAwake / Haptics / Notifications / 图片压缩
 │   │   └── updater.ts              # Android APK 检查与下载安装 (com.graythorn.theo.AppUpdaterPlugin)
 │   ├── stores/
-│   │   ├── authStore.ts            # 登录态、多账号、API Token、邀请令牌、忌口、示例数据清/恢
+│   │   ├── authStore.ts            # 主理人登录态、本人 API Token、忌口、示例数据清/恢
 │   │   ├── plannerStore.ts         # Zustand v5 效率 Store（乐观更新 + IndexedDB + 5 秒撤销栈）
 │   │   ├── recipeStore.ts          # 菜谱与标签
 │   │   ├── kitchenStore.ts         # 聚餐、买菜清单、三温区冰箱与设置
@@ -124,7 +150,7 @@ flowchart TB
     Web --> Stores
     APK --> Stores
     APK --> Native
-    WeChat -->|"仅 inviteToken"| Nginx
+    WeChat -->|"本场 eventId 和专属令牌"| Nginx
     Stores --> Cache
     Stores --> Repo
     Repo -->|"Bearer Session / API Token"| Nginx
@@ -136,11 +162,11 @@ flowchart TB
 
 ## 3. 后端与全新数据库架构（SQLModel + SQLAlchemy 2.0 + Alembic）
 
-### 3.1 零历史包袱开发与延后数据迁移策略
+### 3.1 数据库与历史迁移
 
-1. **全新建库，先不迁移历史数据**：开发阶段直接基于全新 `data/theo.db`（已加入 `.gitignore`）与 **SQLModel + SQLAlchemy 2.0（同步 `Session`）+ Alembic（`render_as_batch=True`）** 推进，空库启动自动执行 `alembic upgrade head` 并写入精简双域 Demo Seed，**不拷贝也不受制于旧版 `liwa-kitchen/data/kitchen.db` 表结构**。
-2. **彻底告别旧版 `space_kv` 与 `data_json` 糊装**：冰箱食材（`fridge_items`）与买菜清单（`shopping_items`）提升为独立一等关系表，支持行级原子勾选、调量、标临期与一键入冰箱事务；JSON 列仅用于强内聚值对象列表（如单道菜内的 `ingredient_bowls` / `steps`、单条任务的 `subtasks` / `tags`），统一经 Pydantic v2 强校验读写。
-3. **历史数据延后单向迁移**：待全站功能研发验收完成后，在用户明确提出迁移指令时，再通过独立脚本 `server/scripts/migrate_legacy_kitchen.py`（或 v1 备份 JSON 导入器）将旧 `kitchen.db` 账号、92 道菜谱与饭局清洗导入全新表结构。
+1. 应用启动时用 Alembic 升级 `data/theo.db`。示例数据由 `THEO_SEED_DEMO` 控制。测试使用独立临时库。
+2. 冰箱食材和买菜清单使用独立关系表，聚餐按场次保存菜品、邀约状态和好友忌口。
+3. 旧厨房 SQLite 快照可通过 `server/app/import_liwa.py` 单向导入新库。导入后校验唯一主理人，历史聚餐默认未分享。部署操作见 [README](../README.md)。
 
 ### 3.2 全新规范化领域数据模型（SQLModel + Alembic）
 
@@ -222,6 +248,8 @@ erDiagram
         text meal_slot
         int headcount
         text status
+        text invite_token
+        json guest_taboos
         json ordered_dishes
         int sort_order
         text updated_at
@@ -252,7 +280,6 @@ erDiagram
     KITCHEN_SETTINGS {
         text id PK
         text active_event_id
-        text invite_token
         json pantry_staples
         json aisle_categories
         json ingredient_zone_map
@@ -269,10 +296,10 @@ erDiagram
 
 | 方法与路径 | 鉴权 | 说明 |
 | :--- | :--- | :--- |
-| `GET/POST /api/auth/bootstrap` | 公开（仅空库生效） | 检测是否需要首次初始化；空库且未设 `THEO_ADMIN_PASSWORD` 时在网页端创建首个 `owner` 主理人账号（创建后永久关闭） |
-| `GET /api/space/snapshot` / `POST /api/auth/login` | Session / API Token | 单次请求完成全站双域水合：返回按当前 `user_id` 隔离的 `plannerLists` / `plannerTasks` / `plannerHabits`，以及家庭共享的 `recipes` / `recipeTags` / `events` / `fridgeItems` / `shoppingItems` / `kitchenSettings` |
+| `GET/POST /api/auth/bootstrap` | 空库且配置初始化密钥 | 检测向导状态，校验密钥后创建唯一主理人 |
+| `GET /api/space/snapshot` / `POST /api/auth/login` | 主理人凭据 | 仅主理人能取得个人日程和厨房完整快照 |
 | `POST /api/space/demo/clear` & `POST /api/space/demo/restore` | `require_auth` | 按范围（`scope: "all" \| "planner" \| "kitchen"`）安全清空或恢复内置示例条目，**完整保留用户自建数据**并返回最新全站快照 |
-| `POST /api/media` & `GET /api/media/{filename}` | 写需鉴权 / 读强缓存 | 菜谱成品图内容寻址落盘至 `data/media/{sha256}.jpg`，读取返回 `Cache-Control: immutable`，保障快照与 `/invite` `<80KB` 秒开 |
+| `POST /api/media`、`GET /api/media/{filename}` | 主理人，或凭有效邀请读取可点菜品的封面 | 所有读取均校验权限，响应禁止缓存 |
 | `PUT /api/planner/tasks/{task_id}` / `DELETE` | `require_auth` | 幂等 Upsert / 删除单条任务（覆盖创建、编辑、勾选、日历/时间线拖拽平移与拉伸跨日天数） |
 | `POST /api/planner/tasks/bulk` | `require_auth` | 批量写入（`mode: "merge" \| "replace"`），支撑「顺延都挪到今天」、撤销快照恢复与批量导入 |
 | `PUT /api/planner/lists` / `DELETE /api/planner/lists/{list_id}` | `require_auth` | 保存自定义清单与分组 `sections`；删清单时归属任务自动转入 `inbox` |
@@ -280,10 +307,12 @@ erDiagram
 | `PUT/DELETE /api/recipes/*`、`POST /api/recipes/bulk` & `/api/events/*` | `require_auth` | 菜谱（含批量合并/替换导入）、分类标签与聚餐饭局增删改查、截单锁定与克隆 |
 | `PUT/PATCH/DELETE /api/kitchen/shopping/*`、`POST .../bulk` & `POST .../restock` | `require_auth` | 行级买菜勾选、调量、按聚餐重建清单及**事务化一键入三温区冰箱** |
 | `PUT/PATCH/DELETE /api/kitchen/fridge/*`、`POST .../bulk` & `PATCH /api/kitchen/settings` | `require_auth` | 行级冰箱入库、标临期、跨温区挪动与厨房偏好（常备调料/分区/忌口）保存 |
-| `GET /api/invite` / `POST /api/invite/*` | 公开（`inviteToken`） | **严格零信任隔离**：仅查询 `recipes(is_draft=False)`、目标 `meal_events` 与忌口，从 ORM 层物理隔绝 `users` 与 `planner_*` |
+| `POST/DELETE /api/events/{id}/invite` | 主理人 | 生成或再次复制本场链接，撤销时只停用这一场 |
+| `PATCH /api/events/{id}/status` | 主理人 | 截单、重开、归档，只改状态并返回最新点菜单 |
+| `GET /api/invite`、`POST /api/invite/orders`、`POST /api/invite/taboos` | 本场 ID 和对应令牌 | 限定本场点菜数据，仅开放状态可写 |
 
 > [!IMPORTANT]
-> **离线与双层缓存策略**：所有 Store 统一基于 **Zustand v5** 实现。任何操作先立即更新内存状态（`<1ms` 乐观 UI + 5 秒同步撤销栈），大体积业务快照（含菜谱成品图）与待同步写队列异步落盘至 **IndexedDB（`idb-keyval`）**，仅将 `<2KB` 的主题偏好与鉴权元信息存于同步 `localStorage`，再由 `apiRepository` 串行消费写队列异步上云。
+> 新开工作台先联网验证主理人身份，通过后才能加载本地快照和待同步队列。已登录的普通编辑可离线排队。分享、撤销、截单和好友点菜必须收到服务端确认。
 
 ---
 
@@ -293,12 +322,12 @@ erDiagram
 
 | 路由分组 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| **公开路由** | `/login` | 账号密码 / `tht_`（兼容 `lkt_`）访问令牌登录与首次初始化向导页 |
-| **公开路由** | `/invite` | 微信群好友免登录点菜、附议、改份数、报忌口（`React.lazy` 独立零信任分包） |
+| **公开路由** | `/login` | 主理人登录，空库按部署配置启用密钥初始化 |
+| **公开路由** | `/invite` | 仅持本场有效链接的好友免登录点菜、附议、报忌口、确认后加菜 |
 | **默认入口** | `/` | 重定向至 `/tasks` |
 | **效率域** | `/tasks`、`/calendar`、`/matrix`、`/habits` | 任务（支持 `?view=`）、五视图日历（含跨日时间线 `?view=timeline&scope=`）、四象限、习惯 |
 | **厨房域** | `/recipes`、`/recipes/new`、`/recipes/:id`、`/recipes/:id/edit`、`/recipes/:id/cook`、`/tags` | 菜本浏览与筛选、物理分碗详情、编辑、全屏无壳暗色跟做模式（置于 `TheoShell` 之外）、标签管理 |
-| **厨房域** | `/events`、`/events/match`、`/kitchen` | 聚餐管理与点菜、聚餐选菜、买菜清单与三温区虚拟冰箱（`?tab=shopping\|fridge`） |
+| **厨房域** | `/events`、`/events/match`、`/kitchen` | 李娃管理与分享聚餐、内部选菜、买菜清单与三温区虚拟冰箱（`?tab=shopping\|fridge`） |
 | **全局设置** | `/settings`（`/manage` 自动重定向） | 合并外观主题、示例数据一键清空/恢复、账号安全、API 令牌、好友忌口、v2 全站备份导入导出、Android APK 检查更新 |
 
 ### 4.2 桌面端与移动端一体化壳层（`TheoShell`）
@@ -345,7 +374,7 @@ erDiagram
 
 1. **日历与时间线原生投影（免手工录入）**：
    - 所有含有效 `mealDate` 的未归档 `MealEvent`，自动出现在日历的 **月视图、周/3 日全天区、日程视图**（以 Mint 薄荷底 `🍽 {title} · {N}菜` 卡片展示）；已归档（`status === "done"`）的历史聚餐在日历过去日期上**以静默灰底保留留痕**（方便日后回顾历史饭局与菜单），仅从「跨日时间线活跃泳道」与「今日厨房摘要」自动隐藏；
-   - 点击卡片弹出 `Popover` 聚餐速览：展示日期餐次、人数、已点菜名列表、好友忌口冲突告警、一键复制微信点菜链接，以及跳转 `/events` 或 `/kitchen?tab=shopping` 的快捷按钮；
+   - 点击卡片弹出 `Popover` 聚餐速览：展示日期餐次、人数、已点菜名列表、好友忌口冲突告警、前往对应聚餐复制点菜链接，以及跳转 `/events` 或 `/kitchen?tab=shopping` 的快捷按钮；
    - 在 **跨日时间线（`TimelineView`）** 的「全部清单」视角下，当存在近期未归档聚餐或关联筹备任务时自动呈现 `🍽 聚餐与备菜` 泳道。
 2. **一键生成跨日筹备排期**：
    - 在 `/events` 聚餐页提供 **「排入时间线（采购 + 备菜）」** 按钮：一键在效率域生成 2 天跨日任务（`date = mealDate - 1 天`，`endDate = mealDate`，标题 `筹备「{event.title}」`，绑定 `linkedEventId = event.id`），**默认优先归入「生活」（或「家庭」）自定义清单，若无则归入 `inbox` 收件箱，并支持创建时快速改选清单**，自动预填子任务（「核对买菜清单并采购」「提前腌制/切配备菜」「按点开火上菜」）。
@@ -365,14 +394,14 @@ erDiagram
 
 1. **统一 `/settings` 页面**：将原效率设置弹窗与原私厨 `ManagePage` 合并为分组清晰的卡片页：
    - **外观与效率**：浅色 / 深色 / 跟随系统、**示例数据一键清空与恢复**（支持 `全部（日程 + 厨房） / 仅日程 / 仅厨房` 范围选择，仅清理或恢复系统内置示例，完整保留用户自建数据）；
-   - **厨房偏好**：好友忌口规则库、好友邀请点菜链接刷新、常备料与买菜分区设置入口；
-   - **账号、服务器连接与安全**：当前登录账号、修改密码、系统账号管理、API 访问令牌（`tht_`/`lkt_`）创建与吊销、**运行时自定义后端服务器地址配置**（供 Capacitor APK / 局域网调试动态切换，源码零硬编码 IP）；
+   - **厨房偏好**：好友忌口规则库、前往聚餐管理本场链接、常备料与买菜分区设置入口；
+   - **账号、服务器连接与安全**：主理人账号、修改密码、API 访问令牌（`tht_`/`lkt_`）创建与吊销、**运行时自定义后端服务器地址配置**（供 Capacitor APK / 局域网调试动态切换，源码零硬编码 IP）；
    - **全站备份与恢复（`TheoBackupBundle v2`）**：一键导出包含「效率（清单/任务/习惯）+ 厨房（菜谱/标签/聚餐/冰箱/买菜/忌口）」的完整 JSON（支持可选内联菜谱成品图 Base64，导入时自动解包落盘至 `data/media/`）；导入时兼容旧版 `liwa-kitchen` v1 JSON 备份；保留私房菜谱集 Markdown 导出；
    - **客户端版本与更新**：保留 Android APK 版本检测、鉴权下载凭据（Download Ticket）与一键安装更新（自更新仓库标识切为 `GraythornThanks/Theo`，以自托管 `/downloads/version.json` 为主更新源）。
 2. **多端打包与部署重命名**：
    - **PWA（`vite.config.ts`）**：统一修正 `base: "/"`（兼容 `BrowserRouter` 嵌套路由与 Capacitor），配置 `name: "Theo"`、`short_name: "Theo"`、`theme_color: "#2BB7BA"`、`background_color: "#F5F8FA"`，生成全新 Icemint Contour 风格 SVG / `192px` / `512px` / Apple Touch 图标。
    - **Android APK（`capacitor.config.ts`）**：锁定全新独立包名 **`com.graythorn.theo`**（`appName: "Theo"`），与手机现役「李娃私厨」安全并存；通知图标色更新为 `#2BB7BA`，迁入硬件返回键导航、后台准点计时通知与 `com.graythorn.theo.AppUpdaterPlugin` 原生自更新插件。
-   - **Docker 部署（`deploy/`）**：更新 `docker-compose.yml` 与 `nginx.conf` 服务名为 `theo-api`（`:3001`，启动自动执行 `alembic upgrade head`，挂载 `../data:/data` 持久化 `theo.db` 与 `data/media/`）与 `theo-web`（默认映射宿主机端口 **`${THEO_WEB_PORT:-18090}:80`** 避开现役 `18088` 并存，Nginx 静态托管 + `/api/` 反向代理 + SPA 回退）。
+   - **Docker 部署**。根目录 `compose.yaml` 配置 `api` 与 `web`。Nginx 托管前端并反向代理 `/api/`，对外只映射 Web 端口。
 
 ---
 
@@ -394,13 +423,13 @@ erDiagram
 
 ## 9. 已锁定工程与迁移边界备忘
 
-以下 **8 项** 开发前工程与产品边界已全部拍板锁定，项目具备零阻塞启动 Phase 1 编码条件：
+以下决策用于后续开发与验收。
 
 1. **Android APK 包名策略**：全新独立包名 **`com.graythorn.theo`**，与现役「李娃私厨」（`com.liwakitchen.app`）同机并存，保留原生自更新插件 `com.graythorn.theo.AppUpdaterPlugin`，更新仓库源切为 `GraythornThanks/Theo`。
-2. **多账号数据隔离粒度**：厨房数据（菜谱、聚餐、冰箱、买菜清单与配置）采用「家庭共享空间」模式；效率数据（`planner_lists`、`planner_tasks`、`planner_habits`）按登录 `user_id` 严格私有隔离。
-3. **历史数据迁移时机**：**开发与验收阶段不迁移旧版 `liwa-kitchen/data/kitchen.db`**，全新 SQLModel + Alembic 架构配合 Demo Seed 推进；历史数据待后续显式指令再通过独立单向脚本 `server/scripts/migrate_legacy_kitchen.py` 导入。
-4. **菜谱成品图独立存储**：上传至 `POST /api/media` 按内容哈希落盘 `data/media/{sha256}.jpg` 并启用 HTTP `immutable` 强缓存，`recipes.cover_image` 仅存轻量路径，保障 `/api/space/snapshot` 与 `/invite` `<80KB` 秒开。
+2. **单账号**。李娃的日程与厨房数据均为私有。仅有效聚餐链接开放本场点菜视图。
+3. **旧库迁移**。使用独立备份导入新库，旧链接停用，需由李娃重新分享。
+4. **菜谱成品图**。按内容哈希存储，读取前校验主理人或本场邀请权限，响应使用 `no-store`。
 5. **运行时服务器地址配置（零硬编码 IP）**：`/login` 与 `/settings` 支持运行时配置并持久化 `theo.server.origin`，构建期支持 `VITE_DEFAULT_SERVER_ORIGIN` 预填默认值，源码绝不硬编码真实公网 IP。
-6. **首次主理人账号初始化（零硬编码密码）**：空库访问 `/login` 自动进入「初始化创建主理人账号」向导（`GET/POST /api/auth/bootstrap`），同时支持 `THEO_ADMIN_USER` / `THEO_ADMIN_PASSWORD` 环境变量静默预建，源码绝不硬编码默认密码。
+6. **初始化**。可预建唯一主理人，或在空库中用部署者设置的密钥完成初始化。默认关闭网页初始化。
 7. **聚餐跨模块联动细则**：「排入时间线」生成的 2 天筹备任务优先归入「生活/家庭」清单（无则入 `inbox`，创建时可改选）；已归档（`done`）聚餐在日历过去日期上以静默态保留留痕，仅从「今日厨房摘要」与活跃时间线泳道隐藏。
-8. **本地参考目录与并存部署端口**：`/liwa-kitchen/` 已写入 `.gitignore` 本地只读保留；`deploy/docker-compose.yml` 中 `theo-web` 默认宿主机端口设为 **`18090`**（避开现役私厨 `18088` 支持同机并存验证）。
+8. **部署端口**。`compose.yaml` 默认使用 `18088`，通过 `THEO_WEB_PORT` 可修改。`liwa-kitchen/` 仅作本地参考。

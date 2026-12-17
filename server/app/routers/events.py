@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from sqlmodel import Session, delete, select
+from sqlalchemy import text
+from sqlmodel import Session, select
 
 from ..config import Settings
 from ..deps import get_session, get_settings, require_auth
 from ..models import MealEventRecord
 from ..schemas import ActiveEventRequest, MealEventPayload, SaveEventsRequest
-from ..security import generate_id, iso_now
+from ..security import generate_id, generate_invite_token, iso_now
 from ..seed import ensure_kitchen_settings
 from ..services import AuthContext, serialize_event
 
@@ -36,6 +38,8 @@ def _upsert_event_record(
         existing.meal_slot = body.mealSlot or "晚餐"
         existing.headcount = headcount
         existing.status = body.status or "open"
+        if existing.status == "done" or existing.event_type != "gathering":
+            existing.invite_token = None
         existing.ordered_dishes = dishes
         if body.sortOrder is not None:
             existing.sort_order = body.sortOrder
@@ -169,3 +173,57 @@ def save_events(
         "events": [serialize_event(e) for e in rows],
         "activeEventId": kcfg.active_event_id,
     }
+
+
+@router.patch("/{event_id}/status")
+def change_status(
+    event_id: str,
+    status: Literal["open", "locked", "done"] = Body(embed=True),
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    # Locking a dinner must preserve orders submitted since the owner's last refresh.
+    session.execute(text("BEGIN IMMEDIATE"))
+    event = session.get(MealEventRecord, event_id)
+    if not event:
+        raise HTTPException(404, "聚餐不存在")
+    event.status = status
+    if status == "done":
+        event.invite_token = None
+    event.updated_at = iso_now()
+    session.add(event)
+    session.commit()
+    return {"ok": True, "event": serialize_event(event)}
+
+
+@router.post("/{event_id}/invite")
+def share_event(
+    event_id: str,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    session.execute(text("BEGIN IMMEDIATE"))
+    event = session.get(MealEventRecord, event_id)
+    if not event or event.event_type != "gathering" or event.status != "open":
+        return JSONResponse(status_code=409, content={"ok": False, "message": "只能分享开放点菜的聚餐"})
+    if not event.invite_token:
+        event.invite_token = generate_invite_token()
+        session.add(event)
+    token = event.invite_token
+    session.commit()
+    return JSONResponse(content={"ok": True, "eventId": event_id, "inviteToken": token})
+
+
+@router.delete("/{event_id}/invite")
+def revoke_event_invite(
+    event_id: str,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    session.execute(text("BEGIN IMMEDIATE"))
+    event = session.get(MealEventRecord, event_id)
+    if event:
+        event.invite_token = None
+        session.add(event)
+        session.commit()
+    return {"ok": True}

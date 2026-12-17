@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlmodel import Session
 
 from .config import Settings
@@ -17,6 +18,7 @@ from .services import needs_bootstrap
 
 
 def _bootstrap_env_admin_if_configured(session: Session, cfg: Settings) -> None:
+    session.execute(text("BEGIN IMMEDIATE"))
     if not needs_bootstrap(session):
         return
     username = cfg.admin_username.strip()
@@ -74,9 +76,9 @@ def create_app(
     app = FastAPI(
         title="Theo API",
         version="1.0.0",
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
         lifespan=lifespan,
     )
     app.state.settings = cfg
@@ -89,7 +91,7 @@ def create_app(
         allow_origins=["*"],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-        allow_headers=["Content-Type", "Authorization", "x-client-uid"],
+        allow_headers=["Content-Type", "Authorization", "x-client-uid", "X-Invite-Token"],
     )
 
     @app.middleware("http")
@@ -106,13 +108,7 @@ def create_app(
                 pass
 
         response = await call_next(request)
-        path = request.url.path
-        # Preserve immutable HTTP caching on /api/media/ and OpenAPI assets
-        if (
-            not path.startswith(("/api/docs", "/api/redoc", "/api/openapi.json", "/api/media/"))
-            and "cache-control" not in response.headers
-        ):
-            response.headers["Cache-Control"] = "no-store"
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.exception_handler(HTTPException)

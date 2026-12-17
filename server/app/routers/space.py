@@ -4,11 +4,10 @@ from fastapi import APIRouter, Body, Depends
 from sqlmodel import Session
 
 from ..config import Settings
-from ..deps import get_session, get_settings, require_auth, require_owner
+from ..deps import get_session, get_settings, require_auth
 from ..models import User
 from ..schemas import DemoActionRequest, KitchenSettingsPatchRequest
-from ..security import generate_invite_token, iso_now
-from ..seed import clear_demo_data, ensure_kitchen_settings, restore_demo_data
+from ..seed import clear_demo_data, restore_demo_data
 from ..services import AuthContext, build_snapshot_payload
 from .kitchen import apply_kitchen_settings_patch
 
@@ -32,20 +31,6 @@ def patch_meta(
 ) -> dict:
     apply_kitchen_settings_patch(session, settings, body)
     return {"ok": True}
-
-
-@router.post("/invite-token/rotate")
-def rotate_invite_token(
-    _auth: AuthContext = Depends(require_owner),
-    session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
-) -> dict:
-    cfg = ensure_kitchen_settings(session, settings)
-    cfg.invite_token = generate_invite_token()
-    cfg.updated_at = iso_now()
-    session.add(cfg)
-    session.commit()
-    return {"ok": True, "inviteToken": cfg.invite_token}
 
 
 @router.post("/demo/clear")

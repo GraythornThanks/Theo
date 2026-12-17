@@ -6,9 +6,9 @@
   "type": "module",
   "description": "Theo —— 个人效率与私厨生活一体化工作台 (React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + Zustand v5)",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

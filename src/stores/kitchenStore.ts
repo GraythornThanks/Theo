@@ -70,8 +70,8 @@ interface KitchenStoreState {
   getActiveEventTabooSummary: () => ActiveEventTabooItem[];
   getFridgeMatches: () => RecipeMatchResult[];
   getGroupedShopping: () => Array<{ category: string; items: ShoppingItem[] }>;
-  buildInviteUrl: (eventId?: string) => string;
-  buildEventShareText: (eventId?: string) => string;
+  shareEvent: (eventId: string, withText: boolean) => Promise<string>;
+  revokeEventInvite: (eventId: string) => Promise<void>;
   buildShoppingShareText: () => string;
 
   // Events
@@ -330,10 +330,11 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   getActiveEventTabooSummary: () => {
     const evt = get().getActiveEvent();
     if (!evt) return [];
-    const taboos =
+    const savedTaboos =
       useAuthStore.getState().friendTaboos.length > 0
         ? useAuthStore.getState().friendTaboos
         : get().friendTaboos;
+    const taboos = [...new Set([...savedTaboos, ...(evt.guestTaboos || [])])];
     if (taboos.length === 0) return [];
     const recipes = useRecipeStore.getState().recipes;
     const out: ActiveEventTabooItem[] = [];
@@ -378,42 +379,24 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       }));
   },
 
-  buildInviteUrl: (eventId) => {
-    const evt = eventId
-      ? get().events.find((e) => e.id === eventId)
-      : (() => {
-          const active = get().getActiveEvent();
-          return active && active.status !== "done" ? active : null;
-        })();
-    const token = useAuthStore.getState().inviteToken;
-    const origin =
-      resolvePublicOrigin() || (typeof window !== "undefined" ? window.location.origin : "");
-    const params = new URLSearchParams();
-    if (evt?.id) params.set("eventId", evt.id);
-    if (token) params.set("token", token);
-    return `${origin}/invite?${params.toString()}`;
+  shareEvent: async (eventId, withText) => {
+    const origin = resolvePublicOrigin();
+    if (!origin) throw new Error("请先设置可访问的服务地址");
+    const { inviteToken } = await apiRepository.shareEvent(eventId);
+    const event = get().events.find((e) => e.id === eventId);
+    if (!event) throw new Error("聚餐已删除");
+    get().applySyncedEvent({ ...event, inviteActive: true });
+    const params = new URLSearchParams({ eventId, token: inviteToken });
+    const url = `${origin}/invite?${params}`;
+    return withText
+      ? `李娃请你点菜｜${event.title}（${event.mealDate} ${event.mealSlot}）\n无需登录，点开链接选菜、附议或报忌口。\n${url}`
+      : url;
   },
 
-  buildEventShareText: (eventId) => {
-    const evt = eventId ? get().events.find((e) => e.id === eventId) : get().getActiveEvent();
-    if (!evt) return "";
-    const url = get().buildInviteUrl(evt.id);
-    const recipes = useRecipeStore.getState().recipes;
-    const dishLines = evt.orderedDishes.map((d, idx) => {
-      const r = recipes.find((item) => item.id === d.recipeId);
-      const portions = d.portions || 1;
-      const portionText = portions > 1 ? ` ×${portions}份` : "";
-      const noteText = d.note ? `（${d.note}）` : "";
-      return `${idx + 1}. ${r?.title || d.recipeId}${portionText} - ${d.orderedBy}${noteText}`;
-    });
-    return [
-      `🍽️ Theo 厨房邀你点菜｜${evt.title}（${evt.mealDate}）`,
-      dishLines.length > 0
-        ? `当前已点：\n${dishLines.join("\n")}`
-        : "菜单虚位以待，快来点你想吃的菜！",
-      "👇 点开链接直接选菜 / 附议 / 填忌口：",
-      url,
-    ].join("\n\n");
+  revokeEventInvite: async (eventId) => {
+    await apiRepository.revokeEventInvite(eventId);
+    const event = get().events.find((e) => e.id === eventId);
+    if (event) get().applySyncedEvent({ ...event, inviteActive: false });
   },
 
   buildShoppingShareText: () => {
@@ -505,18 +488,14 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   },
 
   setEventStatus: async (id, status) => {
-    let updated: MealEvent | null = null;
-    const events = get().events.map((e) => {
-      if (e.id !== id) return e;
-      updated = { ...e, status, updatedAt: new Date().toISOString() };
-      return updated;
-    });
-    if (!updated) return;
-    set({ events });
-    persistKitchenCache({ ...get(), events });
+    const existing = get().events.find((event) => event.id === id);
+    if (!existing) return;
     if (storage.getAuthToken()) {
-      await apiRepository.upsertEvent(updated);
+      const { event } = await apiRepository.changeEventStatus(id, status);
+      get().applySyncedEvent(event);
+      return;
     }
+    get().applySyncedEvent({ ...existing, status, inviteActive: status !== "done" && existing.inviteActive });
   },
 
   cloneEventAsNew: async (id) => {
@@ -524,6 +503,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     if (!source) return null;
     const cloned: MealEvent = {
       ...source,
+      inviteActive: false,
+      guestTaboos: [],
       id: `evt-${Date.now().toString(36)}`,
       title: `${source.title}（复刻）`,
       mealDate: formatTodayOffset(1),

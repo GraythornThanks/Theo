@@ -1,4 +1,4 @@
-export type UserRole = "owner" | "member" | "friend" | "guest";
+export type UserRole = "owner" | "guest";
 
 export type AuthType = "session" | "api_token";
 
@@ -30,7 +30,6 @@ export interface SessionStatusPayload {
   role: UserRole;
   user?: AccountUser;
   authType?: AuthType;
-  inviteToken?: string;
   friendTaboos?: string[];
 }
 

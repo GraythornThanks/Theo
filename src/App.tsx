@@ -36,7 +36,7 @@ const InvitePage = React.lazy(() => import("@/pages/public/InvitePage"));
 export function RequireAuth() {
   const location = useLocation();
   const initialized = useAuthStore((s) => s.initialized);
-  const authenticated = useAuthStore((s) => s.authenticated);
+  const authenticated = useAuthStore((s) => s.authenticated && s.role === "owner");
 
   if (!initialized) {
     return (
@@ -63,6 +63,7 @@ export function RequireAuth() {
 }
 
 export function AppRoutes() {
+  const location = useLocation();
   return (
     <Routes>
       {/* Chromeless Public Routes */}
@@ -77,7 +78,7 @@ export function AppRoutes() {
               </div>
             }
           >
-            <InvitePage />
+            <InvitePage key={location.search} />
           </Suspense>
         }
       />
@@ -118,7 +119,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   const refreshSnapshot = useAuthStore((s) => s.refreshSnapshot);
   const lastForegroundSyncRef = useRef(0);
 
-  const isPublicInvite = location.pathname.startsWith("/invite");
+  const isPublicInvite = /^\/invite\/?$/i.test(location.pathname);
 
   // Initial auth + snapshot hydration (skipped on zero-trust /invite route)
   useEffect(() => {

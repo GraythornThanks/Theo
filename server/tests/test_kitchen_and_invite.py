@@ -21,7 +21,9 @@ def test_optional_recipe_spice_level(tmp_path: Path):
         client.post(
             "/api/recipes/bulk", headers=headers, json={"mode": "upsert", "recipes": [recipe]}
         ).raise_for_status()
-        invite = client.get("/api/invite", params={"token": boot["inviteToken"]}).json()
+        client.put("/api/events/party", headers=headers, json={"title": "聚餐"})
+        token = client.post("/api/events/party/invite", headers=headers).json()["inviteToken"]
+        invite = client.get("/api/invite?eventId=party", headers={"X-Invite-Token": token}).json()
         assert invite["recipes"][0]["spiceLevel"] == 3
 
         for invalid in (0, 4, 1.5, True, "2"):
@@ -152,103 +154,137 @@ def test_kitchen_recipes_events_fk_cascade_fridge_and_transactional_restock(tmp_
         assert not any(f["standardName"] == "厨房纸" for f in rdata["fridgeItems"])
         assert not any(s["id"] in ("sh-buy-1", "sh-buy-paper") for s in rdata["shoppingItems"])
 
-        assert boot["inviteToken"] == "inv-test-theo"
+        assert "inviteToken" not in boot
 
 
-def test_invite_zero_trust_isolation_and_guest_ordering(tmp_path: Path):
-    with make_client(tmp_path, invite_token="inv-secret-room", seed_demo=True) as client:
-        headers, _ = bootstrap_owner(client)
+def test_only_explicitly_shared_gathering_is_visible(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        for path in [
+            "/api/space/snapshot", "/api/recipes", "/api/events", "/api/kitchen/settings",
+            "/api/kitchen/shopping", "/api/kitchen/fridge", "/api/auth/tokens",
+            "/api/planner/tasks", "/api/planner/habits", "/api/planner/lists",
+        ]:
+            assert client.get(path).status_code == 401, path
 
-        # Invalid token rejected
-        bad = client.get("/api/invite?token=wrong-token")
-        assert bad.status_code == 200
-        assert bad.json()["ok"] is False
+        def read(event_id, token):
+            return client.get("/api/invite", params={"eventId": event_id}, headers={"X-Invite-Token": token})
 
-        # Valid invite returns public kitchen data only, excludes drafts, ZERO planner/user leak
-        inv = client.get("/api/invite?token=inv-secret-room")
-        assert inv.status_code == 200
-        body = inv.json()
-        assert body["ok"] is True
-        assert body["role"] == "friend"
-        assert all(not r["isDraft"] for r in body["recipes"])
-        assert not any(r["id"] == "demo-draft-ribs" for r in body["recipes"])
+        assert read("", "old").status_code == 404
+        assert client.post("/api/invite/orders", json={
+            "eventId": "one", "inviteToken": "old", "orderedBy": "小红", "recipeId": "fish",
+        }).status_code == 404
+        assert client.get("/api/events", headers=owner).json()["events"] == []
+        for name in ["one", "two", "daily"]:
+            response = client.put("/api/events/" + name, headers=owner, json={
+                "title": name, "eventType": "daily" if name == "daily" else "gathering",
+                "orderedDishes": [
+                    {"recipeId": "fish", "orderedBy": "主理人", "note": "private"},
+                    {"recipeId": "draft", "orderedBy": "主理人"},
+                ],
+            })
+            assert not response.json()["event"]["inviteActive"]
+        client.put("/api/events/active", headers=owner, json={"activeEventId": "two"})
+        assert client.post("/api/events/daily/invite", headers=owner).status_code == 409
+        assert client.post("/api/events/one/invite").status_code == 401
+        assert client.delete("/api/events/one/invite").status_code == 401
+        assert read("one", "old").status_code == 404
+        for recipe_id in ["fish", "draft"]:
+            client.put("/api/recipes/" + recipe_id, headers=owner, json={
+                "title": recipe_id, "isDraft": recipe_id == "draft", "spiceLevel": 2,
+                "steps": [{"text": "private"}], "note": "private", "tags": [recipe_id],
+                "ingredients": [{"standardName": "鱼", "amount": 200, "unit": "g"}],
+            })
+        client.patch("/api/kitchen/settings", headers=owner, json={"friendTaboos": ["private"]})
+        token = client.post("/api/events/one/invite", headers=owner).json()["inviteToken"]
+        assert client.post("/api/events/one/invite", headers=owner).json()["inviteToken"] == token
+        assert read("two", token).status_code == 404
+        second = client.post("/api/events/two/invite", headers=owner).json()["inviteToken"]
+        assert token != second
+        for event_id, key in [("", token), ("one", ""), ("one", second), ("two", token), ("bad", token)]:
+            failed = read(event_id, key)
+            assert failed.status_code == 404
+            assert set(failed.json()) == {"ok", "message"}
+        assert client.get("/api/invite?eventId=one", headers=owner).status_code == 404
+        guest = read("one", token).json()
+        assert set(guest) == {"ok", "event", "recipes", "tags"}
+        assert guest["event"]["id"] == "one"
+        assert set(guest["event"]) == {"id", "title", "mealSlot", "mealDate", "orderedDishes", "status"}
+        assert guest["event"]["orderedDishes"] == [
+            {"recipeId": "fish", "orderedBy": "主理人", "portions": 1}
+        ]
+        assert guest["tags"] == ["fish"]
+        assert guest["recipes"] == [{
+            "id": "fish", "title": "fish", "spiceLevel": 2, "coverImage": None,
+            "tags": ["fish"], "ingredientNames": ["鱼"],
+        }]
+        assert token not in client.get("/api/space/snapshot", headers=owner).text
+        assert client.get("/api/events", headers={"Authorization": "Bearer " + token}).status_code == 401
 
-        # Strict zero-trust assertion: no planner or user keys anywhere in payload
-        raw_keys = set(body.keys())
-        forbidden = {"plannerLists", "plannerTasks", "plannerHabits", "plannerInitialized", "users", "user", "apiTokens"}
-        assert raw_keys.isdisjoint(forbidden)
 
-        # Guest orders a new dish, another guest seconds it, then first guest toggles off
-        order1 = client.post(
-            "/api/invite/orders",
-            json={
-                "inviteToken": "inv-secret-room",
-                "eventId": "evt-demo-weekend",
-                "op": "orderOrSecond",
-                "recipeId": "demo-steamed-bass",
-                "orderedBy": "小红",
-            },
-        )
-        assert order1.status_code == 200
-        assert order1.json()["ok"] is True
-        dish = next(d for d in order1.json()["event"]["orderedDishes"] if d["recipeId"] == "demo-steamed-bass")
-        assert dish["orderedBy"] == "小红"
+def test_invite_guest_actions_are_scoped_and_revocable(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        client.put("/api/events/party", headers=owner, json={"title": "聚餐"})
+        client.put("/api/recipes/veg", headers=owner, json={"title": "蔬菜"})
+        client.put("/api/recipes/draft", headers=owner, json={"title": "草稿", "isDraft": True})
+        url = "/api/events/party/invite"
+        token = client.post(url, headers=owner).json()["inviteToken"]
 
-        order2 = client.post(
-            "/api/invite/orders",
-            json={
-                "inviteToken": "inv-secret-room",
-                "eventId": "evt-demo-weekend",
-                "op": "orderOrSecond",
-                "recipeId": "demo-steamed-bass",
-                "orderedBy": "大壮",
-            },
-        )
-        dish2 = next(d for d in order2.json()["event"]["orderedDishes"] if d["recipeId"] == "demo-steamed-bass")
-        assert dish2["orderedBy"] == "小红、大壮"
+        def enter():
+            return client.get("/api/invite?eventId=party", headers={"X-Invite-Token": token})
 
-        # Update note & portions
-        note_res = client.post(
-            "/api/invite/orders",
-            json={
-                "inviteToken": "inv-secret-room",
-                "eventId": "evt-demo-weekend",
-                "op": "updateNote",
-                "recipeId": "demo-steamed-bass",
-                "note": "多放葱丝",
-                "portions": 2,
-            },
-        )
-        dish3 = next(d for d in note_res.json()["event"]["orderedDishes"] if d["recipeId"] == "demo-steamed-bass")
-        assert dish3["note"] == "多放葱丝"
-        assert dish3["portions"] == 2
+        def order(**overrides):
+            return client.post("/api/invite/orders", json={
+                "eventId": "party", "inviteToken": token, "recipeId": "veg", "orderedBy": "小红",
+                **overrides,
+            })
 
-        # Guest submits taboo
-        taboo_res = client.post(
-            "/api/invite/taboos",
-            json={"inviteToken": "inv-secret-room", "eventId": "evt-demo-weekend", "tabooRule": "小红：不吃折耳根"},
-        )
-        assert taboo_res.status_code == 200
-        assert "小红：不吃折耳根" in taboo_res.json()["friendTaboos"]
+        def report(event="party"):
+            return client.post("/api/invite/taboos", json={
+                "eventId": event, "inviteToken": token, "tabooRule": "小红：不吃葱",
+            })
 
-        # Owner locks event -> guest can no longer modify menu
-        cur_evt = next(e for e in client.get("/api/events", headers=headers).json()["events"] if e["id"] == "evt-demo-weekend")
-        cur_evt["status"] = "locked"
-        client.put("/api/events/evt-demo-weekend", headers=headers, json=cur_evt)
+        assert order(eventId="other").status_code == report("other").status_code == 404
+        assert order(recipeId="draft").status_code == order(recipeId="missing").status_code == 400
+        assert order(orderedBy="主理人").status_code == 400
+        assert order(op="removeDish").status_code == order(op="updateNote").status_code == 422
+        assert order(portions=9).status_code == 422
+        assert order().json()["event"]["orderedDishes"][0]["orderedBy"] == "小红"
+        assert order(orderedBy="大壮").json()["event"]["orderedDishes"][0]["orderedBy"] == "小红、大壮"
+        assert order().json()["event"]["orderedDishes"][0]["orderedBy"] == "大壮"
+        assert report().json() == {"ok": True}
+        assert "不吃葱" not in enter().text
+        snapshot = client.get("/api/space/snapshot", headers=owner).json()
+        assert snapshot["friendTaboos"] == []
+        event = snapshot["events"][0]
+        assert event["guestTaboos"] == ["小红：不吃葱"]
+        assert event["inviteActive"] is True
 
-        locked_attempt = client.post(
-            "/api/invite/orders",
-            json={
-                "inviteToken": "inv-secret-room",
-                "eventId": "evt-demo-weekend",
-                "op": "orderOrSecond",
-                "recipeId": "demo-garlic-shrimp",
-                "orderedBy": "小红",
-            },
-        )
-        assert locked_attempt.status_code == 200
-        assert locked_attempt.json()["ok"] is False
-        assert "截单" in locked_attempt.json()["message"]
+        def status(value):
+            return client.patch("/api/events/party/status", headers=owner, json={"status": value})
+
+        assert client.patch("/api/events/party/status", json={"status": "locked"}).status_code == 401
+        locked = status("locked")
+        assert locked.status_code == 200
+        assert locked.json()["event"]["orderedDishes"] == event["orderedDishes"]
+        assert enter().json()["event"]["status"] == "locked"
+        assert order().status_code == report().status_code == 409
+        assert client.post(url, headers=owner).status_code == 409
+        status("open")
+        assert client.delete(url, headers=owner).status_code == 200
+        assert enter().status_code == order().status_code == report().status_code == 404
+        replacement = client.post(url, headers=owner).json()["inviteToken"]
+        assert replacement != token and enter().status_code == 404
+        token = replacement
+        assert enter().status_code == 200
+        status("done")
+        assert enter().status_code == 404
+        status("open")
+        assert enter().status_code == 404
+        token = client.post(url, headers=owner).json()["inviteToken"]
+        client.delete("/api/events/party", headers=owner)
+        assert enter().status_code == order().status_code == 404
 
 
 def test_space_clear_and_restore_demo_preserves_custom_data(tmp_path: Path):

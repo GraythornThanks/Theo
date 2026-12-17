@@ -13,7 +13,7 @@ def make_client(
     *,
     admin_username: str = "",
     admin_password: str = "",
-    invite_token: str = "inv-test-theo",
+    setup_key: str = "test-setup-key",
     seed_demo: bool = True,
 ) -> TestClient:
     db_file = tmp_path / "theo.db"
@@ -23,7 +23,7 @@ def make_client(
         media_dir=media_dir,
         admin_username=admin_username,
         admin_password=admin_password,
-        invite_token=invite_token,
+        setup_key=setup_key,
         seed_demo=seed_demo,
     )
     app = create_app(settings)
@@ -37,7 +37,7 @@ def bootstrap_owner(
 ) -> tuple[dict[str, str], dict]:
     res = client.post(
         "/api/auth/bootstrap",
-        json={"username": username, "password": password, "deviceLabel": "pytest"},
+        json={"username": username, "password": password, "deviceLabel": "pytest", "setupKey": "test-setup-key"},
     )
     assert res.status_code == 200, res.text
     body = res.json()

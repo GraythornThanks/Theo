@@ -11,6 +11,7 @@ import {
   resolvePublicOrigin,
 } from "@/adapters/updater";
 import { AppRoutes } from "@/App";
+import { OrderedDishList } from "@/components/kitchen/OrderReview";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { aggregateShoppingList } from "@/core/kitchen/aggregator";
 import {
@@ -100,7 +101,6 @@ function setAuthedOwner() {
     user: { id: "usr-1", username: "owner", role: "owner" },
     role: "owner",
     authType: "session",
-    inviteToken: "inv_demo_token",
     friendTaboos: [],
   });
 }
@@ -121,10 +121,8 @@ beforeEach(async () => {
     user: null,
     role: "guest",
     authType: null,
-    inviteToken: "",
     friendTaboos: [],
     apiTokens: [],
-    users: [],
   });
 });
 
@@ -342,6 +340,8 @@ describe("Phase 4 API Repository & Kitchen Stores", () => {
     await apiRepository.enterInvite("inv_public_token", "evt-1");
     const headers = inviteFetch.mock.calls[0][1]?.headers as Record<string, string>;
     expect(headers?.Authorization).toBeUndefined();
+    expect(headers["X-Invite-Token"]).toBe("inv_public_token");
+    expect(inviteFetch.mock.calls[0][0]).not.toContain("inv_public_token");
   });
 
   it("supports kitchen shopping rebuild, offline restock fallback, and recipe timer toggling", async () => {
@@ -476,6 +476,28 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     expect(cookHtml).not.toContain('aria-label="主导航"');
   });
 
+  it("shows spice, portions and diners but keeps notes and prep bowls private", () => {
+    const recipe = makeSampleRecipe({ spiceLevel: 2 });
+    const dish = makeSampleEvent(recipe.id).orderedDishes[0];
+    const html = renderToStaticMarkup(
+      React.createElement(OrderedDishList, {
+        recipes: [recipe],
+        dishes: [{ ...dish, orderedBy: "小林、阿明" }],
+      }),
+    );
+    expect(html).toContain(recipe.title);
+    expect(html).toContain("中辣");
+    expect(html).toContain("2 份");
+    expect(html).toContain("小林、阿明");
+    expect(html).not.toContain("少放点油");
+    expect(html).not.toContain("碗备菜");
+    const empty = renderToStaticMarkup(
+      React.createElement(OrderedDishList, { recipes: [recipe], dishes: [] }),
+    );
+    expect(empty).toContain("还没有点菜");
+    expect(empty).not.toContain(recipe.title);
+  });
+
   it("renders /events with Mint Hero Band and taboo conflict alert, plus /events/match and /tags", () => {
     const eventsHtml = renderToStaticMarkup(
       React.createElement(
@@ -487,6 +509,7 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     expect(eventsHtml).toContain("周六老友小聚");
     expect(eventsHtml).toContain("碰到了朋友的忌口");
     expect(eventsHtml).toContain("生成买菜清单");
+    expect(eventsHtml).toContain("去选菜");
     expect(eventsHtml).toContain('title="中辣"');
 
     const matchHtml = renderToStaticMarkup(
@@ -498,6 +521,7 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     );
     expect(matchHtml).toContain("选菜");
     expect(matchHtml).toContain("选好了，回聚餐");
+    expect(matchHtml).not.toContain("已点菜单");
     expect(matchHtml).toContain('title="中辣"');
     expect(matchHtml).not.toContain("碗备菜");
     expect(matchHtml).not.toContain("只用调料");
@@ -595,7 +619,6 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
       shoppingItems: [],
       kitchenSettings: {
         activeEventId: withDemo ? "evt-1" : "",
-        inviteToken: "inv_demo",
         pantryStaples: ["食盐"],
         aisleCategories: ["蔬果区"],
         ingredientZoneMap: {},
@@ -603,7 +626,6 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
         quickFridgePicks: {},
         friendTaboos: [],
       },
-      inviteToken: "inv_demo",
       pantryStaples: ["食盐"],
       aisleCategories: ["蔬果区"],
       ingredientZoneMap: {},
@@ -637,7 +659,7 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     const inviteHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
-        { initialEntries: ["/invite?event=evt-1&token=inv_test"] },
+        { initialEntries: ["/invite?eventId=evt-1&token=inv_test"] },
         React.createElement(InvitePage),
       ),
     );

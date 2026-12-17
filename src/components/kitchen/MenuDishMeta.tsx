@@ -1,7 +1,7 @@
 import type { Recipe } from "@/types/kitchen";
 import { RecipeSpice } from "./RecipeSpice";
 
-export function MenuDishMeta({ recipe }: { recipe: Recipe }) {
+export function MenuDishMeta({ recipe }: { recipe: Pick<Recipe, "spiceLevel" | "tags"> }) {
   if (!recipe.spiceLevel && !recipe.tags.length) return null;
 
   return (

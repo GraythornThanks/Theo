@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository, ApiError, type DemoDataScope } from "@/adapters/apiRepository";
-import { applyThemeToDocument, storage } from "@/adapters/storage";
+import { applyThemeToDocument, storage, SYNC_STORAGE_KEYS } from "@/adapters/storage";
 import type {
   AccountUser,
   ApiTokenRecord,
@@ -28,15 +28,14 @@ interface AuthStoreState {
   syncStatus: SyncStatus;
   pendingMutations: number;
   lastSyncError: string | null;
-  inviteToken: string;
   friendTaboos: string[];
   dinerNickname: string;
   apiTokens: ApiTokenRecord[];
-  users: AccountUser[];
   // Actions
   initApp: () => Promise<void>;
   probeBootstrap: () => Promise<boolean>;
   bootstrapOwner: (params: {
+    setupKey: string;
     username: string;
     password: string;
     deviceLabel?: string;
@@ -57,9 +56,6 @@ interface AuthStoreState {
   refreshSecurityLists: () => Promise<void>;
   createApiToken: (name: string, expiresInDays?: number) => Promise<{ ok: boolean; rawToken?: string; message?: string }>;
   revokeApiToken: (tokenId: string) => Promise<boolean>;
-  createUser: (username: string, password: string, role?: UserRole) => Promise<{ ok: boolean; message?: string }>;
-  deleteUser: (userId: string) => Promise<boolean>;
-  rotateInviteToken: () => Promise<string | null>;
   // Demo Data Management
   clearDemoData: (scope?: DemoDataScope) => Promise<boolean>;
   restoreDemoData: (scope?: DemoDataScope) => Promise<boolean>;
@@ -92,6 +88,24 @@ type UseBoundClientStore<T> = {
 } & StoreApi<T>;
 
 const authStoreApi = createStore<AuthStoreState>((set, get) => {
+  function clearWorkspace() {
+    set({
+      authenticated: false,
+      user: null,
+      role: "guest",
+      authType: null,
+      friendTaboos: [],
+      apiTokens: [],
+      syncStatus: "idle",
+      pendingMutations: 0,
+      lastSyncError: null,
+    });
+    usePlannerStore.getState().resetStore();
+    useRecipeStore.getState().resetStore();
+    useKitchenStore.getState().resetStore();
+    useTimerStore.getState().resetStore();
+  }
+
   if (!listenersWired) {
     listenersWired = true;
     apiRepository.subscribeSyncState((snap) => {
@@ -101,45 +115,47 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         lastSyncError: snap.lastError,
       });
     });
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", (event) => {
+        if (event.key !== null && event.key !== SYNC_STORAGE_KEYS.AUTH_TOKEN) return;
+        if (get().authenticated && !storage.getAuthToken()) clearWorkspace();
+      });
+    }
     apiRepository.setUnauthorizedHandler(() => {
       if (!get().authenticated) return;
       storage.clearAuthStorage();
-      set({
-        authenticated: false,
-        user: null,
-        role: "guest",
-        authType: null,
-      });
+      clearWorkspace();
       toast({ message: "登录状态已失效，请重新登录", tone: "error" });
     });
   }
 
   return {
-    authenticated: Boolean(storage.getAuthToken() && storage.getAuthUser()),
+    authenticated: false,
     needsBootstrap: false,
     initialized: false,
     loading: false,
-    user: storage.getAuthUser(),
-    role: storage.getAuthRole(),
-    authType: storage.getAuthType(),
+    user: null,
+    role: "guest",
+    authType: null,
     serverOrigin: apiRepository.resolveServerOrigin(),
     syncStatus: "idle",
     pendingMutations: 0,
     lastSyncError: null,
-    inviteToken: "",
     friendTaboos: [],
     dinerNickname: storage.getInviteNickname(),
     apiTokens: [],
-    users: [],
 
     hydrateFromSnapshot: (payload) => {
+      if (!payload.authenticated || payload.role !== "owner" || payload.user?.role !== "owner") {
+        throw new Error("仅主理人可访问这个空间");
+      }
       if (payload.token) {
         storage.setAuthToken(payload.token);
       }
       if (payload.user) {
         storage.setAuthUser(payload.user);
       }
-      storage.setAuthRole(payload.role ?? "owner");
+      storage.setAuthRole(payload.role);
       storage.setAuthType(payload.authType ?? "session");
 
       hydrateAllDomainStores(payload);
@@ -148,9 +164,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         authenticated: true,
         needsBootstrap: false,
         user: payload.user,
-        role: payload.role ?? "owner",
+        role: payload.role,
         authType: payload.authType ?? "session",
-        inviteToken: payload.inviteToken ?? payload.kitchenSettings?.inviteToken ?? "",
         friendTaboos: payload.friendTaboos ?? payload.kitchenSettings?.friendTaboos ?? [],
         syncStatus: "synced",
         lastSyncError: null,
@@ -161,16 +176,14 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       applyThemeToDocument(storage.getTheme());
       set({ loading: true, serverOrigin: apiRepository.resolveServerOrigin() });
 
-      // Warm cached snapshots from IndexedDB first for instant render & offline safety
-      await Promise.all([
-        usePlannerStore.getState().loadCached(),
-        useKitchenStore.getState().loadCached(),
-        apiRepository.hydrateQueueFromStorage(),
-      ]);
-
       try {
         const session = await apiRepository.resolveSession();
-        if (session.authenticated && session.user) {
+        if (session.authenticated && session.role === "owner" && session.user?.role === "owner" && storage.getAuthToken()) {
+          await Promise.all([
+            usePlannerStore.getState().loadCached(),
+            useKitchenStore.getState().loadCached(),
+            apiRepository.hydrateQueueFromStorage(),
+          ]);
           storage.setAuthUser(session.user);
           storage.setAuthRole(session.role);
           if (session.authType) storage.setAuthType(session.authType);
@@ -180,7 +193,6 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
             user: session.user,
             role: session.role,
             authType: session.authType ?? "session",
-            inviteToken: session.inviteToken ?? "",
             friendTaboos: session.friendTaboos ?? [],
           });
           await get().refreshSnapshot();
@@ -204,12 +216,13 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
             authType: null,
           });
         } else {
-          // Network unreachable: keep local cached auth if present, otherwise stay unauthenticated
-          const hasLocal = Boolean(storage.getAuthToken() && storage.getAuthUser());
           set({
-            authenticated: hasLocal,
-            syncStatus: hasLocal ? "offline" : "idle",
-            lastSyncError: hasLocal ? "离线模式：使用本地缓存数据" : null,
+            authenticated: false,
+            user: null,
+            role: "guest",
+            authType: null,
+            syncStatus: "offline",
+            lastSyncError: "无法验证登录状态，请联网后重试",
           });
         }
       } finally {
@@ -273,25 +286,9 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         // Ignore network errors during logout
       }
       storage.clearAuthStorage();
+      clearWorkspace();
       await storage.clearCachedSnapshots();
       await apiRepository.clearSyncQueue();
-      usePlannerStore.getState().resetStore();
-      useRecipeStore.getState().resetStore();
-      useKitchenStore.getState().resetStore();
-      useTimerStore.getState().resetStore();
-      set({
-        authenticated: false,
-        user: null,
-        role: "guest",
-        authType: null,
-        inviteToken: "",
-        friendTaboos: [],
-        apiTokens: [],
-        users: [],
-        syncStatus: "idle",
-        pendingMutations: 0,
-        lastSyncError: null,
-      });
       toast("已退出登录");
     },
 
@@ -304,11 +301,13 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     },
 
     refreshSnapshot: async () => {
+      const token = storage.getAuthToken();
+      if (!token || !get().authenticated) return;
       set({ syncStatus: "syncing" });
       try {
         await apiRepository.flushQueue();
         const payload = await apiRepository.fetchSnapshot();
-        get().hydrateFromSnapshot(payload);
+        if (token === storage.getAuthToken() && get().authenticated) get().hydrateFromSnapshot(payload);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           throw err;
@@ -341,14 +340,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     refreshSecurityLists: async () => {
       if (!storage.getAuthToken()) return;
       try {
-        const [tokensRes, usersRes] = await Promise.all([
-          apiRepository.listApiTokens().catch(() => null),
-          get().role === "owner" ? apiRepository.listUsers().catch(() => null) : Promise.resolve(null),
-        ]);
-        set({
-          ...(tokensRes?.ok ? { apiTokens: tokensRes.apiTokens } : {}),
-          ...(usersRes?.ok ? { users: usersRes.users } : {}),
-        });
+        const response = await apiRepository.listApiTokens();
+        if (response.ok) set({ apiTokens: response.apiTokens });
       } catch {
         // ignore network errors
       }
@@ -379,50 +372,6 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       } catch (err) {
         toast(err instanceof Error ? err.message : "吊销失败", "error");
         return false;
-      }
-    },
-
-    createUser: async (username, password, role = "member") => {
-      try {
-        const res = await apiRepository.createUser({ username, password, role });
-        if (res.ok) {
-          set({ users: res.users });
-          toast(`已创建账号 ${username}`, "success");
-          return { ok: true };
-        }
-        return { ok: false, message: "创建账号失败" };
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : "创建账号失败" };
-      }
-    },
-
-    deleteUser: async (userId) => {
-      try {
-        const res = await apiRepository.deleteUser(userId);
-        if (res.ok) {
-          set({ users: res.users });
-          toast("已删除账号");
-          return true;
-        }
-        return false;
-      } catch (err) {
-        toast(err instanceof Error ? err.message : "删除账号失败", "error");
-        return false;
-      }
-    },
-
-    rotateInviteToken: async () => {
-      try {
-        const res = await apiRepository.rotateInviteToken();
-        if (res.ok && res.inviteToken) {
-          set({ inviteToken: res.inviteToken });
-          toast("邀约链接口令已重置，旧链接已失效", "success");
-          return res.inviteToken;
-        }
-        return null;
-      } catch (err) {
-        toast(err instanceof Error ? err.message : "重置失败", "error");
-        return null;
       }
     },
 

@@ -73,6 +73,12 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: {
+      deny: [
+        ".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/data/**", "**/*.db*",
+        "**/server/**", "**/screenshot/**", "**/liwa-kitchen/**",
+      ],
+    },
     proxy: {
       "/api": {
         target: "http://127.0.0.1:3001",

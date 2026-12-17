@@ -9,6 +9,9 @@ services:
     environment:
       THEO_DB_FILE: /data/theo.db
       THEO_SEED_DEMO: "0"
+      THEO_ADMIN_USER: "${THEO_ADMIN_USER:-}"
+      THEO_ADMIN_PASSWORD: "${THEO_ADMIN_PASSWORD:-}"
+      THEO_SETUP_KEY: "${THEO_SETUP_KEY:-}"
     volumes:
       - ${THEO_DATA_DIR:-./data}:/data
     healthcheck:

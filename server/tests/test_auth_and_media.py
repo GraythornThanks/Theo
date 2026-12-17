@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import re
+import sqlite3
 from pathlib import Path
 
 from tests.conftest import bootstrap_owner, make_client
@@ -78,30 +79,51 @@ def test_auth_rate_limit_password_change_tokens_and_download_ticket(tmp_path: Pa
         )
         assert blocked.status_code == 429
 
-        # Owner vs Member RBAC on user management
-        create_member = client.post(
-            "/api/auth/users",
-            headers=owner_headers,
-            json={"username": "family_member", "password": "member123", "role": "member"},
-        )
-        assert create_member.status_code == 200
-        member_login = client.post(
-            "/api/auth/login",
-            json={"username": "family_member", "password": "member123"},
-        )
-        assert member_login.status_code == 200
-        member_headers = {"Authorization": f"Bearer {member_login.json()['token']}"}
-
-        # Member cannot create users or rotate invite token
-        assert client.post(
-            "/api/auth/users",
-            headers=member_headers,
-            json={"username": "rogue", "password": "rogue123"},
-        ).status_code == 403
-        assert client.post("/api/space/invite-token/rotate", headers=member_headers).status_code == 403
+        assert client.get("/api/auth/users", headers=owner_headers).status_code == 404
+        assert client.post("/api/auth/users", headers=owner_headers, json={}).status_code == 404
+        assert client.post("/api/space/invite-token/rotate", headers=owner_headers).status_code == 404
 
 
-def test_media_upload_deduplication_security_and_immutable_cache(tmp_path: Path):
+def test_legacy_member_password_session_and_api_token_are_inactive(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner_headers, _ = bootstrap_owner(client)
+        token = client.post("/api/auth/tokens", headers=owner_headers, json={"name": "old"}).json()
+        with sqlite3.connect(tmp_path / "theo.db") as db:
+            db.execute("UPDATE users SET role='member'")
+        assert client.post("/api/auth/login", json={
+            "username": "theo_owner", "password": "pass1234"
+        }).status_code == 401
+        for headers in [owner_headers, {"Authorization": "Bearer " + token["rawToken"]}]:
+            assert not client.get("/api/auth/session", headers=headers).json()["authenticated"]
+            assert client.get("/api/space/snapshot", headers=headers).status_code == 401
+        assert not client.get("/api/auth/bootstrap").json()["needsBootstrap"]
+
+
+def test_multiple_legacy_owners_require_one_explicit_selection(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        old, _ = bootstrap_owner(client)
+        with sqlite3.connect(tmp_path / "theo.db") as db:
+            db.execute("""
+                INSERT INTO users (id, username, role, password_salt, password_hash,
+                                   planner_initialized, created_at, updated_at)
+                SELECT 'second', 'liwa', role, password_salt, password_hash,
+                       planner_initialized, created_at, updated_at FROM users
+            """)
+        assert client.get("/api/space/snapshot", headers=old).status_code == 401
+        assert client.post("/api/auth/login", json={
+            "username": "liwa", "password": "pass1234"
+        }).status_code == 401
+    with make_client(tmp_path, admin_username="liwa", seed_demo=False) as client:
+        assert client.get("/api/space/snapshot", headers=old).status_code == 401
+        assert client.post("/api/auth/login", json={
+            "username": "theo_owner", "password": "pass1234"
+        }).status_code == 401
+        response = client.post("/api/auth/login", json={"username": "liwa", "password": "pass1234"})
+        assert response.status_code == 200
+        assert response.json()["user"]["id"] == "second"
+
+
+def test_media_upload_deduplication_and_cover_visibility(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, _ = bootstrap_owner(client)
 
@@ -147,13 +169,26 @@ def test_media_upload_deduplication_security_and_immutable_cache(tmp_path: Path)
         )
         assert bad_svg.status_code == 400
 
-        # Public GET returns bytes + immutable Cache-Control (not clobbered by no-store)
-        fetched = client.get(body1["url"])
+        assert client.get(body1["url"]).status_code == 404
+        fetched = client.get(body1["url"], headers=headers)
         assert fetched.status_code == 200
         assert fetched.content == TINY_JPEG
-        assert "immutable" in fetched.headers.get("cache-control", "")
-        assert "no-store" not in fetched.headers.get("cache-control", "")
+        assert fetched.headers["cache-control"] == "no-store"
+        client.put("/api/events/dinner", headers=headers, json={"title": "聚餐"})
+        share = client.post("/api/events/dinner/invite", headers=headers).json()
+        guest = {"X-Invite-Token": share["inviteToken"]}
+        url = body1["url"] + "?eventId=dinner"
+        assert client.get(url, headers=guest).status_code == 404
+        for draft in [True, False]:
+            client.put("/api/recipes/dish", headers=headers, json={
+                "title": "菜品", "isDraft": draft, "coverImage": body1["url"],
+            })
+            response = client.get(url, headers=guest)
+            assert response.status_code == (404 if draft else 200)
+        assert response.content == TINY_JPEG
+        assert response.headers["cache-control"] == "no-store"
+        client.delete("/api/events/dinner/invite", headers=headers)
+        assert client.get(url, headers=guest).status_code == 404
 
-        # Path traversal & invalid filename rejected with 404
         assert client.get("/api/media/..%2F..%2Fetc%2Fpasswd").status_code == 404
         assert client.get("/api/media/not-a-sha256.jpg").status_code == 404

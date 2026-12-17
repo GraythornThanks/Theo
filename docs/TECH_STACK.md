@@ -61,9 +61,9 @@ deployment:
 
 1. **全新领域模型优先，不被历史数据绑架开发**：
    - 新开发阶段基于全新 `data/theo.db` 与 **SQLModel + SQLAlchemy 2.0 + Alembic** 规范化关系表推进，启动时自动注入干净的双域开发种子数据（Demo Seed）。
-   - **明确暂不迁移 `liwa-kitchen/data/kitchen.db` 历史数据**，彻底摆脱旧版 `space_kv` 大 JSON 覆盖写入与 `data_json` 字符串双存的历史包袱；待后续显式提出迁移指令时，再由独立单向迁移脚本完成存量导入。
+   - 开发和测试使用独立数据库。旧厨房快照可用 `app.import_liwa` 导入新库，详见 [README](../README.md)。
 2. **乐观交互与双层离线缓存（Local-First UX）**：
-   - 前端所有增删改查先在 `<1ms` 内更新 Zustand 内存状态与 `IndexedDB`（`idb-keyval`），同步压入效率域 5 秒撤销栈，再经由 `apiRepository` 串行持久化队列异步写云端。
+   - 主理人通过会话验证后，支持离线排队的编辑先在 `<1ms` 内更新 Zustand 内存状态与 `IndexedDB`（`idb-keyval`），同步压入效率域 5 秒撤销栈，再经由 `apiRepository` 串行持久化队列异步写云端。
    - 大体积快照与含成品图 DataURL 的菜谱数据全部落 `IndexedDB`，彻底消除 `localStorage` 5MB `QuotaExceededError` 隐患；`localStorage` 仅保留 `<2KB` 首屏同步启动键（主题防闪烁、鉴权凭据元信息、UI 偏好）。
 3. **单仓三端同源交付（One Repo, Three Targets）**：
    - 同一套 React 19 + TypeScript 代码库同时构建输出：**桌面/移动 Web PWA**、**Capacitor 7 Android APK（`com.graythorn.theo`）** 与 **微信群免登录点菜公开页（`/invite`，独立路由懒加载极简包）**。
@@ -87,7 +87,7 @@ deployment:
 | **Android 客户端** | **Capacitor 7 (`^7.2`) + `com.graythorn.theo` + `AppUpdaterPlugin`** | 原生常亮、震动、后台准点本地通知、硬件返回键与自更新 APK | 放弃 React Native / Flutter（避免双套 UI）；放弃沿用旧包名 `com.liwakitchen.app`（新包名支持与现役「李娃私厨」同机并存核对） |
 | **后端框架与包管理** | **Python 3.12+ + FastAPI (`>=0.115`) + Uvicorn + `uv`** | RESTful API、自动 OpenAPI 文档与 Pydantic v2 契约校验 | 放弃重写为 Node/Hono：Python FastAPI 生态成熟、`uv` 依赖锁定极快且可直接复用 `scrypt` 与测试模式 |
 | **ORM 与数据库迁移** | **SQLModel (`>=0.0.24`, SQLAlchemy 2.0) + Alembic (`>=1.14`)** | 声明式领域模型、类型化查询、版本化 Schema 迁移 | 放弃继续堆砌裸 `sqlite3` 手写 SQL 与 `space_kv` 大 JSON 覆盖（字段演进脆弱、单条勾选需全表覆盖） |
-| **数据库引擎** | **SQLite 3（WAL 模式，同步 SQLAlchemy `Session`）** | 个人/家庭自托管单文件高可靠持久层 | 放弃 PostgreSQL（多容器运维过重）；放弃 `aiosqlite`（见 `§4.1`，本地 WAL 同步查询更快且零 `MissingGreenlet` 坑） |
+| **数据库引擎** | **SQLite 3（WAL 模式，同步 SQLAlchemy `Session`）** | 个人自托管单文件高可靠持久层 | 放弃 PostgreSQL（多容器运维过重）；放弃 `aiosqlite`（见 `§4.1`，本地 WAL 同步查询更快且零 `MissingGreenlet` 坑） |
 | **测试金字塔** | **Vitest 3 + pytest + httpx + Playwright** | 双域核心算法单测、后端 API/隔离测试与多视口端到端验收 | 放弃 Jest（与 Vite/ESM 配置割裂） |
 | **容器与交付** | **Docker Compose（Nginx 1.27 + Python 3.12-slim）+ GitHub Actions** | 一键自托管部署与自动化 Android APK 打包 | 放弃 Kubernetes / Serverless（超出个人工作台复杂度） |
 
@@ -118,7 +118,7 @@ deployment:
 
 | Store | 职责范围 |
 | :--- | :--- |
-| `authStore` | 登录态、当前用户信息、多账号列表、API Token（`tht_`/`lkt_`）、微信邀请令牌与 `/invite` 访客昵称 |
+| `authStore` | 主理人登录状态、本人 API 令牌和私有忌口规则。点菜链接只在聚餐分享时取得 |
 | `plannerStore` | 清单、任务（含跨日 `endDate` 与 `linkedEventId`）、习惯与打卡日志、5 秒同步撤销栈 |
 | `recipeStore` | 菜谱列表、分类标签、筛选条件（关键字 / 招牌 / 多选标签 / 草稿箱切换） |
 | `kitchenStore` | 聚餐饭局、分区买菜清单、三温区虚拟冰箱、常备调料、超市动线分区与好友忌口规则 |
@@ -163,7 +163,7 @@ deployment:
 - **SQLModel 统一建模**：以 `SQLModel`（底层直接基于 `SQLAlchemy 2.0` 与 `Pydantic v2`）定义所有数据库表模型与 API 校验模型，彻底消除重复字段声明与手工 `dict` 拼装 SQL 的错误面。
 - **为什么在嵌入式 SQLite WAL 下采用同步 `Session` 而非 `aiosqlite`**：
   - 本地磁盘 SQLite WAL 单次查询耗时通常在 `0.05–0.2ms`，`aiosqlite` 需把每条 SQL 投递到后台单工作线程队列再切换回事件循环，线程切换开销高于查询本身，且异步 SQLAlchemy 在访问关联属性时极易触发 `MissingGreenlet` 隐式懒加载异常。
-  - 采用 **SQLAlchemy 2.0 同步 `Engine` + `Session` 依赖 + FastAPI 常规 `def` 路由（由 AnyIO 线程池调度）**，在个人/家庭并发量级下延迟更低、事务边界清晰，且与 **Alembic** 同步迁移上下文 100% 原生契合。
+  - 采用 **SQLAlchemy 2.0 同步 `Engine` + `Session` 依赖 + FastAPI 常规 `def` 路由（由 AnyIO 线程池调度）**，在个人并发量级下延迟更低、事务边界清晰，且与 **Alembic** 同步迁移上下文 100% 原生契合。
 
 ### 4.2 SQLite WAL 连接初始化参数
 
@@ -189,41 +189,67 @@ PRAGMA cache_size = -32000;
 
 | 所属域 | 表名 | 数据隔离粒度 | 核心字段与结构说明 |
 | :--- | :--- | :--- | :--- |
-| **鉴权域** | `users` | 全局 | `id`, `username` (UNIQUE), `role` (`owner`/`member`), `password_salt`, `password_hash`, `planner_initialized` (bool，防清空后复生示例), `created_at`, `updated_at` |
+| **鉴权域** | `users` | 全局 | `id`, `username` (UNIQUE), `role`（仅指定的 `owner` 可登录）, `password_salt`, `password_hash`, `planner_initialized` (bool，防清空后复生示例), `created_at`, `updated_at` |
 | **鉴权域** | `sessions` | 按 `user_id` | `id`, `user_id` (FK), `token_hash` (UNIQUE), `expires_at`, `created_at`, `last_seen_at` |
 | **鉴权域** | `api_tokens` | 按 `user_id` | `id`, `user_id` (FK), `name`, `token_prefix`, `token_hash` (UNIQUE), `expires_at`, `last_used_at`, `revoked_at` |
 | **效率域** | `planner_lists` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `sections` (JSON `list[str]`), `sort_order`, `updated_at` |
 | **效率域** | `planner_tasks` | 按 `user_id` 私有 | `id`, `user_id` (FK), `list_id`, `section`, `title`, `notes`, `start_date`, `end_date`, `start_time`, `duration_min`, `priority`, `done`, `done_at`, `linked_event_id` (FK → `meal_events.id`, `ON DELETE SET NULL`), `tags` (JSON), `subtasks` (JSON), `sort_order`, `updated_at` |
 | **效率域** | `planner_habits` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `target`, `unit`, `logs` (JSON `dict[str, int]`), `sort_order`, `updated_at` |
-| **厨房域** | `recipes` | 家庭共享空间 | `id`, `title`, `is_draft`, `is_signature`, `cover_image`, `note`, `tags` (JSON `list[str]`), `ingredient_bowls` (JSON 强校验分碗数组), `ingredients` (JSON 标准化食材列表), `steps` (JSON 强校验步骤含火候与计时), `sort_order`, `created_at`, `updated_at` |
-| **厨房域** | `recipe_tags` | 家庭共享空间 | `name` (PK), `sort_order`, `created_at` |
-| **厨房域** | `meal_events` | 家庭共享空间 | `id`, `title`, `event_type`, `meal_date`, `meal_slot`, `headcount`, `status` (`open`/`locked`/`done`), `ordered_dishes` (JSON 强校验点菜项列表), `sort_order`, `created_at`, `updated_at` |
-| **厨房域** | `fridge_items` | 家庭共享空间 | `id`, `standard_name`, `zone` (`冷藏`/`冷冻`/`常温`), `urgent` (bool), `note`, `created_at`, `updated_at`（**独立行级 CRUD，告别整包覆盖**） |
-| **厨房域** | `shopping_items` | 家庭共享空间 | `id`, `standard_name`, `display_amount`, `category`, `checked` (bool), `is_staple` (bool), `is_manual` (bool), `sources` (JSON), `sort_order`, `updated_at`（**独立行级勾选/调量/事务一键入冰箱**） |
-| **厨房域** | `kitchen_settings` | 家庭共享空间（单行配置） | `id` (`"default"`), `active_event_id`, `invite_token`, `pantry_staples` (JSON), `aisle_categories` (JSON), `ingredient_zone_map` (JSON), `quick_misc_items` (JSON), `quick_fridge_picks` (JSON), `friend_taboos` (JSON), `updated_at` |
+| **厨房域** | `recipes` | 主理人私有 | `id`, `title`, `is_draft`, `is_signature`, `spice_level` (空或 1–3), `cover_image`, `note`, `tags` (JSON `list[str]`), `ingredient_bowls` (JSON 强校验分碗数组), `ingredients` (JSON 标准化食材列表), `steps` (JSON 强校验步骤含火候与计时), `sort_order`, `created_at`, `updated_at` |
+| **厨房域** | `recipe_tags` | 主理人私有 | `name` (PK), `sort_order`, `created_at` |
+| **厨房域** | `meal_events` | 主理人私有 | `id`, `title`, `event_type`, `meal_date`, `meal_slot`, `headcount`, `status` (`open`/`locked`/`done`), `ordered_dishes` (JSON), `invite_token` (可空), `guest_taboos` (JSON，可空), `sort_order`, `created_at`, `updated_at` |
+| **厨房域** | `fridge_items` | 主理人私有 | `id`, `standard_name`, `zone` (`冷藏`/`冷冻`/`常温`), `urgent` (bool), `note`, `created_at`, `updated_at`（**独立行级 CRUD，告别整包覆盖**） |
+| **厨房域** | `shopping_items` | 主理人私有 | `id`, `standard_name`, `display_amount`, `category`, `checked` (bool), `is_staple` (bool), `is_manual` (bool), `sources` (JSON), `sort_order`, `updated_at`（**独立行级勾选/调量/事务一键入冰箱**） |
+| **厨房域** | `kitchen_settings` | 主理人私有（单行配置） | `id` (`"default"`), `active_event_id`, `pantry_staples` (JSON), `aisle_categories` (JSON), `ingredient_zone_map` (JSON), `quick_misc_items` (JSON), `quick_fridge_picks` (JSON), `friend_taboos` (JSON), `updated_at` |
 
 > **JSON 列使用纪律**：仅将与聚合根同生共死的强内聚值对象列表（如单道菜的 `ingredient_bowls` / `steps`、单条任务的 `subtasks` / `tags`）存为 SQLAlchemy `JSON` 列，并统一经由 Pydantic v2 模型校验后再入库；凡需要独立查询、单行状态切换或跨模块关联的实体（任务、冰箱食材、买菜项、饭局、菜谱），一律建模为独立一等关系表。
 
-### 4.5 鉴权安全、首次初始化与 `/invite` 零信任隔离
+<a id="access"></a>
+### 4.5 主理人鉴权和按场次分享
 
-- **空库首次主理人初始化（源码零硬编码密码）**：
-  - 当 `users` 表为空且服务端未配置环境变量密码时，`GET /api/auth/bootstrap` 返回 `needsBootstrap: true`，前端 `/login` 自动切换为「首次初始化创建主理人（Owner）账号」向导并提交 `POST /api/auth/bootstrap`（一旦首账号落库，该接口永久关闭返回 `409`）。
-  - 同时支持容器无人值守部署时通过环境变量 `THEO_ADMIN_USER` 与 `THEO_ADMIN_PASSWORD` 静默预建初始 `owner` 账号；源码与配置文件中严禁硬编码任何默认弱口令或真实密码。
-- **密码散列**：沿用 Python 标准库 `hashlib.scrypt(N=16384, r=8, p=1, dklen=64)` + `hmac.compare_digest` 恒定时间比对（零第三方 C 扩展编译风险，且未来迁移旧账号密码哈希时可直接无缝验证）。
-- **令牌安全**：会话 Token（`ths_`）、长期 API Token（`tht_`，校验层同时兼容 `lkt_` 前缀）在数据库仅落 `SHA-256` 摘要；APK 浏览器下载采用一次性 5 分钟有效 `dl_` 下载票据。
-- **防爆破限流**：内置内存滑动窗口 `LoginRateLimiter`（单 IP 5 分钟内最多 10 次失败）。
-- **`/api/invite/*` 物理边界**：公开路由仅通过 `invite_token` 鉴权，只查询 `recipes(is_draft=False)`、`meal_events` 与 `kitchen_settings.friend_taboos`，从 Router 与查询层彻底禁止接触 `users` 与 `planner_*` 表。
+[产品权限表](./THEO_PLAN.md#access)定义可见内容，[用户指南](./USER_GUIDE.md)说明操作。开发时请把每个新增业务页面和接口默认放在主理人权限内。
+
+#### 验证唯一主理人
+
+- 空库可通过 `THEO_ADMIN_USER` 与 `THEO_ADMIN_PASSWORD` 预建账号。也可显式设置 `THEO_SETUP_KEY`，此时 `GET /api/auth/bootstrap` 返回 `needsBootstrap=true`。`POST` 必须带正确的 `setupKey`，未配置或错误返回 `403`。SQLite 写事务串行检查空库，已有用户返回 `409`。不提供注册、列举、增删成员接口。
+- `services.get_owner` 只接受唯一的 `owner`。旧库存在多名主理人时，部署者必须用 `THEO_ADMIN_USER` 精确指定登录名，否则拒绝登录。旧成员数据原样保留。密码登录、既有会话和 API 令牌均校验同一主理人身份，历史成员凭据也不能读取内部数据。
+- `RequireAuth` 保护内部页面，含 `/events/match` 与无导航跟做页。`authStore.initApp` 先向服务端校验会话，再加载 IndexedDB 快照和队列。首次校验离线时不展示私有数据。退出登录清除本机凭据、快照和队列。内部 API 统一依赖 `require_auth`，缺少有效身份返回 `401`。
+- 密码使用 scrypt，会话和 API 令牌只存 SHA-256 摘要。`/health` 和 `/api/health` 只返回 `{"ok":true}`，不暴露业务计数。FastAPI 文档及 OpenAPI 路由默认关闭。
+
+#### 邀请生命周期和接口
+
+迁移 `0003` 给 `meal_events` 增加可空的 `invite_token` 和 `guest_taboos`。旧聚餐保持未分享。旧 `kitchen_settings.invite_token` 仅作为兼容列保留，代码不再读取它来鉴权。导入旧库也不会启用旧链接。创建和复刻聚餐时不接受来自客户端的分享凭据。
+
+| 请求 | 验证与行为 |
+| --- | --- |
+| `POST /api/events/{id}/invite` | 主理人在线操作，要求 `gathering` 且 `open`。在事务中生成或复用本场令牌，返回 `eventId`、`inviteToken`。前端拼成 `/invite?eventId=…&token=…` |
+| `DELETE /api/events/{id}/invite` | 主理人撤销当前场次。清空令牌并保留已点内容，再次分享时生成新值 |
+| `PATCH /api/events/{id}/status` | 主理人只提交 `status`。服务端读取最新订单并切换状态，避免旧页面截单覆盖新菜。`locked` 保留只读链接，`done` 清空令牌 |
+| `GET /api/invite?eventId=…` | `X-Invite-Token` 请求头携带本场令牌。只返回 `ok`、`event`、`recipes`、`tags` |
+| `POST /api/invite/orders` | JSON 携带 `eventId`、`inviteToken`、`recipeId`、`orderedBy`，仅支持 `orderOrSecond`。按昵称切换点菜或附议，不接受改份数、备注或删除整道菜的操作 |
+| `POST /api/invite/taboos` | JSON 携带 `eventId`、`inviteToken`、`tabooRule`。只写本场 `guest_taboos`，返回 `ok`，不返回任何忌口明细 |
+| `GET /api/media/{filename}` | 主理人凭 Bearer 读取。好友用 `eventId` 查询参数及 `X-Invite-Token` 请求头，仅可读取非草稿菜品当前引用的封面 |
+
+- `routers/invite.py` 的 `shared_event` 校验场次、类型、状态和令牌。缺少有效组合、撤销、归档或已删除都拒绝访问。读取错误统一返回 `404`，已截单的写入返回 `409`，缺失必需 JSON 字段或额外操作返回 `422`。不使用 `active_event_id` 兜底，不自动创建聚餐。SQLite 使用 `BEGIN IMMEDIATE` 串行处理点菜、截单和撤销。
+- `_menu_event` 与 `_menu_recipe` 只组装允许外发的字段。聚餐只含本场 ID、标题、日期、餐次、状态以及菜品 ID、点菜昵称、份数。菜品只含 ID、名称、封面、辣度、分类和食材名称。排除草稿和失效菜品，分类从可点菜品推导。禁止在这里复用内部快照或完整菜谱序列化。
+- `/invite` 不执行工作台初始化。即使本机已登录，访客页面也不附带主理人凭据。分享、撤销、聚餐状态变更和好友写入须联网，不排入普通离线写队列。浏览器上的「确定点餐」仅改变当前页面状态。
+- 邀请链接为持有即授权。昵称仅用于联名，不能验证真人身份，同名会视为同一人。为支持重复复制，数据库保留当前可用令牌，常规快照只含 `inviteActive`。保护好数据库、备份和完整链接。使用 HTTPS，网关日志只记录路径，不记录查询串、请求头和提交正文。文档页设置 `no-referrer`，API 响应均为 `no-store`。
+
+#### 回归验证
+
+在仓库根目录运行 `pnpm test` 和 `pnpm build`，在 `server` 目录运行 `uv run pytest -q`。后端用临时 SQLite 数据库覆盖旧账号、未分享、跨场次、读写白名单、封面、撤销及归档。手动验收使用两个独立浏览器会话。由主理人创建两场聚餐，好友只打开第一场的链接。确认主理人切换场次不影响链接，好友点菜后主理人直接截单能保留新菜，撤销再分享后旧链接持续失效。
 
 ### 4.6 服务端独立媒体存储（`data/media/`）
 
 - 菜谱成品图在前端经 Canvas 压缩（宽 `≤960px` JPEG，quality `0.78`）后通过 `POST /api/media`（`multipart/form-data`）上传，服务端按内容哈希去重落盘至 `data/media/{sha256}.jpg`；
-- 数据库 `recipes.cover_image` 仅保存轻量相对 URL `/api/media/{sha256}.jpg`，读取接口 `GET /api/media/{filename}` 返回 `Cache-Control: public, max-age=31536000, immutable`，确保 `GET /api/space/snapshot` 与微信 `/api/invite` 的 JSON 体积始终保持 `<80KB` 毫秒级秒开；
-- 导出 `TheoBackupBundle v2` 全站备份时支持按需内联媒体 Base64，导入备份时自动解包还原至 `data/media/` 并重写引用路径。
+- `recipes.cover_image` 保存相对路径。`RecipeCover` 只对应用自己的媒体路径携带凭据，读取成功后创建临时 Blob URL，卸载时释放。服务端校验读取权限并返回 `Cache-Control: no-store`。
+- 迁移数据库时一并备份和恢复 `data/media/`，以保留封面文件。
 
-### 4.7 示例数据生命周期与历史数据延后迁移策略
+### 4.7 示例数据和旧库迁移
 
-- **开发期零迁移与安全示例数据管理**：Phase 1–6 全程运行在全新 `data/theo.db` 上，空库启动时自动注入精简双域 Demo Seed（示例任务/清单/习惯 + 示例分碗菜谱/饭局/冰箱项），避免被旧库历史脏数据拖慢 Schema 迭代与测试编写；同时提供 `POST /api/space/demo/clear` 与 `POST /api/space/demo/restore`（支持 `all | planner | kitchen` 范围，精准操作内置示例条目、完整保留用户自建数据）。
-- **未来单向迁移预留**：仅在用户后续明确提出「开始迁移旧厨房数据」时，再编写并执行独立的 `server/scripts/migrate_legacy_kitchen.py`（读取 `liwa-kitchen/data/kitchen.db` 或 v1 备份 JSON，经 Pydantic Schema 清洗后幂等写入全新 SQLModel 表，不修改任何主业务代码）。
+开发环境可通过 `THEO_SEED_DEMO` 控制示例数据。生产 Compose 默认关闭。`POST /api/space/demo/clear` 和 `POST /api/space/demo/restore` 仅限主理人，支持全部、日程或厨房范围。
+
+从旧厨房迁移前先制作独立 SQLite 快照。用 `python -m app.import_liwa` 将快照导入新的目标文件，按 [README](../README.md) 检查主理人登录、菜谱、聚餐和媒体。上线后重新分享仍需点菜的场次。
 
 ---
 
@@ -339,14 +365,12 @@ pythonpath = ["."]
 
 1. **静态类型门禁**：前端 `pnpm typecheck`（`tsc --noEmit`，`strict: true`），后端 Pydantic v2 + SQLModel 严格模型校验。
 2. **前端纯逻辑单测（Vitest 3）**：覆盖效率域（跨日 NLP 自然语言解析、农历、泳道防重叠排布）与厨房域（物理分碗解析、食材聚合缩放、冰箱可做匹配、忌口规则冲突、步骤行内计时提取）。
-3. **后端接口与迁移测试（pytest + httpx）**：每个测试使用独立临时 SQLite 文件并跑通 `alembic upgrade head`，覆盖鉴权与限流、效率域多账号 `user_id` 隔离、厨房行级 CRUD、`MealEvent` 与任务联动外键约束，以及 `/api/invite/*` 严禁泄露任何 `planner_*` 数据的安全用例。
+3. **后端接口与迁移测试（pytest + httpx）**：每个测试使用独立临时 SQLite 文件并跑通 `alembic upgrade head`，覆盖鉴权与限流、主理人身份校验、旧成员会话拒绝、按场次分享与撤销、受保护的封面、厨房行级 CRUD、`MealEvent` 与任务联动外键约束，以及 `/api/invite/*` 严禁泄露任何 `planner_*` 数据的安全用例。
 4. **端到端浏览器验收（Playwright）**：覆盖桌面 `1440×900` 与移动 `390×844` 双视口、深浅模式与 `.cook-theme` 跟做模式、跨页 `GlobalTimerBar` 计时延续、聚餐排入时间线联动与 `/invite` 免登录点菜。
 
 ### 7.2 容器化部署与 CI 流水线
 
-- **Docker Compose（`deploy/docker-compose.yml`）**：
-  - `theo-api`（`python:3.12-slim` + `uv` 安装锁定依赖，容器启动入口先执行 `alembic upgrade head` 再拉起 `uvicorn app.main:create_app --factory`，挂载 `../data:/data` 同时持久化 `theo.db` 与 `data/media/`，监听 `:3001` 并配置 `/health` 健康检查）；
-  - `theo-web`（多阶段构建 `node:22-alpine` → `nginx:1.27-alpine`，宿主机默认映射端口 **`${THEO_WEB_PORT:-18090}:80`** 避开现役私厨 `18088` 支持同机并存，静态托管 SPA、反向代理 `/api/` 至 `theo-api:3001`，开启 Gzip 与防 SW 过期缓存策略）。
+- 仓库根目录的 `compose.yaml` 定义 `api` 与 `web` 两个服务。`api` 在容器内监听 `3001`，启动时自动升级数据库，默认挂载 `./data:/data`，用 `/health` 检查服务。`web` 使用 Nginx 托管 `dist/` 并反向代理 `/api/`。默认映射 `18088:80`，可用 `THEO_WEB_PORT` 调整。
 - **Android APK CI（`.github/workflows/build-android-apk.yml`）**：Ubuntu Runner + Node 22 + pnpm 12 + Temurin JDK 21，执行 `pnpm test && CAPACITOR_BUILD=1 pnpm build && npx cap sync android && ./gradlew assembleDebug`，产出 `theo-android-apk` 构件与发布元数据。
 
 ---
@@ -362,4 +386,4 @@ pythonpath = ["."]
 5. **退役旧版 `liwa-kitchen` 裸 `sqlite3` 手写 SQL 与 `space_kv` 万能 JSON 覆盖写入**：全部由 SQLModel 领域表 + Alembic 迁移脚本接管。
 6. **开发阶段禁止直接拷贝或强耦合 `liwa-kitchen/data/kitchen.db`**：先以干净架构与 Demo Seed 跑通全链路，历史数据迁移延后由独立脚本触发。
 7. **禁止引入重型图表库（ECharts / Chart.js）与重型富文本编辑器**：日历热力图、习惯进度环、柱状图与菜谱分碗表单保持轻量原生 SVG + Radix 原语实现，守住包体上限。
-8. **禁止引入客户端重型同步引擎（RxDB / ElectricSQL / CRDT）**：个人/家庭单机 SQLite 场景下，单次快照水合 + 串行幂等队列在复杂度与可靠性之间达到最优解。
+8. **禁止引入客户端重型同步引擎（RxDB / ElectricSQL / CRDT）**：个人单机 SQLite 场景下，单次快照水合 + 串行幂等队列在复杂度与可靠性之间达到最优解。

@@ -54,6 +54,7 @@ def _records(src: sqlite3.Connection):
                 updated = row["updated_at"]
                 data.setdefault("isDraft", bool(row["is_draft"]))
             else:
+                data.pop("inviteToken", None)
                 updated = data.get("createdAt") or row["meal_date"] or iso_now()
                 data.setdefault("mealDate", row["meal_date"])
                 data.setdefault("status", row["status"])
@@ -65,6 +66,7 @@ def _records(src: sqlite3.Connection):
         kv[row["key"]] = json.loads(row["value_json"])
         times[row["key"]] = row["updated_at"]
     kv.pop("_initialized", None)
+    kv.pop("inviteToken", None)
     for pos, name in enumerate(kv.pop("tags", [])):
         yield RecipeTagRecord(name=name, sort_order=pos, created_at=times["tags"])
     for key, model in [("fridgeItems", FridgeItemRecord), ("shoppingItems", ShoppingItemRecord)]:

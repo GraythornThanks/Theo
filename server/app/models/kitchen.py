@@ -50,6 +50,8 @@ class MealEventRecord(SQLModel, table=True):
     meal_slot: str = Field(default="晚餐")
     headcount: int = Field(default=4)
     status: str = Field(default="open", index=True)  # "open" | "locked" | "done"
+    invite_token: str | None = Field(default=None)
+    guest_taboos: list[str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     ordered_dishes: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
@@ -100,7 +102,7 @@ class KitchenSettingsRecord(SQLModel, table=True):
 
     id: str = Field(default="default", primary_key=True)
     active_event_id: str = Field(default="")
-    invite_token: str = Field(default="")
+    invite_token: str = Field(default="")  # Legacy column, never used for authorization.
     pantry_staples: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     aisle_categories: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     ingredient_zone_map: dict[str, str] = Field(

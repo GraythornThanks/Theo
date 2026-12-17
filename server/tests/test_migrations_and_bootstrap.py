@@ -40,11 +40,14 @@ def test_alembic_schema_wal_pragmas_and_first_run_bootstrap(tmp_path: Path):
         # Empty DB reports needsBootstrap=True
         health = client.get("/api/health")
         assert health.status_code == 200
-        hdata = health.json()
-        assert hdata["storage"] == "sqlite-wal"
-        assert hdata["needsBootstrap"] is True
-        assert hdata["counts"]["users"] == 0
-        assert hdata["counts"]["recipes"] >= 4
+        assert health.json() == {"ok": True}
+        for route in ["/api/docs", "/api/redoc", "/api/openapi.json"]:
+            assert client.get(route).status_code == 404
+
+        denied = client.post("/api/auth/bootstrap", json={
+            "username": "visitor", "password": "pass1234", "setupKey": "incorrect"
+        })
+        assert denied.status_code == 403
 
         boot_status = client.get("/api/auth/bootstrap")
         assert boot_status.status_code == 200
@@ -107,3 +110,12 @@ def test_env_admin_auto_bootstrap_skips_wizard(tmp_path: Path):
         assert body["user"]["role"] == "owner"
         assert body["plannerInitialized"] is True
         assert len(body["plannerLists"]) >= 4
+
+
+def test_empty_database_cannot_be_claimed_without_explicit_setup(tmp_path: Path):
+    with make_client(tmp_path, setup_key="") as client:
+        assert not client.get("/api/auth/bootstrap").json()["needsBootstrap"]
+        assert not client.get("/api/auth/session").json()["needsBootstrap"]
+        assert client.post("/api/auth/bootstrap", json={
+            "username": "visitor", "password": "pass1234"
+        }).status_code == 403

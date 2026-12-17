@@ -68,12 +68,17 @@ def needs_bootstrap(session: Session) -> bool:
     return count == 0
 
 
-def get_user_by_username(session: Session, username: str) -> User | None:
-    target = username.strip().lower()
-    if not target:
-        return None
-    stmt = select(User).where(func.lower(User.username) == target)
-    return session.exec(stmt).first()
+def get_owner(session: Session) -> User | None:
+    # Legacy databases may contain multiple owners. Never select one arbitrarily.
+    owners = session.exec(select(User).where(User.role == "owner").limit(2)).all()
+    if len(owners) == 1:
+        return owners[0]
+    username = session.info.get("owner_username")
+    if username and owners:
+        return session.exec(
+            select(User).where(User.role == "owner", User.username == username)
+        ).one_or_none()
+    return None
 
 
 def issue_user_session(
@@ -113,8 +118,8 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
             session.delete(sess_rec)
             session.commit()
             return None
-        user = session.get(User, sess_rec.user_id)
-        if not user:
+        user = get_owner(session)
+        if not user or user.id != sess_rec.user_id:
             return None
         sess_rec.last_seen_at = now
         session.add(sess_rec)
@@ -123,7 +128,7 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
             auth_type="session",
             user_id=user.id,
             username=user.username,
-            role=user.role or "owner",
+            role=user.role,
             session_id=sess_rec.id,
         )
 
@@ -133,8 +138,8 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
     if tok_rec:
         if tok_rec.revoked_at is not None or is_expired(tok_rec.expires_at):
             return None
-        user = session.get(User, tok_rec.user_id)
-        if not user:
+        user = get_owner(session)
+        if not user or user.id != tok_rec.user_id:
             return None
         tok_rec.last_used_at = now
         session.add(tok_rec)
@@ -143,22 +148,12 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
             auth_type="api_token",
             user_id=user.id,
             username=user.username,
-            role=user.role or "owner",
+            role=user.role,
             token_id=tok_rec.id,
             token_name=tok_rec.name,
         )
 
     return None
-
-
-def serialize_user(user: User) -> dict[str, Any]:
-    return {
-        "id": user.id,
-        "username": user.username,
-        "role": user.role,
-        "createdAt": user.created_at,
-        "updatedAt": user.updated_at,
-    }
 
 
 def serialize_api_token(tok: ApiToken) -> dict[str, Any]:
@@ -255,6 +250,8 @@ def serialize_event(evt: MealEventRecord) -> dict[str, Any]:
         "mealSlot": evt.meal_slot,
         "headcount": evt.headcount,
         "orderedDishes": list(evt.ordered_dishes or []),
+        "inviteActive": bool(evt.invite_token),
+        "guestTaboos": list(evt.guest_taboos or []),
         "status": evt.status,
         "sortOrder": evt.sort_order,
         "createdAt": evt.created_at,
@@ -299,7 +296,6 @@ def serialize_shopping_item(item: ShoppingItemRecord) -> dict[str, Any]:
 def serialize_kitchen_settings(cfg: KitchenSettingsRecord) -> dict[str, Any]:
     return {
         "activeEventId": cfg.active_event_id,
-        "inviteToken": cfg.invite_token,
         "pantryStaples": list(cfg.pantry_staples or []),
         "aisleCategories": list(cfg.aisle_categories or []),
         "ingredientZoneMap": dict(cfg.ingredient_zone_map or {}),
@@ -349,7 +345,6 @@ def build_snapshot_payload(session: Session, auth: AuthContext) -> dict[str, Any
     kcfg = session.get(KitchenSettingsRecord, "default")
     settings_dict = serialize_kitchen_settings(kcfg) if kcfg else {
         "activeEventId": "",
-        "inviteToken": "",
         "pantryStaples": [],
         "aisleCategories": [],
         "ingredientZoneMap": {},
@@ -370,7 +365,7 @@ def build_snapshot_payload(session: Session, auth: AuthContext) -> dict[str, Any
         "plannerLists": [serialize_list(x) for x in planner_lists],
         "plannerTasks": [serialize_task(x) for x in planner_tasks],
         "plannerHabits": [serialize_habit(x) for x in planner_habits],
-        # Kitchen domain (shared family space)
+        # Private kitchen data for the owner
         "recipes": [serialize_recipe(r) for r in recipes],
         "tags": tags,
         "recipeTags": tags,
@@ -380,7 +375,6 @@ def build_snapshot_payload(session: Session, auth: AuthContext) -> dict[str, Any
         "shoppingItems": [serialize_shopping_item(s) for s in shopping_items],
         "kitchenSettings": settings_dict,
         # Convenient top-level mirrors for kitchen stores
-        "inviteToken": settings_dict["inviteToken"],
         "pantryStaples": settings_dict["pantryStaples"],
         "aisleCategories": settings_dict["aisleCategories"],
         "ingredientZoneMap": settings_dict["ingredientZoneMap"],

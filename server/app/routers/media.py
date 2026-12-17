@@ -6,12 +6,16 @@ import hashlib
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+from sqlmodel import Session, select
+
 from ..config import Settings
-from ..deps import get_settings, require_auth
+from ..deps import get_optional_auth, get_session, get_settings, require_auth
+from ..models import RecipeRecord
 from ..services import AuthContext
+from .invite import shared_event
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -98,13 +102,24 @@ async def upload_media(
 @router.get("/{filename}")
 def get_media(
     filename: str,
+    eventId: str = "",
+    invite_token: str = Header(default="", alias="X-Invite-Token"),
+    auth: AuthContext | None = Depends(get_optional_auth),
+    session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    match = _SAFE_FILENAME_RE.match(filename)
+    if not auth:
+        shared_event(session, eventId, invite_token)
+        visible = session.exec(select(RecipeRecord.id).where(
+            RecipeRecord.is_draft.is_(False), RecipeRecord.cover_image == f"/api/media/{filename}"
+        )).first()
+        if not visible:
+            raise HTTPException(404, "图片不存在")
+    match = _SAFE_FILENAME_RE.fullmatch(filename)
     if not match:
         return JSONResponse(status_code=404, content={"ok": False, "message": "图片不存在"})
 
-    digest, ext = match.group(1), match.group(2)
+    ext = match.group(2)
     target = (settings.resolved_media_dir / filename).resolve()
     if target.parent != settings.resolved_media_dir or not target.is_file():
         return JSONResponse(status_code=404, content={"ok": False, "message": "图片不存在"})
@@ -112,8 +127,4 @@ def get_media(
     return FileResponse(
         path=target,
         media_type=_EXT_TO_MEDIA_TYPE[ext],
-        headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
-            "ETag": f'"{digest}"',
-        },
     )

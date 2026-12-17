@@ -241,7 +241,7 @@ export const storage = {
 
   getAuthRole(): UserRole {
     const raw = syncGet(SYNC_STORAGE_KEYS.AUTH_ROLE);
-    if (raw === "owner" || raw === "member" || raw === "friend" || raw === "guest") {
+    if (raw === "owner" || raw === "guest") {
       return raw;
     }
     return "guest";

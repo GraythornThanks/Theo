@@ -63,8 +63,12 @@ export function EventsPage() {
   const updateDishOrderInfo = useKitchenStore((s) => s.updateDishOrderInfo);
   const removeDishFromEvent = useKitchenStore((s) => s.removeDishFromEvent);
   const rebuildShoppingFromEvent = useKitchenStore((s) => s.rebuildShoppingFromEvent);
-  const buildInviteUrl = useKitchenStore((s) => s.buildInviteUrl);
-  const buildEventShareText = useKitchenStore((s) => s.buildEventShareText);
+  const shareEvent = useKitchenStore((s) => s.shareEvent);
+  const revokeEventInvite = useKitchenStore((s) => s.revokeEventInvite);
+  const [sharing, setSharing] = useState(false);
+  const [manualCopy, setManualCopy] = useState("");
+
+  useEffect(() => setManualCopy(""), [activeEvent?.id, activeEvent?.status]);
 
   const tabooSummary = useMemo(
     () => getActiveEventTabooSummary(),
@@ -109,19 +113,40 @@ export function EventsPage() {
     toast("聚餐已新建，把点菜链接发到群里吧", "success");
   };
 
-  const handleCopyInviteLink = async () => {
-    const url = buildInviteUrl(activeEvent?.id);
-    const ok = await copyText(url);
-    toast(
-      ok ? "点菜链接已复制，粘贴到群里即可" : "复制失败，请手动复制",
-      ok ? "success" : "error",
-    );
+  const handleInvite = async (action: "link" | "text" | "revoke") => {
+    if (!activeEvent || sharing) return;
+    setSharing(true);
+    setManualCopy("");
+    try {
+      if (action === "revoke") {
+        await revokeEventInvite(activeEvent.id);
+        toast("本场点菜链接已失效", "success");
+        return;
+      }
+      const text = await shareEvent(activeEvent.id, action === "text");
+      if (await copyText(text)) {
+        toast(action === "text" ? "邀请文案和链接已复制" : "点菜链接已复制，发给本场好友即可", "success");
+      } else {
+        setManualCopy(text);
+        toast("请手动复制下方内容");
+      }
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "无法更新点菜链接，请稍后重试", "error");
+    } finally {
+      setSharing(false);
+    }
   };
 
-  const handleCopyShareText = async () => {
-    const text = buildEventShareText(activeEvent?.id);
-    const ok = await copyText(text);
-    toast(ok ? "邀请文案和链接已复制" : "复制失败，请稍后再试", ok ? "success" : "error");
+  const changeStatus = async (status: "open" | "locked" | "done") => {
+    if (!activeEvent || sharing) return;
+    setSharing(true);
+    try {
+      await setEventStatus(activeEvent.id, status);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "聚餐状态更新失败，请联网后重试", "error");
+    } finally {
+      setSharing(false);
+    }
   };
 
   const handleGenerateShopping = () => {
@@ -265,6 +290,15 @@ export function EventsPage() {
                 />
               </header>
 
+              {!!activeEvent.guestTaboos?.length && (
+                <section className="px-4 py-3 border-b border-border text-[13px]" aria-label="本场好友忌口">
+                  <h3 className="m-0 mb-1 text-[13.5px] font-semibold">本场好友忌口</h3>
+                  {activeEvent.guestTaboos.map((rule) => (
+                    <p key={rule} className="m-0 break-words">{rule}</p>
+                  ))}
+                </section>
+              )}
+
               {/* Taboo Conflict Alert */}
               {tabooSummary.length > 0 && (
                 <div
@@ -396,7 +430,8 @@ export function EventsPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => void setEventStatus(activeEvent.id, "locked")}
+                    disabled={sharing}
+                    onClick={() => void changeStatus("locked")}
                   >
                     <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                     截单
@@ -407,7 +442,8 @@ export function EventsPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => void setEventStatus(activeEvent.id, "open")}
+                    disabled={sharing}
+                    onClick={() => void changeStatus("open")}
                     className="text-primary"
                   >
                     <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -419,7 +455,8 @@ export function EventsPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => void setEventStatus(activeEvent.id, "done")}
+                    disabled={sharing}
+                    onClick={() => void changeStatus("done")}
                   >
                     <Archive className="w-3.5 h-3.5" aria-hidden="true" />
                     归档
@@ -440,21 +477,46 @@ export function EventsPage() {
 
             {/* Sidebar Actions & Archives */}
             <aside className="lg:col-span-4 lg:sticky lg:top-4 flex flex-col gap-4">
-              <section className="ic-card p-4" aria-label="分享点菜链接">
-                <h2 className="text-[13.5px] font-semibold text-foreground m-0 mb-3">
-                  邀请朋友一起点菜
-                </h2>
-                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
-                  <Button type="button" onClick={() => void handleCopyInviteLink()}>
-                    <Link2 className="w-4 h-4" aria-hidden="true" />
-                    复制点菜链接
-                  </Button>
-                  <Button type="button" variant="secondary" onClick={() => void handleCopyShareText()}>
-                    <Copy className="w-4 h-4" aria-hidden="true" />
-                    复制邀请文案
-                  </Button>
-                </div>
-              </section>
+              {activeEvent.eventType === "gathering" && activeEvent.status !== "done" && (
+                <section className="ic-card p-4" aria-label="分享点菜链接">
+                  <h2 className="text-[13.5px] font-semibold text-foreground m-0 mb-1">
+                    邀请朋友一起点菜
+                  </h2>
+                  <p className="text-[12.5px] leading-relaxed text-muted-foreground m-0">
+                    {activeEvent.status === "locked"
+                      ? activeEvent.inviteActive ? "已截单，持链接的好友只能查看本场菜单。" : "已截单，重新开放点菜后可分享。"
+                      : activeEvent.inviteActive ? "链接已生效。持链接的人无需登录即可参与本场点菜。" : "尚未分享。复制时会生成本场专属链接，好友无需登录。"}
+                  </p>
+                  {activeEvent.status === "open" && (
+                    <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 mt-3">
+                      <Button type="button" disabled={sharing} onClick={() => void handleInvite("link")}>
+                        <Link2 className="w-4 h-4" aria-hidden="true" />
+                        复制点菜链接
+                      </Button>
+                      <Button type="button" variant="secondary" disabled={sharing} onClick={() => void handleInvite("text")}>
+                        <Copy className="w-4 h-4" aria-hidden="true" />
+                        复制邀请文案
+                      </Button>
+                    </div>
+                  )}
+                  {manualCopy && (
+                    <textarea
+                      aria-label="手动复制点菜链接"
+                      className="mt-2 w-full rounded-md border border-border bg-background p-2 text-[13px]"
+                      value={manualCopy}
+                      rows={4}
+                      readOnly
+                      onFocus={(e) => e.target.select()}
+                    />
+                  )}
+                  {activeEvent.inviteActive && (
+                    <Button type="button" variant="ghost" size="sm" className="mt-2 text-[#C4483E]"
+                      disabled={sharing} onClick={() => void handleInvite("revoke")}>
+                      撤销本场链接
+                    </Button>
+                  )}
+                </section>
+              )}
 
               <section className="ic-card p-4" aria-labelledby="next-heading">
                 <h2 id="next-heading" className="text-[13.5px] font-semibold text-foreground m-0 mb-3">

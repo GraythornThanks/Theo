@@ -31,8 +31,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { apiRepository, resolveMediaUrl } from "@/adapters/apiRepository";
+import { apiRepository } from "@/adapters/apiRepository";
 import { compressImageFile, compressImageToBlob } from "@/adapters/device";
+import { RecipeCover } from "@/components/kitchen/RecipeCover";
 import { SpicePicker } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
@@ -830,8 +831,6 @@ function RecipeEditor() {
     navigate(`/recipes/${targetId}`, { replace: true });
   };
 
-  const coverPreviewUrl = resolveMediaUrl(coverImage);
-
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-32">
       <div className="max-w-3xl mx-auto">
@@ -926,9 +925,9 @@ function RecipeEditor() {
             className="hidden"
             onChange={(e) => void handleCoverUpload(e.target.files?.[0])}
           />
-          {coverPreviewUrl ? (
+          {coverImage ? (
             <div className="relative rounded-[8px] overflow-hidden border border-border shadow-[var(--shadow-card)]">
-              <img src={coverPreviewUrl} alt="成品配图" className="w-full max-h-56 object-cover" />
+              <RecipeCover src={coverImage} alt="成品配图" className="w-full max-h-56 object-cover" />
               <div className="absolute top-2 right-2 flex items-center gap-1.5">
                 <Button
                   type="button"

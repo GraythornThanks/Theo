@@ -35,6 +35,7 @@ export function LoginPage() {
   const probeBootstrap = useAuthStore((s) => s.probeBootstrap);
 
   const [mode, setMode] = useState<LoginMode>("password");
+  const [setupKey, setSetupKey] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [accessToken, setAccessToken] = useState("");
@@ -89,6 +90,7 @@ export function LoginPage() {
     }
     try {
       await bootstrapOwner({
+        setupKey,
         username: cleanUser,
         password: password.trim(),
         deviceLabel: typeof navigator !== "undefined" ? navigator.platform || "Web" : "Web",
@@ -159,7 +161,7 @@ export function LoginPage() {
 
           {needsBootstrap && (
             <p className="text-[13.5px] text-muted-foreground max-w-[340px]">
-              首次启动检测到空数据库，请创建首位主理人账号以开启私人效率与厨房空间。
+              首次使用，请输入部署时设置的初始化密钥，创建唯一的主理人账号。
             </p>
           )}
         </div>
@@ -170,9 +172,23 @@ export function LoginPage() {
             <form onSubmit={handleBootstrapSubmit} className="space-y-4">
               <div className="flex items-center gap-2 rounded-[6px] bg-[var(--pastel-mint)] px-3 py-2 text-[12.5px] font-medium text-foreground">
                 <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-                <span>首次初始化向导 · 将自动授予主理人（Owner）权限</span>
+                <span>仅在首次初始化时需要密钥</span>
               </div>
 
+              <div className="space-y-1.5">
+                <label htmlFor="theo-setup-key" className="block text-[12.5px] font-medium text-muted-foreground">
+                  初始化密钥
+                </label>
+                <input
+                  id="theo-setup-key"
+                  type="password"
+                  autoComplete="off"
+                  value={setupKey}
+                  onChange={(e) => setSetupKey(e.target.value)}
+                  required
+                  className="h-11 w-full rounded-[6px] bg-background px-3.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[var(--ic-ink)]"
+                />
+              </div>
               <div className="space-y-1.5">
                 <label
                   htmlFor="theo-bootstrap-username"

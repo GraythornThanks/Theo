@@ -107,6 +107,8 @@ export interface MealEvent {
   mealSlot: MealSlot | (string & {});
   headcount?: number;
   orderedDishes: OrderedDish[];
+  inviteActive?: boolean;
+  guestTaboos?: string[];
   status: EventStatus;
   sortOrder?: number;
   createdAt?: string;
@@ -149,7 +151,6 @@ export interface ShoppingItem {
 
 export interface KitchenSettings {
   activeEventId: string;
-  inviteToken: string;
   pantryStaples: string[];
   aisleCategories: string[];
   ingredientZoneMap: Record<string, string>;
@@ -182,7 +183,6 @@ export interface SpaceSnapshotPayload {
   fridgeItems: FridgeItem[];
   shoppingItems: ShoppingItem[];
   kitchenSettings: KitchenSettings;
-  inviteToken: string;
   pantryStaples: string[];
   aisleCategories: string[];
   ingredientZoneMap: Record<string, string>;
@@ -207,14 +207,16 @@ export interface KitchenSnapshotCache {
   cachedAt: string;
 }
 
+export type InviteRecipe = Pick<Recipe, "id" | "title" | "coverImage" | "spiceLevel" | "tags"> & {
+  ingredientNames: string[];
+};
+
+export type InviteEvent = Pick<MealEvent, "id" | "title" | "mealDate" | "mealSlot" | "orderedDishes" | "status">;
+
 export interface InviteBootstrapPayload {
   ok: boolean;
   message?: string;
-  role?: UserRole;
-  inviteToken?: string;
-  event?: MealEvent | null;
-  events?: MealEvent[];
-  recipes?: Recipe[];
-  tags?: string[];
-  friendTaboos?: string[];
+  event: InviteEvent;
+  recipes: InviteRecipe[];
+  tags: string[];
 }

@@ -96,6 +96,20 @@ describe("Phase 2 storage adapter", () => {
 });
 
 describe("Phase 2 apiRepository", () => {
+  it("keeps the workspace closed when saved credentials cannot be verified", async () => {
+    storage.setAuthToken("old-session");
+    storage.setAuthUser({ id: "usr_1", username: "owner", role: "owner" });
+    storage.setAuthRole("owner");
+    vi.spyOn(apiRepository, "resolveSession").mockRejectedValue(new TypeError("offline"));
+    const planner = vi.spyOn(storage, "getPlannerSnapshot");
+    const kitchen = vi.spyOn(storage, "getKitchenSnapshot");
+    await useAuthStore.getState().initApp();
+    expect(useAuthStore.getState().authenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(planner).not.toHaveBeenCalled();
+    expect(kitchen).not.toHaveBeenCalled();
+  });
+
   it("restores the configured login address after clearing a custom server", async () => {
     vi.stubEnv("VITE_DEFAULT_SERVER_ORIGIN", "https://theo.home:8443/api/");
     vi.spyOn(apiRepository, "checkBootstrap").mockResolvedValue({ ok: true, needsBootstrap: false });
@@ -242,11 +256,14 @@ describe("Phase 2 route guards and public routes", () => {
     expect(html).not.toContain("主导航");
   });
 
-  it("blocks protected /tasks route when unauthenticated", () => {
+  it.each([
+    "/tasks", "/calendar", "/habits", "/matrix", "/recipes", "/recipes/abc/cook",
+    "/events", "/events/match", "/kitchen", "/settings", "/manage", "/invite/private",
+  ])("blocks protected %s when unauthenticated", (path) => {
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
-        { initialEntries: ["/tasks"] },
+        { initialEntries: [path] },
         React.createElement(AppRoutes)
       )
     );
@@ -277,6 +294,7 @@ describe("Phase 2 route guards and public routes", () => {
         React.createElement(AppRoutes)
       )
     ).toLowerCase();
+    expect(bootHtml).toContain("初始化密钥");
     expect(bootHtml).toContain("创建主理人账号并进入");
     expect(bootHtml).toContain('autocomplete="new-password"');
   });
@@ -298,5 +316,8 @@ describe("Phase 2 route guards and public routes", () => {
     );
     expect(html).toContain("设置");
     expect(html).toContain("账号与云端同步");
+    expect(html).not.toContain("系统账号管理");
+    expect(html).not.toContain("重置口令");
+    expect(html).toContain("在聚餐中分享或撤销本场链接");
   });
 });

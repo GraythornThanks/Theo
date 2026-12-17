@@ -2,7 +2,6 @@ from .auth import (
     BootstrapRequest,
     ChangePasswordRequest,
     CreateApiTokenRequest,
-    CreateUserRequest,
     LoginRequest,
 )
 from .kitchen import (
@@ -40,7 +39,6 @@ __all__ = [
     "BootstrapRequest",
     "LoginRequest",
     "ChangePasswordRequest",
-    "CreateUserRequest",
     "CreateApiTokenRequest",
     "ChecklistItemPayload",
     "TaskListPayload",

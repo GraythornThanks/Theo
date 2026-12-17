@@ -18,7 +18,7 @@ from .models import (
     ShoppingItemRecord,
     User,
 )
-from .security import generate_invite_token, iso_now
+from .security import iso_now
 
 FRIDGE_ZONES: tuple[str, ...] = ("冷藏", "冷冻", "常温")
 
@@ -105,19 +105,12 @@ def _day_offset(days: int) -> str:
 def ensure_kitchen_settings(session: Session, settings: Settings) -> KitchenSettingsRecord:
     record = session.get(KitchenSettingsRecord, "default")
     if record:
-        if not record.invite_token:
-            record.invite_token = settings.invite_token.strip() or generate_invite_token()
-            record.updated_at = iso_now()
-            session.add(record)
-            session.commit()
-            session.refresh(record)
         return record
 
     now = iso_now()
     record = KitchenSettingsRecord(
         id="default",
         active_event_id="",
-        invite_token=settings.invite_token.strip() or generate_invite_token(),
         pantry_staples=list(DEFAULT_PANTRY_STAPLES),
         aisle_categories=list(DEFAULT_AISLE_CATEGORIES),
         ingredient_zone_map={},

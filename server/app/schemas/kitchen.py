@@ -167,24 +167,21 @@ class KitchenSettingsPatchRequest(BaseModel):
     ingredientZoneMap: dict[str, str] | None = None
 
 
-class InviteOrderRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+class InviteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    inviteToken: str = ""
-    eventId: str = ""
-    op: Literal["orderOrSecond", "updateNote", "removeDish"] = "orderOrSecond"
-    recipeId: str = ""
-    orderedBy: str = "好友"
-    note: str | None = None
-    portions: int | None = None
+    inviteToken: str
+    eventId: str
 
 
-class InviteTabooRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+class InviteOrderRequest(InviteRequest):
+    op: Literal["orderOrSecond"] = "orderOrSecond"
+    recipeId: str = Field(min_length=1)
+    orderedBy: str = Field(min_length=1, max_length=32, pattern="^[^、]+$")
 
-    inviteToken: str = ""
-    eventId: str = ""
-    tabooRule: str = ""
+
+class InviteTabooRequest(InviteRequest):
+    tabooRule: str = Field(min_length=1, max_length=200)
 
 
 class MediaDataUrlRequest(BaseModel):

@@ -31,10 +31,10 @@ class Settings(BaseSettings):
     db_file: Path = Field(default_factory=_default_db_file)
     media_dir: Path | None = Field(default=None)
 
-    # Zero hardcoded credentials: leave empty to trigger first-run owner bootstrap wizard
+    # Web setup is opt-in and requires the operator's one-time setup key.
     admin_username: str = Field(default="", validation_alias="THEO_ADMIN_USER")
     admin_password: str = Field(default="", validation_alias="THEO_ADMIN_PASSWORD")
-    invite_token: str = Field(default="")
+    setup_key: str = Field(default="")
     seed_demo: bool = Field(default=True)
     max_body_bytes: int = Field(default=10 * 1024 * 1024)
     max_media_bytes: int = Field(default=5 * 1024 * 1024)

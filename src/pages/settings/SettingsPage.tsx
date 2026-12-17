@@ -19,7 +19,6 @@ import {
   Smartphone,
   Trash2,
   Upload,
-  UserPlus,
   X,
 } from "lucide-react";
 import { apiRepository, type DemoDataScope } from "@/adapters/apiRepository";
@@ -75,7 +74,6 @@ type ModalKey =
   | "taboo"
   | "import"
   | "password"
-  | "users"
   | "tokens"
   | "server"
   | "clearDemo"
@@ -100,15 +98,12 @@ export function SettingsPage() {
 
   // Auth store
   const user = useAuthStore((s) => s.user);
-  const role = useAuthStore((s) => s.role);
   const authType = useAuthStore((s) => s.authType);
   const serverOrigin = useAuthStore((s) => s.serverOrigin);
   const syncStatus = useAuthStore((s) => s.syncStatus);
   const pendingMutations = useAuthStore((s) => s.pendingMutations);
-  const inviteToken = useAuthStore((s) => s.inviteToken);
   const friendTaboos = useAuthStore((s) => s.friendTaboos);
   const apiTokens = useAuthStore((s) => s.apiTokens);
-  const users = useAuthStore((s) => s.users);
   const logout = useAuthStore((s) => s.logout);
   const refreshSnapshot = useAuthStore((s) => s.refreshSnapshot);
   const setServerOrigin = useAuthStore((s) => s.setServerOrigin);
@@ -116,9 +111,6 @@ export function SettingsPage() {
   const refreshSecurityLists = useAuthStore((s) => s.refreshSecurityLists);
   const createApiToken = useAuthStore((s) => s.createApiToken);
   const revokeApiToken = useAuthStore((s) => s.revokeApiToken);
-  const createUser = useAuthStore((s) => s.createUser);
-  const deleteUser = useAuthStore((s) => s.deleteUser);
-  const rotateInviteToken = useAuthStore((s) => s.rotateInviteToken);
   const addFriendTaboo = useAuthStore((s) => s.addFriendTaboo);
   const removeFriendTaboo = useAuthStore((s) => s.removeFriendTaboo);
   const clearDemoData = useAuthStore((s) => s.clearDemoData);
@@ -137,7 +129,6 @@ export function SettingsPage() {
   const ingredientZoneMap = useKitchenStore((s) => s.ingredientZoneMap);
   const quickMiscItems = useKitchenStore((s) => s.quickMiscItems);
   const quickFridgePicks = useKitchenStore((s) => s.quickFridgePicks);
-  const buildInviteUrl = useKitchenStore((s) => s.buildInviteUrl);
   const replaceImportedKitchenData = useKitchenStore((s) => s.replaceImportedKitchenData);
 
   const [modal, setModal] = useState<ModalKey>(null);
@@ -152,12 +143,6 @@ export function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
-
-  // Users form
-  const [showCreateUserForm, setShowCreateUserForm] = useState(false);
-  const [newUsername, setNewUsername] = useState("");
-  const [newUserPassword, setNewUserPassword] = useState("");
-  const [creatingUser, setCreatingUser] = useState(false);
 
   // Tokens form
   const [showIssueTokenForm, setShowIssueTokenForm] = useState(false);
@@ -206,7 +191,6 @@ export function SettingsPage() {
     return Array.from(map.entries());
   }, [friendTaboos]);
 
-  const inviteUrl = buildInviteUrl();
   const hasNewRelease = remoteRelease ? isRemoteNewer(remoteRelease, installedInfo) : false;
 
   const downloadFile = (filename: string, content: string, mime: string) => {
@@ -347,23 +331,6 @@ export function SettingsPage() {
       setModal(null);
     } finally {
       setSavingPassword(false);
-    }
-  };
-
-  const handleCreateUser = async () => {
-    if (!newUsername.trim() || !newUserPassword.trim()) return;
-    setCreatingUser(true);
-    try {
-      const res = await createUser(newUsername.trim(), newUserPassword);
-      if (!res.ok) {
-        toast(res.message || "创建账号失败", "error");
-        return;
-      }
-      setNewUsername("");
-      setNewUserPassword("");
-      setShowCreateUserForm(false);
-    } finally {
-      setCreatingUser(false);
     }
   };
 
@@ -554,41 +521,12 @@ export function SettingsPage() {
               }
               onClick={() => setModal("taboo")}
             />
-            <div className="py-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[14px] font-medium text-foreground">好友点菜邀约链接</div>
-                  <div className="text-[12px] text-muted-foreground break-all mt-0.5">
-                    {inviteToken ? inviteUrl : "尚未生成邀约口令"}
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    const ok = await copyText(inviteUrl);
-                    toast(ok ? "邀约链接已复制" : "复制失败", ok ? "success" : "error");
-                  }}
-                >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  复制链接
-                </Button>
-                {role === "owner" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void rotateInviteToken()}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                    重置口令（作废旧链接）
-                  </Button>
-                )}
-              </div>
-            </div>
+            <SettingsRow
+              icon={<ExternalLink className="w-4 h-4 text-muted-foreground" />}
+              title="好友点菜链接"
+              subtitle="在聚餐中分享或撤销本场链接"
+              onClick={() => navigate("/events")}
+            />
           </div>
         </section>
 
@@ -625,7 +563,7 @@ export function SettingsPage() {
                 账号与云端同步
               </h2>
               <p className="text-[12.5px] text-muted-foreground m-0 mt-0.5">
-                {user?.username || "未登录"}（{role === "owner" ? "主理人" : "成员"} ·{" "}
+                {user?.username || "未登录"}（主理人 ·{" "}
                 {authType === "api_token" ? "访问令牌" : "会话登录"}）
               </p>
             </div>
@@ -667,17 +605,6 @@ export function SettingsPage() {
                 setModal("tokens");
               }}
             />
-            {role === "owner" && (
-              <SettingsRow
-                icon={<UserPlus className="w-4 h-4 text-muted-foreground" />}
-                title="系统账号管理"
-                subtitle={`共 ${users.length || 1} 个账号，可创建家庭成员账号`}
-                onClick={() => {
-                  void refreshSecurityLists();
-                  setModal("users");
-                }}
-              />
-            )}
           </div>
 
           <div className="pt-3 mt-1 border-t border-border">
@@ -1115,92 +1042,6 @@ export function SettingsPage() {
           ) : (
             <p className="text-[13px] text-muted-foreground m-0">暂无已签发的访问令牌</p>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal: System Users (Owner Only) */}
-      <Dialog open={modal === "users"} onOpenChange={(o) => !o && setModal(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>系统账号管理</DialogTitle>
-          </DialogHeader>
-
-          {showCreateUserForm ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleCreateUser();
-              }}
-              className="flex flex-col gap-2.5 p-3 rounded-[8px] bg-muted/50 border border-border"
-            >
-              <input
-                type="text"
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                placeholder="新用户名"
-                aria-label="新用户名"
-                required
-                className="h-9 rounded-[6px] border border-border bg-background px-2.5 text-[13.5px] text-foreground focus:outline-none focus:border-primary"
-              />
-              <input
-                type="password"
-                value={newUserPassword}
-                onChange={(e) => setNewUserPassword(e.target.value)}
-                placeholder="初始密码（至少 6 位）"
-                aria-label="初始密码"
-                minLength={6}
-                required
-                className="h-9 rounded-[6px] border border-border bg-background px-2.5 text-[13.5px] text-foreground focus:outline-none focus:border-primary"
-              />
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowCreateUserForm(false)}
-                >
-                  取消
-                </Button>
-                <Button type="submit" size="sm" disabled={creatingUser}>
-                  {creatingUser ? "创建中…" : "创建成员账号"}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowCreateUserForm(true)}
-              className="self-start"
-            >
-              <UserPlus className="w-4 h-4" aria-hidden="true" />
-              新建成员账号
-            </Button>
-          )}
-
-          <ul className="list-none m-0 p-0 divide-y divide-border max-h-60 overflow-y-auto">
-            {users.map((u) => (
-              <li key={u.id} className="flex items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold text-foreground">{u.username}</div>
-                  <div className="text-[11.5px] text-muted-foreground">
-                    {u.role === "owner" ? "主理人" : "成员"}
-                  </div>
-                </div>
-                {u.id !== user?.id && (
-                  <button
-                    type="button"
-                    onClick={() => void deleteUser(u.id)}
-                    aria-label={`删除账号 ${u.username}`}
-                    className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-[#C4483E] cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
         </DialogContent>
       </Dialog>
 

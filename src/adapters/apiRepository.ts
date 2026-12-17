@@ -4,16 +4,15 @@ import {
   type PendingMutation,
 } from "./storage";
 import type {
-  AccountUser,
   ApiTokenRecord,
   BootstrapStatusPayload,
   SessionStatusPayload,
   SyncStatus,
-  UserRole,
 } from "@/types/auth";
 import type {
   FridgeItem,
   InviteBootstrapPayload,
+  InviteEvent,
   KitchenSettings,
   MealEvent,
   Recipe,
@@ -351,7 +350,7 @@ export function flushQueue(): Promise<void> {
 
 if (typeof window !== "undefined") {
   window.addEventListener("online", () => {
-    void flushQueue();
+    if (queueHydrated) void flushQueue();
   });
 }
 
@@ -381,6 +380,7 @@ export const apiRepository = {
   },
 
   bootstrapOwner(payload: {
+    setupKey: string;
     username: string;
     password: string;
     deviceLabel?: string;
@@ -433,24 +433,6 @@ export const apiRepository = {
     });
   },
 
-  listUsers(): Promise<{ ok: boolean; users: AccountUser[] }> {
-    return requestJson<{ ok: boolean; users: AccountUser[] }>("/auth/users");
-  },
-
-  createUser(payload: {
-    username: string;
-    password: string;
-    role?: UserRole;
-  }): Promise<{ ok: boolean; user: AccountUser; users: AccountUser[] }> {
-    return requestJson("/auth/users", { method: "POST", body: payload });
-  },
-
-  deleteUser(userId: string): Promise<{ ok: boolean; users: AccountUser[] }> {
-    return requestJson(`/auth/users/${encodeURIComponent(userId)}`, {
-      method: "DELETE",
-    });
-  },
-
   listApiTokens(): Promise<{ ok: boolean; apiTokens: ApiTokenRecord[] }> {
     return requestJson("/auth/tokens");
   },
@@ -480,10 +462,6 @@ export const apiRepository = {
     message?: string;
   }> {
     return requestJson("/auth/download-ticket", { method: "POST" });
-  },
-
-  rotateInviteToken(): Promise<{ ok: boolean; inviteToken: string }> {
-    return requestJson("/space/invite-token/rotate", { method: "POST" });
   },
 
   // Space Snapshot & Demo Data
@@ -661,6 +639,25 @@ export const apiRepository = {
   },
 
   // Events
+  async shareEvent(eventId: string): Promise<{ inviteToken: string }> {
+    await flushQueue();
+    if (queue.length) throw new Error("请等待聚餐同步完成后再分享");
+    return requestJson(`/events/${encodeURIComponent(eventId)}/invite`, { method: "POST" });
+  },
+
+  revokeEventInvite(eventId: string): Promise<{ ok: boolean }> {
+    return requestJson(`/events/${encodeURIComponent(eventId)}/invite`, { method: "DELETE" });
+  },
+
+  async changeEventStatus(eventId: string, status: MealEvent["status"]): Promise<{ event: MealEvent }> {
+    await flushQueue();
+    if (queue.length) throw new Error("请等待聚餐同步完成后再修改状态");
+    return requestJson(`/events/${encodeURIComponent(eventId)}/status`, {
+      method: "PATCH",
+      body: { status },
+    });
+  },
+
   upsertEvent(event: MealEvent): Promise<void> {
     return enqueueMutation({
       key: `event:${event.id}`,
@@ -773,23 +770,20 @@ export const apiRepository = {
   },
 
   // Public Invite (Zero-trust guest endpoints)
-  enterInvite(token: string, eventId = ""): Promise<InviteBootstrapPayload> {
-    const qs = new URLSearchParams({ token });
-    if (eventId) qs.set("eventId", eventId);
-    return requestJson<InviteBootstrapPayload>(`/invite?${qs.toString()}`, {
+  enterInvite(token: string, eventId: string): Promise<InviteBootstrapPayload> {
+    return requestJson(`/invite?${new URLSearchParams({ eventId })}`, {
       auth: false,
+      headers: { "X-Invite-Token": token },
     });
   },
 
   mutateInviteOrder(payload: {
     inviteToken: string;
-    eventId?: string;
-    op: "orderOrSecond" | "updateNote" | "removeDish";
+    eventId: string;
+    op: "orderOrSecond";
     recipeId: string;
-    orderedBy?: string;
-    portions?: number;
-    note?: string;
-  }): Promise<{ ok: boolean; message?: string; event?: MealEvent }> {
+    orderedBy: string;
+  }): Promise<{ ok: boolean; message?: string; event?: InviteEvent }> {
     return requestJson("/invite/orders", {
       method: "POST",
       body: payload,
@@ -799,9 +793,9 @@ export const apiRepository = {
 
   addInviteTaboo(payload: {
     inviteToken: string;
-    eventId?: string;
+    eventId: string;
     tabooRule: string;
-  }): Promise<{ ok: boolean; message?: string; friendTaboos?: string[]; event?: MealEvent }> {
+  }): Promise<{ ok: boolean; message?: string }> {
     return requestJson("/invite/taboos", {
       method: "POST",
       body: payload,
