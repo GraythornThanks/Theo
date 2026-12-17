@@ -11,6 +11,7 @@ import {
   resolvePublicOrigin,
 } from "@/adapters/updater";
 import { AppRoutes } from "@/App";
+import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { aggregateShoppingList } from "@/core/kitchen/aggregator";
 import {
   classifyShoppingMisc,
@@ -227,7 +228,7 @@ describe("Phase 4 Kitchen Core Engines", () => {
   });
 
   it("exports & parses unified Theo v2, legacy kitchen v1, raw Recipe[], and legacy Planner v1 backups", () => {
-    const recipe = makeSampleRecipe();
+    const recipe = makeSampleRecipe({ spiceLevel: 2 });
     const jsonV2 = buildFullBackupJson({
       planner: { lists: [], tasks: [], habits: [] },
       recipes: [recipe],
@@ -239,6 +240,7 @@ describe("Phase 4 Kitchen Core Engines", () => {
     expect(parsedV2.ok).toBe(true);
     expect(parsedV2.format).toBe("theo-v2");
     expect(parsedV2.recipes).toHaveLength(1);
+    expect(parsedV2.recipes[0].spiceLevel).toBe(2);
     expect(parsedV2.planner).toBeDefined();
 
     // Legacy kitchen v1
@@ -264,6 +266,26 @@ describe("Phase 4 Kitchen Core Engines", () => {
     const md = formatRecipesToMarkdown([recipe]);
     expect(md).toContain("# Theo 私房食谱集");
     expect(md).toContain("## 广式柱侯酱焖牛腩 `招牌`");
+    expect(md).toContain("**辣度**：中辣");
+  });
+
+  it("leaves legacy recipes and invalid imported spice levels unrated", () => {
+    const { recipes } = parseBackupPayload(JSON.stringify([
+      { title: "清蒸鱼" },
+      { title: "炒鸡", spiceLevel: 4 },
+      { title: "豆腐", spiceLevel: "1" },
+    ]));
+    expect(recipes.map((r) => r.spiceLevel)).toEqual([null, null, null]);
+    expect(formatRecipesToMarkdown(recipes)).not.toContain("辣度");
+    expect(renderToStaticMarkup(React.createElement(RecipeSpice, {}))).toBe("");
+  });
+
+  it("shows one, two or three peppers for the corresponding spice level", () => {
+    for (const [level, label] of [[1, "微辣"], [2, "中辣"], [3, "特辣"]] as const) {
+      const html = renderToStaticMarkup(React.createElement(RecipeSpice, { level }));
+      expect(html.match(/<svg/g)).toHaveLength(level);
+      expect(html).toContain(label);
+    }
   });
 
   it("checks updater semver comparison and zero hardcoded origin", () => {
@@ -358,7 +380,7 @@ describe("Phase 4 API Repository & Kitchen Stores", () => {
 describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
   beforeEach(() => {
     setAuthedOwner();
-    const recipe = makeSampleRecipe();
+    const recipe = makeSampleRecipe({ spiceLevel: 2 });
     const evt = makeSampleEvent(recipe.id);
     useRecipeStore.setState({
       recipes: [recipe],
@@ -411,6 +433,20 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     expect(html).toContain("card-stretched");
     expect(html).toContain("card-link");
     expect(html).toContain("广式柱侯酱焖牛腩");
+    expect(html).toContain('title="中辣"');
+  });
+
+  it("restores the selected spice level when editing and leaves new recipes unrated", () => {
+    const renderEditor = (url: string) => renderToStaticMarkup(
+      React.createElement(MemoryRouter, { initialEntries: [url] }, React.createElement(AppRoutes)),
+    );
+    const spiceInputs = (html: string) => html.match(/<input[^>]*name="spiceLevel"[^>]*>/g) ?? [];
+    const edit = renderEditor("/recipes/rec-brisket/edit");
+    const options = spiceInputs(edit);
+    expect(options).toHaveLength(3);
+    expect(options.filter((input) => input.includes("checked="))).toEqual([expect.stringContaining('value="2"')]);
+    expect(edit).toContain('aria-label="清除辣度"');
+    expect(spiceInputs(renderEditor("/recipes/new")).join("")).not.toContain("checked=");
   });
 
   it("renders /recipes/:id detail countertop and chromeless /recipes/:id/cook dark mode", () => {
@@ -422,6 +458,8 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
       ),
     );
     expect(detailHtml).toContain("广式柱侯酱焖牛腩");
+    expect(detailHtml).toContain('title="中辣"');
+    expect(detailHtml).toContain("用料（2 碗）");
     expect(detailHtml).toContain("time-chip");
     expect(detailHtml).toContain("大火转小火");
     expect(detailHtml).toContain("开始跟做");
@@ -449,6 +487,7 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     expect(eventsHtml).toContain("周六老友小聚");
     expect(eventsHtml).toContain("碰到了朋友的忌口");
     expect(eventsHtml).toContain("生成买菜清单");
+    expect(eventsHtml).toContain('title="中辣"');
 
     const matchHtml = renderToStaticMarkup(
       React.createElement(
@@ -459,6 +498,9 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     );
     expect(matchHtml).toContain("选菜");
     expect(matchHtml).toContain("选好了，回聚餐");
+    expect(matchHtml).toContain('title="中辣"');
+    expect(matchHtml).not.toContain("碗备菜");
+    expect(matchHtml).not.toContain("只用调料");
 
     const tagsHtml = renderToStaticMarkup(
       React.createElement(

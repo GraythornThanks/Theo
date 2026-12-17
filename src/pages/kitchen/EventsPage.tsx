@@ -18,6 +18,7 @@ import {
 import { copyText } from "@/adapters/device";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { MealDatePicker } from "@/components/kitchen/MealDatePicker";
+import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -314,6 +315,7 @@ export function EventsPage() {
                               >
                                 {recipe?.title || dish.recipeId}
                               </button>
+                              <RecipeSpice level={recipe?.spiceLevel} />
                               {conflict && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
                                   <AlertTriangle className="w-3 h-3" aria-hidden="true" />

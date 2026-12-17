@@ -4,7 +4,9 @@ import { Check, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { apiRepository, resolveMediaUrl } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
-import { Bowl, BowlGlyphs, isSeasoningBatch } from "@/components/kitchen/Bowls";
+import { isSeasoningBatch } from "@/components/kitchen/Bowls";
+import { MenuDishMeta } from "@/components/kitchen/MenuDishMeta";
+import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatMealDate } from "@/core/kitchen/formatDate";
-import { countPrepBowls } from "@/core/kitchen/parser";
 import { cn } from "@/lib/utils";
 import { toast } from "@/stores/toastStore";
 import type { MealEvent, OrderedDish, Recipe } from "@/types/kitchen";
@@ -156,6 +157,10 @@ export function InvitePage() {
   };
 
   const isOpen = !event || event.status === "open";
+  const previewIngredients = previewRecipe?.ingredientBowls
+    .filter((batch) => !isSeasoningBatch(batch))
+    .flatMap((batch) => batch.items)
+    .join("、");
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -227,9 +232,10 @@ export function InvitePage() {
                       return (
                         <li
                           key={d.recipeId}
-                          className="inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-[6px] bg-muted text-foreground text-[13px]"
+                          className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-muted text-foreground text-[13px]"
                         >
                           <span className="font-semibold">{r?.title || d.recipeId}</span>
+                          <RecipeSpice level={r?.spiceLevel} compact />
                           <span className="text-[11.5px] text-muted-foreground">{d.orderedBy}</span>
                         </li>
                       );
@@ -328,7 +334,6 @@ export function InvitePage() {
                   {filteredRecipes.map((r) => {
                     const dish = orderedMap.get(r.id);
                     const mine = isOrderedByMe(dish);
-                    const bowls = countPrepBowls(r.ingredientBowls || []);
                     const coverSrc = resolveMediaUrl(r.coverImage);
                     return (
                       <article
@@ -351,14 +356,11 @@ export function InvitePage() {
                               className="w-full aspect-[4/3] object-cover"
                             />
                           )}
-                          <span className="block px-3.5 pt-3 pb-2.5 flex-1">
+                          <span className="block w-full px-3.5 pt-3 pb-2.5 flex-1">
                             <h2 className="text-[16px] font-semibold leading-snug text-foreground m-0">
                               {r.title}
                             </h2>
-                            <span className="flex items-center gap-2 mt-2 text-[12px] text-muted-foreground">
-                              {bowls > 0 && <BowlGlyphs count={bowls} className="text-primary" />}
-                              <span className="truncate">{r.tags.slice(0, 2).join(" · ")}</span>
-                            </span>
+                            <MenuDishMeta recipe={r} />
                             {dish && (
                               <span className="block mt-1.5 text-[12px] text-primary font-semibold truncate">
                                 已点：{dish.orderedBy}
@@ -490,7 +492,10 @@ export function InvitePage() {
       <Dialog open={Boolean(previewRecipe)} onOpenChange={(open) => !open && setPreviewRecipe(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{previewRecipe?.title || ""}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {previewRecipe?.title}
+              <RecipeSpice level={previewRecipe?.spiceLevel} />
+            </DialogTitle>
           </DialogHeader>
           {previewRecipe && (
             <div className="flex flex-col gap-4">
@@ -499,18 +504,11 @@ export function InvitePage() {
                   {previewRecipe.note}
                 </p>
               )}
-              {previewRecipe.ingredientBowls.some((b) => !isSeasoningBatch(b)) && (
-                <div className="grid grid-cols-2 gap-x-2.5 gap-y-3 items-start">
-                  {previewRecipe.ingredientBowls
-                    .filter((b) => !isSeasoningBatch(b))
-                    .map((b) => (
-                      <Bowl
-                        key={b.id}
-                        batch={b}
-                        index={previewRecipe.ingredientBowls.indexOf(b)}
-                      />
-                    ))}
-                </div>
+              {previewIngredients && (
+                <p className="m-0 text-[13.5px] leading-relaxed">
+                  <span className="mr-2 font-semibold">用料</span>
+                  {previewIngredients}
+                </p>
               )}
               {isOpen && (
                 <Button

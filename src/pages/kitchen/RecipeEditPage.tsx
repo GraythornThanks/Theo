@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { apiRepository, resolveMediaUrl } from "@/adapters/apiRepository";
 import { compressImageFile, compressImageToBlob } from "@/adapters/device";
+import { SpicePicker } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import {
@@ -48,6 +49,7 @@ import {
   type IngredientBowl,
   type Recipe,
   type RecipeStep,
+  type SpiceLevel,
 } from "@/types/kitchen";
 
 const BATCH_NAME_PRESETS = ["腌肉", "料汁", "粉浆", "香料", "调料"] as const;
@@ -525,12 +527,15 @@ function RecipeEditor() {
   const addManagedTag = useRecipeStore((s) => s.addManagedTag);
 
   const existing = useMemo(() => (id ? recipes.find((r) => r.id === id) : undefined), [id, recipes]);
+  // Retain fields that aren't editable here when saving a change such as spice level.
+  const { baseServings, cookMinutes, sortOrder } = existing ?? {};
 
   const [editingId, setEditingId] = useState(existing?.id || "");
   const [title, setTitle] = useState(existing?.title || "");
   const [coverImage, setCoverImage] = useState(existing?.coverImage || "");
   const [uploadingCover, setUploadingCover] = useState(false);
   const [isSignature, setIsSignature] = useState(Boolean(existing?.isSignature));
+  const [spiceLevel, setSpiceLevel] = useState<SpiceLevel | null>(existing?.spiceLevel ?? null);
   const [isDraftFlag, setIsDraftFlag] = useState(existing ? Boolean(existing.isDraft) : true);
   const [selectedTags, setSelectedTags] = useState<string[]>(existing?.tags || []);
   const [note, setNote] = useState(existing?.note || existing?.pinnedTip || "");
@@ -633,6 +638,7 @@ function RecipeEditor() {
       title: trimmedTitle,
       coverImage,
       isSignature,
+      spiceLevel,
       isDraftFlag,
       selectedTags,
       note: note.trim(),
@@ -657,6 +663,10 @@ function RecipeEditor() {
         isPublicDemo: false,
         isDraft: isDraftFlag || undefined,
         isSignature,
+        spiceLevel,
+        baseServings,
+        cookMinutes,
+        sortOrder,
         tags: [...selectedTags],
         ingredientBowls: validBatches,
         ingredients: deriveIngredientsFromBowls(validBatches),
@@ -673,6 +683,10 @@ function RecipeEditor() {
     title,
     coverImage,
     isSignature,
+    spiceLevel,
+    baseServings,
+    cookMinutes,
+    sortOrder,
     isDraftFlag,
     selectedTags,
     note,
@@ -798,6 +812,10 @@ function RecipeEditor() {
       isPublicDemo: false,
       isDraft: false,
       isSignature,
+      spiceLevel,
+      baseServings,
+      cookMinutes,
+      sortOrder,
       tags: finalTags,
       ingredientBowls: validBatches,
       ingredients: deriveIngredientsFromBowls(validBatches),
@@ -1037,6 +1055,8 @@ function RecipeEditor() {
               </div>
             )}
           </div>
+
+          <SpicePicker value={spiceLevel} onChange={setSpiceLevel} />
 
           <textarea
             value={note}

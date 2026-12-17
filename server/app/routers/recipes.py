@@ -49,6 +49,9 @@ def _upsert_recipe_record(
         existing.is_draft = bool(body.isDraft)
         existing.base_servings = body.baseServings
         existing.cook_minutes = body.cookMinutes
+        # Older clients omit this field. Only an explicit null clears the rating.
+        if "spiceLevel" in body.model_fields_set:
+            existing.spice_level = body.spiceLevel
         existing.note = note
         existing.tags = tags
         existing.ingredient_bowls = bowls
@@ -69,6 +72,7 @@ def _upsert_recipe_record(
         is_draft=bool(body.isDraft),
         base_servings=body.baseServings,
         cook_minutes=body.cookMinutes,
+        spice_level=body.spiceLevel,
         note=note,
         tags=tags,
         ingredient_bowls=bowls,

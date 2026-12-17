@@ -16,6 +16,7 @@ class RecipePayload(BaseModel):
     isDraft: bool = False
     baseServings: int | None = None
     cookMinutes: int | None = None
+    spiceLevel: int | None = Field(default=None, strict=True, ge=1, le=3)
     tags: list[str] = Field(default_factory=list)
     ingredientBowls: list[dict[str, Any]] = Field(default_factory=list)
     condiments: list[str] | None = None

@@ -62,6 +62,10 @@ export interface RecipeStep {
   inlineIngredients?: string[];
 }
 
+export const SPICE_LEVELS = [1, 2, 3] as const;
+export type SpiceLevel = (typeof SPICE_LEVELS)[number];
+export const SPICE_LABELS: Record<SpiceLevel, string> = { 1: "微辣", 2: "中辣", 3: "特辣" };
+
 export interface Recipe {
   id: string;
   title: string;
@@ -71,6 +75,7 @@ export interface Recipe {
   isDraft?: boolean;
   baseServings?: number;
   cookMinutes?: number;
+  spiceLevel?: SpiceLevel | null;
   tags: string[];
   ingredientBowls: IngredientBowl[];
   condiments?: string[];

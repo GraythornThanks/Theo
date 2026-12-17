@@ -15,6 +15,7 @@ class RecipeRecord(SQLModel, table=True):
     is_draft: bool = Field(default=False, index=True)
     base_servings: int | None = Field(default=None)
     cook_minutes: int | None = Field(default=None)
+    spice_level: int | None = Field(default=None)
     note: str = Field(default="")
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     ingredient_bowls: list[dict[str, Any]] = Field(

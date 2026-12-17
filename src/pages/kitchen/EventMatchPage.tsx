@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, Plus, Search, X } from "lucide-react";
-import { BowlGlyphs } from "@/components/kitchen/Bowls";
+import { MenuDishMeta } from "@/components/kitchen/MenuDishMeta";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
-import { countPrepBowls } from "@/core/kitchen/parser";
 import { cn } from "@/lib/utils";
 import { useKitchenStore } from "@/stores/kitchenStore";
 import { useRecipeStore } from "@/stores/recipeStore";
@@ -151,7 +150,6 @@ export function EventMatchPage() {
           <ul className="list-none m-0 p-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
             {filtered.map((r) => {
               const selected = orderedSet.has(r.id);
-              const bowls = countPrepBowls(r.ingredientBowls);
               return (
                 <li
                   key={r.id}
@@ -169,16 +167,7 @@ export function EventMatchPage() {
                     >
                       {r.title}
                     </div>
-                    <div className="flex items-center gap-2 mt-1 text-[12px] text-muted-foreground tabular-nums min-w-0">
-                      {bowls > 0 ? (
-                        <BowlGlyphs count={bowls} className="text-primary shrink-0" />
-                      ) : (
-                        <span className="shrink-0">只用调料</span>
-                      )}
-                      {r.tags.length > 0 && (
-                        <span className="truncate">{r.tags.slice(0, 2).join(" · ")}</span>
-                      )}
-                    </div>
+                    <MenuDishMeta recipe={r} />
                   </div>
                   <button
                     type="button"

@@ -1,4 +1,5 @@
 import { deriveIngredientsFromBowls, legacyIngredientsToBowls } from "./parser";
+import { SPICE_LABELS, SPICE_LEVELS } from "@/types/kitchen";
 import type { FridgeItem, MealEvent, Recipe, ShoppingItem, StorageZone } from "@/types/kitchen";
 import type { Habit, Task, TaskList } from "@/types/planner";
 
@@ -78,11 +79,14 @@ export function formatRecipesToMarkdown(recipes: Recipe[]): string {
     if (r.tags && r.tags.length > 0) {
       lines.push(`- **分类标签**：${r.tags.join(" · ")}`);
     }
+    if (r.spiceLevel) {
+      lines.push(`- **辣度**：${SPICE_LABELS[r.spiceLevel]}`);
+    }
     const noteText = r.note || r.pinnedTip;
     if (noteText) {
       lines.push(`- **备注心得**：${noteText}`);
     }
-    if ((r.tags && r.tags.length > 0) || noteText) {
+    if ((r.tags && r.tags.length > 0) || r.spiceLevel || noteText) {
       lines.push("");
     }
 
@@ -200,6 +204,7 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
       isPublicDemo: Boolean(item.isPublicDemo),
       isDraft: isDraft || undefined,
       isSignature: Boolean(item.isSignature),
+      spiceLevel: item.spiceLevel && SPICE_LEVELS.includes(item.spiceLevel) ? item.spiceLevel : null,
       tags: Array.isArray(item.tags)
         ? item.tags.map((t) => String(t).trim()).filter(Boolean)
         : [],

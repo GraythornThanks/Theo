@@ -13,6 +13,7 @@ import {
 import { resolveMediaUrl } from "@/adapters/apiRepository";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { BowlGlyphs } from "@/components/kitchen/Bowls";
+import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -325,7 +326,7 @@ export function RecipesPage() {
                       />
                     )}
                     <div className="flex-1 flex flex-col p-3.5 pb-14">
-                      <div className="flex items-center gap-1.5 mb-1 min-h-[18px]">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1 min-h-[18px]">
                         {r.isSignature && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
                             <Star className="w-3 h-3 fill-current" aria-hidden="true" />
@@ -337,6 +338,7 @@ export function RecipesPage() {
                             草稿
                           </span>
                         )}
+                        <RecipeSpice level={r.spiceLevel} compact />
                       </div>
 
                       <h2 className="m-0 text-[16.5px] font-semibold leading-snug text-foreground">
@@ -409,6 +411,7 @@ export function RecipesPage() {
                     className="text-primary"
                   />
                   <span>{randomDish.steps.length} 步</span>
+                  <RecipeSpice level={randomDish.spiceLevel} />
                   {randomDish.tags.length > 0 && <span>{randomDish.tags.join(" · ")}</span>}
                 </div>
               </div>

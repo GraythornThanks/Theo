@@ -5,6 +5,37 @@ from pathlib import Path
 from tests.conftest import bootstrap_owner, make_client
 
 
+def test_optional_recipe_spice_level(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, boot = bootstrap_owner(client)
+        path = "/api/recipes/chili"
+        recipe = {"id": "chili", "title": "辣子鸡", "isDraft": True, "spiceLevel": 1}
+        draft = client.put(path, headers=headers, json=recipe)
+        assert draft.json()["recipe"]["spiceLevel"] == 1
+        recipe.update(isDraft=False, spiceLevel=2)
+        client.put(path, headers=headers, json=recipe).raise_for_status()
+        snapshot = client.get("/api/space/snapshot", headers=headers).json()
+        assert snapshot["recipes"][0]["spiceLevel"] == 2
+
+        recipe["spiceLevel"] = 3
+        client.post(
+            "/api/recipes/bulk", headers=headers, json={"mode": "upsert", "recipes": [recipe]}
+        ).raise_for_status()
+        invite = client.get("/api/invite", params={"token": boot["inviteToken"]}).json()
+        assert invite["recipes"][0]["spiceLevel"] == 3
+
+        for invalid in (0, 4, 1.5, True, "2"):
+            res = client.put(path, headers=headers, json={**recipe, "spiceLevel": invalid})
+            assert res.status_code == 422
+
+        # A client without the field must not accidentally clear an existing level.
+        del recipe["spiceLevel"]
+        saved = client.put(path, headers=headers, json=recipe)
+        assert saved.json()["recipe"]["spiceLevel"] == 3
+        client.put(path, headers=headers, json={**recipe, "spiceLevel": None}).raise_for_status()
+        assert client.get("/api/recipes", headers=headers).json()["recipes"][0]["spiceLevel"] is None
+
+
 def test_kitchen_recipes_events_fk_cascade_fridge_and_transactional_restock(tmp_path: Path):
     with make_client(tmp_path, seed_demo=True) as client:
         headers, boot = bootstrap_owner(client)

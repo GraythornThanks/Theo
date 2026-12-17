@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { resolveMediaUrl } from "@/adapters/apiRepository";
 import { Bowl, isSeasoningBatch, SeasoningShelf } from "@/components/kitchen/Bowls";
+import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { StepHeatBadge } from "@/components/kitchen/StepHeatBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -156,8 +157,8 @@ export function RecipeDetailPage() {
               className="w-full max-h-80 object-cover rounded-[8px] mb-4 shadow-[var(--shadow-card)]"
             />
           )}
-          {(recipe.isSignature || recipe.isDraft) && (
-            <div className="flex items-center gap-2 mb-2 text-[12.5px] font-semibold">
+          {(recipe.isSignature || recipe.isDraft || recipe.spiceLevel) && (
+            <div className="flex flex-wrap items-center gap-2 mb-2 text-[12.5px] font-semibold">
               {recipe.isSignature && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94]">
                   <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -169,6 +170,7 @@ export function RecipeDetailPage() {
                   草稿
                 </span>
               )}
+              <RecipeSpice level={recipe.spiceLevel} />
             </div>
           )}
           <h1 className="text-[28px] sm:text-[34px] font-semibold leading-[1.15] tracking-tight text-foreground m-0">

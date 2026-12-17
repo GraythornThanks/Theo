@@ -234,6 +234,7 @@ def serialize_recipe(recipe: RecipeRecord) -> dict[str, Any]:
         "isDraft": recipe.is_draft,
         "baseServings": recipe.base_servings,
         "cookMinutes": recipe.cook_minutes,
+        "spiceLevel": recipe.spice_level,
         "tags": list(recipe.tags or []),
         "ingredientBowls": list(recipe.ingredient_bowls or []),
         "ingredients": list(recipe.ingredients or []),
