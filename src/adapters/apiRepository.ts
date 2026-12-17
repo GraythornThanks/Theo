@@ -25,7 +25,7 @@ export class ApiError extends Error {
   status: number;
   code?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, readonly currentTask?: Task) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -52,6 +52,7 @@ let syncStatus: SyncStatus = "idle";
 let lastSyncError: string | null = null;
 const syncListeners = new Set<SyncListener>();
 let unauthorizedHandler: UnauthorizedHandler | null = null;
+let taskConflictHandler: ((id: string, current: Task | null, attempted: Partial<Task>) => void) | null = null;
 
 function notifySyncListeners(): void {
   const snap: SyncStateSnapshot = {
@@ -178,11 +179,12 @@ async function requestJson<T>(
   }
 
   if (!res.ok) {
-    const errObj = data as { message?: string; detail?: string; code?: string } | null;
+    const errObj = data as { message?: string; detail?: string; code?: string; task?: Task } | null;
     throw new ApiError(
       errObj?.message || errObj?.detail || `请求失败 (${res.status})`,
       res.status,
-      errObj?.code
+      errObj?.code,
+      errObj?.task
     );
   }
 
@@ -192,7 +194,10 @@ async function requestJson<T>(
 // ── Persistent Serial Coalescing Mutation Queue ───────────────────────────────
 
 export async function hydrateQueueFromStorage(): Promise<PendingMutation[]> {
+  if (queueHydrated) return queue;
   const loaded = await storage.getSyncQueue();
+  // Concurrent first writes can share the same storage read window.
+  if (queueHydrated) return queue;
   queue = loaded;
   queueHydrated = true;
   if (queue.length > 0 && syncStatus === "idle") {
@@ -211,6 +216,10 @@ export async function clearSyncQueue(): Promise<void> {
   notifySyncListeners();
 }
 
+function isGuardedPatch(item: Pick<PendingMutation, "method" | "body">): boolean {
+  return item.method === "PATCH" && !!item.body && typeof item.body === "object" && "ifCurrent" in item.body;
+}
+
 export async function enqueueMutation(item: {
   key: string;
   method: PendingMutation["method"];
@@ -220,12 +229,14 @@ export async function enqueueMutation(item: {
   if (!queueHydrated) {
     await hydrateQueueFromStorage();
   }
-  // If index 0 is currently in-flight, coalesce only among items after index 0;
-  // otherwise coalesce across the entire queue.
+  // Task patches must stay ordered around undo checks and list deletion.
+  // Never fold a conditional write into the operation it is checking.
+  const taskWrite = item.key.startsWith("planner:task:");
+  const listWrite = item.key.startsWith("planner:list:");
   const startIdx = flushing ? 1 : 0;
-  const existingIdx = queue.findIndex(
-    (entry, idx) => idx >= startIdx && entry.key === item.key
-  );
+  const existingIdx = taskWrite || listWrite
+    ? queue.length - 1
+    : queue.findIndex((entry, idx) => idx >= startIdx && entry.key === item.key);
   const nextEntry: PendingMutation = {
     id: `mut_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     key: item.key,
@@ -236,10 +247,14 @@ export async function enqueueMutation(item: {
     attempts: 0,
   };
 
-  if (existingIdx >= 0) {
-    const existing = queue[existingIdx];
+  const existing = queue[existingIdx];
+  if (
+    existingIdx >= startIdx && existing.key === item.key &&
+    !isGuardedPatch(item) && !isGuardedPatch(existing) &&
+    !(listWrite && existing.method === "DELETE")
+  ) {
     const shouldMergePatch =
-      existing.method === "PATCH" &&
+      (existing.method === "PATCH" || (taskWrite && existing.method === "PUT")) &&
       item.method === "PATCH" &&
       existing.body !== null &&
       typeof existing.body === "object" &&
@@ -250,7 +265,7 @@ export async function enqueueMutation(item: {
 
     queue[existingIdx] = {
       ...existing,
-      method: item.method,
+      method: shouldMergePatch ? existing.method : item.method,
       path: item.path,
       body: shouldMergePatch
         ? {
@@ -313,6 +328,11 @@ export function flushQueue(): Promise<void> {
             if (err.status >= 400 && err.status < 500) {
               // Drop malformed client mutation so it does not block subsequent writes
               queue.shift();
+              if (current.key.startsWith("planner:task:") && isGuardedPatch(current) &&
+                  (err.status === 404 || err.code === "TASK_CHANGED")) {
+                const { ifCurrent, ...patch } = current.body as Partial<Task> & { ifCurrent: Partial<Task> };
+                taskConflictHandler?.(current.key.slice("planner:task:".length), err.currentTask ?? null, patch);
+              }
               await storage.setSyncQueue([...queue]);
               syncStatus = "error";
               lastSyncError = err.message;
@@ -373,6 +393,9 @@ export const apiRepository = {
   getSyncState,
   subscribeSyncState,
   setUnauthorizedHandler,
+  setTaskConflictHandler(fn: typeof taskConflictHandler) {
+    taskConflictHandler = fn;
+  },
 
   // Auth
   checkBootstrap(): Promise<BootstrapStatusPayload> {
@@ -541,6 +564,15 @@ export const apiRepository = {
       method: "PUT",
       path: `/planner/tasks/${encodeURIComponent(task.id)}`,
       body: task,
+    });
+  },
+
+  patchPlannerTask(taskId: string, patch: Partial<Task>, ifCurrent?: Partial<Task>): Promise<void> {
+    return enqueueMutation({
+      key: `planner:task:${taskId}`,
+      method: "PATCH",
+      path: `/planner/tasks/${encodeURIComponent(taskId)}`,
+      body: ifCurrent ? { ...patch, ifCurrent } : patch,
     });
   },
 

@@ -190,7 +190,7 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     expect(usePlannerStore.getState().ui.view).toBe("inbox");
     expect(usePlannerStore.getState().ui.tlScope).toBe("all");
 
-    // 5. Delete habit -> undoLast restores habit and enqueues POST /planner/habits/bulk (replace)
+    // 5. Undo restores just the deleted habit
     usePlannerStore.getState().deleteHabit("h-sleep");
     expect(usePlannerStore.getState().habits).toHaveLength(1);
 
@@ -203,10 +203,158 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     const queued = await storage.getSyncQueue();
     const paths = queued.map((m) => `${m.method} ${m.path}`);
     expect(paths).toContain("DELETE /planner/lists/proj");
-    expect(paths).toContain("POST /planner/tasks/bulk");
-    expect(paths).toContain("POST /planner/habits/bulk");
-    const habitBulk = queued.find((m) => m.path === "/planner/habits/bulk");
-    expect((habitBulk?.body as { mode: string }).mode).toBe("replace");
+    expect(paths).toContain("PATCH /planner/tasks/t-late");
+    expect(paths).toContain("PUT /planner/habits/h-sleep");
+    expect(paths.some((path) => path.includes("/bulk"))).toBe(false);
+  });
+
+  it("undoes the clicked notification only, preserving other edits and new tasks", async () => {
+    seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    store.toggleTask("t-today");
+    store.toggleTask("t-multi");
+    const [first, second] = useToastStore.getState().toasts;
+    const added = store.addTaskFromQuick("给家人寄明信片", { pri: 0 })!;
+    store.updateTask("t-today", { title: "已改名", notes: "要保留", tags: ["新标签"] });
+    first.onUndo!();
+    expect(store.taskOf("t-today")).toMatchObject({
+      done: false, doneAt: null, title: "已改名", notes: "要保留", tags: ["新标签"],
+    });
+    expect(store.taskOf("t-multi")?.done).toBe(true);
+    first.onUndo!(); // Stale callbacks cannot consume another undo.
+    expect(store.taskOf("t-multi")?.done).toBe(true);
+    second.onUndo!();
+    expect(store.taskOf("t-multi")?.done).toBe(false);
+    expect(store.undoLast()).toBe(false);
+    store.resetStore();
+    await store.loadCached();
+    expect(store.taskOf(added.id)).toEqual(added);
+    expect(store.taskOf("t-today")?.notes).toBe("要保留");
+  });
+
+  it("patches only the changed fields on drag, completion and their undo", async () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test-sync");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    store.updateTask("t-today", { pri: 1 }, { withUndo: true, toastMsg: "拖动" });
+    await apiRepository.flushQueue();
+    store.undoLast();
+    await apiRepository.flushQueue();
+    store.toggleTask("t-multi");
+    await apiRepository.flushQueue();
+    store.undoLast();
+    await apiRepository.flushQueue();
+    const queue = await storage.getSyncQueue();
+    expect(queue.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["PATCH", "/planner/tasks/t-today", { pri: 1 }],
+      ["PATCH", "/planner/tasks/t-today", { pri: 3, ifCurrent: { pri: 1 } }],
+      ["PATCH", "/planner/tasks/t-multi", { done: true, doneAt: td }],
+      ["PATCH", "/planner/tasks/t-multi", { done: false, doneAt: null, ifCurrent: { done: true, doneAt: td } }],
+    ]);
+  });
+
+  it("keeps a pending creation when subsequent edits and undo queue offline", async () => {
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test-sync");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    const task = store.createTask({ title: "草稿", pri: 3 });
+    await apiRepository.flushQueue();
+    store.updateTask(task.id, { title: "修改后的标题" });
+    await apiRepository.flushQueue();
+    store.toggleTask(task.id);
+    await apiRepository.flushQueue();
+    store.undoLast();
+    await apiRepository.flushQueue();
+    store.updateTask(task.id, { notes: "撤销之后" });
+    await apiRepository.flushQueue();
+    const queued = await storage.getSyncQueue();
+    expect(queued.map((item) => item.method)).toEqual(["PUT", "PATCH", "PATCH"]);
+    expect(queued[0].body).toMatchObject({ title: "修改后的标题", done: true, pri: 3 });
+    expect(queued[1].body).toMatchObject({ done: false, ifCurrent: { done: true } });
+    expect(queued[2].body).toEqual({ notes: "撤销之后" });
+  });
+
+  it("keeps later priority changes and never resurrects a deleted task on drag undo", () => {
+    seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const drag = () => store.updateTask("t-today", { pri: 1 }, { withUndo: true, toastMsg: "拖动" });
+    drag();
+    store.updateTask("t-today", { pri: 2 });
+    expect(store.undoLast()).toBe(false);
+    expect(store.taskOf("t-today")?.pri).toBe(2);
+    drag();
+    const undoDrag = useToastStore.getState().toasts.at(-1)!.onUndo!;
+    store.deleteTask("t-today");
+    undoDrag();
+    expect(store.taskOf("t-today")).toBeNull();
+    expect(store.undoLast()).toBe(true);
+    expect(store.taskOf("t-today")?.pri).toBe(1);
+  });
+
+  it("restores only tasks still in the inbox after deleting a list", () => {
+    seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    store.deleteList("proj");
+    const list = store.addList("新清单", "📒", "cream");
+    store.updateTask("t-multi", { list: list.id });
+    store.updateTask("t-today", { notes: "保留" });
+    expect(store.undoLast()).toBe(true);
+    expect(store.listOf(list.id)).toEqual(list);
+    expect(store.taskOf("t-multi")?.list).toBe(list.id);
+    expect(store.taskOf("t-today")).toMatchObject({ list: "proj", section: "开发", notes: "保留" });
+  });
+
+  it("keeps an offline list deletion before restoring its members", async () => {
+    seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test-sync");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    store.deleteList("proj");
+    await apiRepository.flushQueue();
+    store.undoLast();
+    await apiRepository.flushQueue();
+    const queue = await storage.getSyncQueue();
+    expect(queue.map((m) => [m.method, m.path])).toEqual([
+      ["DELETE", "/planner/lists/proj"],
+      ["PUT", "/planner/lists/proj"],
+      ["PATCH", "/planner/tasks/t-today"],
+      ["PATCH", "/planner/tasks/t-multi"],
+    ]);
+    expect(queue[2].body).toEqual({
+      list: "proj", section: "开发", ifCurrent: { list: "inbox", section: null },
+    });
+  });
+
+  it("does not undo scheduling when a later edit added a time to that date", () => {
+    const store = usePlannerStore.getState();
+    const task = store.createTask({ title: "晚餐" });
+    store.updateTask(task.id, { date: todayISO() }, { withUndo: true });
+    store.updateTask(task.id, { time: "18:30" });
+    expect(store.undoLast()).toBe(false);
+    expect(store.taskOf(task.id)).toMatchObject({ date: todayISO(), time: "18:30" });
+  });
+
+  it("reconciles a conflicting undo with the server without reverting later notes", async () => {
+    const { tasks } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test-sync");
+    const success = () => new Response('{"ok":true}', { headers: { "content-type": "application/json" } });
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        code: "TASK_CHANGED", task: { ...tasks[0], pri: 0 },
+      }), { status: 409, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(success());
+    store.updateTask("t-today", { pri: 1 }, { withUndo: true });
+    await apiRepository.flushQueue();
+    store.undoLast();
+    store.updateTask("t-today", { notes: "新备注" });
+    await apiRepository.flushQueue();
+    expect(store.taskOf("t-today")).toMatchObject({ pri: 0, notes: "新备注" });
+    expect((await storage.getPlannerSnapshot())?.tasks[0]).toMatchObject({ pri: 0, notes: "新备注" });
+    expect(useToastStore.getState().toasts.at(-1)?.tone).toBe("error");
+    expect(useToastStore.getState().toasts.some((t) => t.message === "已撤销")).toBe(false);
   });
 });
 
@@ -512,6 +660,9 @@ describe("Phase 3 routed Planner pages & URL deep-link sync", () => {
     expect(html).toContain("重要不紧急");
     expect(html).toContain("紧急不重要");
     expect(html).toContain("不紧急不重要");
+    expect(html.match(/<form /g)).toHaveLength(4);
+    expect(html.match(/enterKeyHint="done"/gi)).toHaveLength(4);
+    expect(html).toContain('aria-label="完成任务：接口联调评审"');
     expect(html).toContain("接口联调评审");
   });
 

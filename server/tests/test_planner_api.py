@@ -87,3 +87,36 @@ def test_planner_crud_list_deletion_and_anonymous_isolation(tmp_path: Path):
         assert reset.status_code == 200
         assert len(reset.json()["plannerTasks"]) >= 4
         assert len(client.get("/api/recipes", headers=owner_headers).json()["recipes"]) == r_before
+
+
+def test_undo_only_updates_unchanged_fields_across_sessions(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        desktop, _ = bootstrap_owner(client)
+        login = client.post("/api/auth/login", json={"username": "theo_owner", "password": "pass1234"})
+        phone = {"Authorization": f"Bearer {login.json()['token']}"}
+        path = "/api/planner/tasks/matrix"
+        client.put(path, headers=desktop, json={"title": "聚餐", "pri": 3})
+        client.patch(path, headers=phone, json={"pri": 2})
+        edit = {"title": "确认聚餐人数", "notes": "六人桌", "tags": ["周末"]}
+        client.patch(path, headers=desktop, json=edit)
+        client.put("/api/planner/tasks/new", headers=desktop, json={"title": "核对菜单"})
+
+        undo = {"pri": 3, "ifCurrent": {"pri": 2}}
+        restored = client.patch(path, headers=phone, json=undo)
+        assert restored.status_code == 200
+        task = restored.json()["task"]
+        assert task["pri"] == 3
+        assert all(task[k] == v for k, v in edit.items())
+
+        client.patch(path, headers=phone, json={"pri": 2})
+        client.patch(path, headers=desktop, json={"pri": 1})
+        conflict = client.patch(path, headers=phone, json=undo)
+        assert conflict.status_code == 409
+        assert conflict.json()["code"] == "TASK_CHANGED"
+        assert conflict.json()["task"]["pri"] == 1
+        tasks = client.get("/api/planner/tasks", headers=desktop).json()["tasks"]
+        assert {t["id"]: t["pri"] for t in tasks} == {"matrix": 1, "new": 0}
+
+        client.delete(path, headers=desktop)
+        assert client.patch(path, headers=phone, json=undo).status_code == 404
+        assert [t["id"] for t in client.get("/api/planner/tasks", headers=desktop).json()["tasks"]] == ["new"]

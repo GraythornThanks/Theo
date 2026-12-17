@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { cn } from "@/lib/utils";
 import { usePlannerStore } from "@/stores/plannerStore";
@@ -13,7 +13,8 @@ import {
   type Task,
   type TaskList,
 } from "@/types/domain";
-import { todayISO, whenLabel } from "@/lib/dates";
+import { parseQuick, todayISO, whenLabel } from "@/lib/dates";
+import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TaskCheckbox } from "@/components/ui/checkbox";
 
@@ -37,6 +38,7 @@ function DraggableMatrixRow({
   list,
   when,
   selected,
+  justAdded,
   onToggle,
   onSelect,
 }: {
@@ -44,19 +46,25 @@ function DraggableMatrixRow({
   list: TaskList;
   when: { text: string; late: boolean };
   selected: boolean;
+  justAdded: boolean;
   onToggle: () => void;
   onSelect: () => void;
 }) {
-  const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
+  const { node, setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
     `matrix-task:${task.id}`,
     task.id
   );
+
+  useLayoutEffect(() => {
+    if (justAdded) node.current?.scrollIntoView({ block: "nearest" });
+  }, [justAdded, node]);
 
   return (
     <li
       ref={setNodeRef}
       className={cn(
-        "group flex items-center gap-2 px-1.5 py-2 rounded-[6px] hover:bg-[var(--ic-hover)] transition-all",
+        "@container group flex items-center gap-2 px-1.5 py-2 rounded-[6px] hover:bg-[var(--ic-hover)] transition-colors pointer-coarse:gap-0 pointer-coarse:px-0 pointer-coarse:py-1",
+        justAdded && "bg-primary/15",
         selected && "ic-selected",
         isDragging && "opacity-40"
       )}
@@ -65,9 +73,11 @@ function DraggableMatrixRow({
         title={task.title}
         attributes={attributes}
         listeners={listeners}
-        className="opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
+        className="touch-target opacity-65 group-hover:opacity-100 focus-visible:opacity-100"
       />
       <TaskCheckbox
+        className="touch-target"
+        aria-label={`完成任务：${task.title || "未命名任务"}`}
         size="sm"
         checked={task.done}
         priority={task.pri}
@@ -76,25 +86,23 @@ function DraggableMatrixRow({
       <button
         type="button"
         onClick={onSelect}
-        className="min-w-0 flex-1 text-left cursor-pointer"
+        className="touch-target flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-left cursor-pointer pointer-coarse:px-1 @sm:grid @sm:grid-cols-[minmax(0,1fr)_auto]"
       >
-        <div className="truncate text-[14px] font-medium text-foreground">
+        <span className="w-full line-clamp-2 text-[14px] font-medium text-foreground break-all @sm:truncate @sm:block">
           {task.title || "未命名任务"}
-        </div>
-        <div className="text-[11.5px] text-muted-foreground truncate">
-          {list.emoji} {list.name}
-        </div>
-      </button>
-      {when.text && (
-        <span
-          className={cn(
-            "shrink-0 text-[12px] tabular-nums",
-            when.late ? "text-destructive font-medium" : "text-muted-foreground"
-          )}
-        >
-          {when.text}
         </span>
-      )}
+        <span className="max-w-full truncate text-[11.5px] text-muted-foreground @sm:col-start-1">
+          {list.emoji} {list.name}
+        </span>
+        {when.text && (
+          <span className={cn(
+            "text-[12px] tabular-nums @sm:col-start-2 @sm:row-start-1 @sm:row-span-2",
+            when.late ? "text-destructive font-medium" : "text-muted-foreground"
+          )}>
+            {when.text}
+          </span>
+        )}
+      </button>
     </li>
   );
 }
@@ -104,6 +112,7 @@ function DroppableQuadrant({
   tasks,
   td,
   selectedId,
+  addedId,
   listOf,
   draft,
   onDraftChange,
@@ -115,6 +124,7 @@ function DroppableQuadrant({
   tasks: Task[];
   td: string;
   selectedId: string | null;
+  addedId: string | null;
   listOf: (id: string) => TaskList;
   draft: string;
   onDraftChange: (v: string) => void;
@@ -137,6 +147,7 @@ function DroppableQuadrant({
       aria-label={quad.name}
       className={cn(
         "flex flex-col min-h-[220px] md:min-h-0 rounded-[8px] bg-card shadow-[var(--shadow-card)] overflow-hidden transition-shadow",
+        tasks.length > 1 && "max-md:min-h-[252px]",
         isOver && "ic-selected"
       )}
     >
@@ -176,6 +187,7 @@ function DroppableQuadrant({
                 list={listOf(t.list)}
                 when={whenLabel(t, td)}
                 selected={selectedId === t.id}
+                justAdded={addedId === t.id}
                 onToggle={() => onToggle(t.id)}
                 onSelect={() => onSelect(t.id)}
               />
@@ -185,21 +197,37 @@ function DroppableQuadrant({
       </div>
 
       {/* Inline Quick Add */}
-      <div className="px-3 py-2 border-t border-border shrink-0">
+      <form
+        className="flex items-center gap-2 px-3 py-2 border-t border-border shrink-0 pointer-coarse:p-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onDraftSubmit();
+        }}
+      >
         <input
           id={quad.pri === 3 ? "q-add-3" : undefined}
+          enterKeyHint="done"
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              onDraftSubmit();
-            }
+            if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
           }}
           placeholder={`+ 添加到「${quad.name}」`}
           aria-label={`添加到${quad.name}`}
-          className="w-full h-8 rounded-[6px] bg-transparent px-2 text-[13px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:bg-background focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
+          className="touch-target flex-1 min-w-0 h-8 rounded-[6px] bg-transparent px-2 text-[13px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:bg-background focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
         />
-      </div>
+        {draft.trim() && (
+          <Button
+            type="submit"
+            size="sm"
+            className="touch-target"
+            aria-label={`确认添加到${quad.name}`}
+            disabled={!parseQuick(draft).title}
+          >
+            添加
+          </Button>
+        )}
+      </form>
     </section>
   );
 }
@@ -213,6 +241,13 @@ export function MatrixPage() {
   const addTaskFromQuick = usePlannerStore((s) => s.addTaskFromQuick);
 
   const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [addedId, setAddedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addedId) return;
+    const timer = setTimeout(() => setAddedId(null), 1800);
+    return () => clearTimeout(timer);
+  }, [addedId]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -244,6 +279,7 @@ export function MatrixPage() {
             tasks={openTasks.filter((t) => t.pri === q.pri)}
             td={td}
             selectedId={selectedId}
+            addedId={addedId}
             listOf={listOf}
             draft={drafts[q.pri] || ""}
             onDraftChange={(val) =>
@@ -252,7 +288,9 @@ export function MatrixPage() {
             onDraftSubmit={() => {
               const raw = (drafts[q.pri] || "").trim();
               if (!raw) return;
-              addTaskFromQuick(raw, { pri: q.pri });
+              const added = addTaskFromQuick(raw, { pri: q.pri });
+              if (!added) return;
+              setAddedId(added.id);
               setDrafts((prev) => ({ ...prev, [q.pri]: "" }));
             }}
             onToggle={(id) => toggleTask(id)}

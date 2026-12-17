@@ -134,9 +134,9 @@ deployment:
 
 **乐观更新、Store 绑定模式与同步流转：**
 1. **React 19 + Zustand v5 绑定规范**：所有核心领域 Store（`authStore` / `plannerStore` / `recipeStore` / `kitchenStore` / `timerStore`）均通过 `zustand/vanilla` 的 `createStore` + `React.useSyncExternalStore(api.subscribe, () => sel(api.getState()), () => sel(api.getState()))` 封装，确保在 Vitest `renderToStaticMarkup` 服务端静态快照测试中也能准确读取 `.setState()` 后的实时状态；
-2. 用户触发变更（勾选任务、拖拽跨日条、勾选买菜项、标记临期）→ 同步更新 Zustand 内存（`<1ms` 响应 UI），并在需要时向撤销栈压入 `5s` 逆向操作快照；
+2. 用户勾选或拖动任务时同步更新 Zustand，每条 5 秒撤销提示绑定具体操作。撤销时只恢复本次改动的字段，通过 `PATCH` 的 `ifCurrent` 校验预期值。若收到 409，客户端用服务端返回的任务纠正冲突字段。删除操作只记录被删条目与受影响任务的归属信息。
 3. 异步写入 `idb-keyval` 快照缓存，并将幂等 REST 请求（`PUT / PATCH / DELETE`）追加至持久化 `theo:sync:queue`；
-4. `apiRepository` 串行消费写队列（同一实体的重复键位原地去重合并；同键 `PATCH` 变更如离线修改 `kitchen:settings` 中的 `pantryStaples` 与 `friendTaboos` 会做对象浅合并，互不覆盖），断网或切后台时队列滞留 IndexedDB，网络恢复或切回前台自动续传；
+4. `apiRepository` 串行消费写队列。任务与清单只合并相邻的同键写入，任务创建后的普通编辑合入待发送的 `PUT`。带条件的撤销独立排队，保留原操作和撤销的先后顺序。断网时队列保存在 IndexedDB 中，网络恢复或切回前台自动续传。
 5. 登录后通过单次 `GET /api/space/snapshot` 拉取最新双域状态，若本地队列为空则水合并刷新 IndexedDB 缓存。
 
 ### 3.4 跨端拖拽双引擎（`@dnd-kit` + 原生 `Pointer Events`）

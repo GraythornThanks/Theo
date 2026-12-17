@@ -300,8 +300,8 @@ erDiagram
 | `GET /api/space/snapshot` / `POST /api/auth/login` | 主理人凭据 | 仅主理人能取得个人日程和厨房完整快照 |
 | `POST /api/space/demo/clear` & `POST /api/space/demo/restore` | `require_auth` | 按范围（`scope: "all" \| "planner" \| "kitchen"`）安全清空或恢复内置示例条目，**完整保留用户自建数据**并返回最新全站快照 |
 | `POST /api/media`、`GET /api/media/{filename}` | 主理人，或凭有效邀请读取可点菜品的封面 | 所有读取均校验权限，响应禁止缓存 |
-| `PUT /api/planner/tasks/{task_id}` / `DELETE` | `require_auth` | 幂等 Upsert / 删除单条任务（覆盖创建、编辑、勾选、日历/时间线拖拽平移与拉伸跨日天数） |
-| `POST /api/planner/tasks/bulk` | `require_auth` | 批量写入（`mode: "merge" \| "replace"`），支撑「顺延都挪到今天」、撤销快照恢复与批量导入 |
+| `PUT /api/planner/tasks/{task_id}` / `PATCH` / `DELETE` | `require_auth` | 创建或恢复单条任务、按字段修改、删除。撤销修改时用 `ifCurrent` 校验相关字段，若已发生冲突则返回 409 和最新任务 |
+| `POST /api/planner/tasks/bulk` | `require_auth` | 批量导入（`mode: "upsert" \| "replace"`）。日常编辑与撤销不使用全量替换 |
 | `PUT /api/planner/lists` / `DELETE /api/planner/lists/{list_id}` | `require_auth` | 保存自定义清单与分组 `sections`；删清单时归属任务自动转入 `inbox` |
 | `PUT /api/planner/habits/{habit_id}` / `POST .../bulk` / `DELETE` | `require_auth` | 幂等 Upsert / 批量恢复 / 删除习惯与每日打卡 `logs` |
 | `PUT/DELETE /api/recipes/*`、`POST /api/recipes/bulk` & `/api/events/*` | `require_auth` | 菜谱（含批量合并/替换导入）、分类标签与聚餐饭局增删改查、截单锁定与克隆 |

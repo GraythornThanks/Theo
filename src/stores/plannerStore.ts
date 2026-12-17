@@ -33,6 +33,7 @@ import {
 } from "@/types/planner";
 import type { SpaceSnapshotPayload } from "@/types/kitchen";
 import { toast } from "./toastStore";
+import { matchesFields, restoreAt, taskChange, type PlannerUndo, type TaskChange } from "./plannerUndo";
 
 export interface FilterDef {
   id: string;
@@ -120,13 +121,6 @@ export function computeVisibleCalRange(
 
 export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset";
 
-interface PlannerUndoSnapshot {
-  lists: TaskList[];
-  tasks: Task[];
-  habits: Habit[];
-  label: string;
-}
-
 export interface PlannerStoreState {
   initialized: boolean;
   lists: TaskList[];
@@ -140,7 +134,7 @@ export interface PlannerStoreState {
   dialog: PlannerDialogKey;
   srMessage: string;
   activeDragTaskId: string | null;
-  undoStack: PlannerUndoSnapshot[];
+  undoStack: PlannerUndo[];
   // Hydration & cache
   hydrateFromSnapshot: (
     payload: Pick<
@@ -305,15 +299,67 @@ function makeTask(partial: Partial<Task> & { title: string }): Task {
 }
 
 const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
-  const captureUndo = (label: string) => {
-    const { lists, tasks, habits, undoStack } = get();
-    const snap: PlannerUndoSnapshot = {
-      lists: structuredClone(lists),
-      tasks: structuredClone(tasks),
-      habits: structuredClone(habits),
-      label,
-    };
-    set({ undoStack: [...undoStack.slice(-9), snap] });
+  const undo = (action: PlannerUndo | undefined): boolean => {
+    const state = get();
+    if (!action || !state.undoStack.includes(action)) return false;
+    const undoStack = state.undoStack.filter((item) => item !== action);
+    let { lists, tasks, habits } = state;
+    const sync = isAuthed();
+    const now = new Date().toISOString();
+    let skipped = false;
+
+    if (action.kind === "deleteTask" && !tasks.some((t) => t.id === action.task.id)) {
+      const restored = { ...action.task, updatedAt: now };
+      if (restored.list !== "inbox" && !lists.some((l) => l.id === restored.list)) {
+        restored.list = "inbox";
+        restored.section = null;
+      }
+      tasks = restoreAt(tasks, restored, action.index);
+      if (sync) void apiRepository.upsertPlannerTask(restored);
+    }
+    if (action.kind === "deleteHabit" && !habits.some((h) => h.id === action.habit.id)) {
+      habits = restoreAt(habits, action.habit, action.index);
+      if (sync) void apiRepository.upsertPlannerHabit(action.habit);
+    }
+    if (action.kind === "deleteList" && !lists.some((l) => l.id === action.list.id)) {
+      lists = restoreAt(lists, action.list, action.index);
+      if (sync) void apiRepository.upsertPlannerList(action.list);
+    }
+    if (action.kind === "edit" || action.kind === "deleteList") {
+      const changes = new Map(action.changes.map((change) => [change.id, change]));
+      let applied = 0;
+      const updated = tasks.map((task) => {
+        const change = changes.get(task.id);
+        if (!change) return task;
+        const { before, after, context } = change;
+        const expected = { ...context, ...after };
+        if (!matchesFields(task, expected)) return task;
+        if (before.list && before.list !== "inbox" && !lists.some((l) => l.id === before.list)) return task;
+        if (sync) void apiRepository.patchPlannerTask(task.id, before, expected);
+        applied++;
+        return { ...task, ...before, updatedAt: now };
+      });
+      if (applied) tasks = updated;
+      skipped = applied !== changes.size;
+    }
+
+    const changed = lists !== state.lists || tasks !== state.tasks || habits !== state.habits;
+    set({ lists, tasks, habits, undoStack });
+    if (changed) persistPlannerCache(get());
+    const message = !changed ? "内容已变更，无法撤销" : skipped ? "已撤销，跳过了有新变更的任务" : "已撤销";
+    get().announce(message);
+    // An optimistic edit can still conflict. The restored row gives immediate
+    // feedback; reserve the toast for conflicts or an operation without a guard.
+    if (!changed || skipped || !sync || action.kind === "deleteTask" || action.kind === "deleteHabit") {
+      toast({ message, tone: changed ? "success" : "error" });
+    }
+    return changed;
+  };
+
+  const captureUndo = (action: PlannerUndo) => {
+    set(({ undoStack }) => ({ undoStack: [...undoStack.slice(-9), action] }));
+    // Bind each notification to its own operation, even when multiple are visible.
+    return () => undo(action);
   };
 
   return {
@@ -506,18 +552,25 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         set({ taskDraft: next });
         return;
       }
-      if (options?.withUndo) captureUndo(`更新「${existing.title}」`);
+      const change = taskChange(existing, next);
+      if (!isDraft && !Object.keys(change.after).length) return;
+      const onUndo = options?.withUndo && !isDraft
+        ? captureUndo({ kind: "edit", changes: [change] })
+        : undefined;
       const nextTasks = isDraft
         ? [...tasks, next]
         : tasks.map((task) => (task.id === id ? next : task));
       set({ tasks: nextTasks, taskDraft: isDraft ? null : taskDraft });
       persistPlannerCache(get());
-      if (isAuthed()) void apiRepository.upsertPlannerTask(next);
+      if (isAuthed()) {
+        if (isDraft) void apiRepository.upsertPlannerTask(next);
+        else void apiRepository.patchPlannerTask(id, change.after);
+      }
       if (options?.toastMsg) {
         get().announce(options.toastMsg);
         toast({
           message: options.toastMsg,
-          onUndo: options.withUndo ? () => void get().undoLast() : undefined,
+          onUndo,
         });
       }
     },
@@ -525,36 +578,13 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     toggleTask: (id) => {
       const target = get().tasks.find((t) => t.id === id);
       if (!target) return;
-      const nextDone = !target.done;
-      if (nextDone) {
-        captureUndo(`完成「${target.title}」`);
-      }
-      let updatedTask: Task | null = null;
-      const nextTasks = get().tasks.map((t) => {
-        if (t.id !== id) return t;
-        updatedTask = {
-          ...t,
-          done: nextDone,
-          doneAt: nextDone ? todayISO() : null,
-          updatedAt: new Date().toISOString(),
-        };
-        return updatedTask;
-      });
-      set({ tasks: nextTasks });
-      persistPlannerCache({ ...get(), tasks: nextTasks });
-      if (updatedTask && isAuthed()) {
-        void apiRepository.upsertPlannerTask(updatedTask);
-      }
-      if (nextDone) {
-        const msg = `完成了「${target.title}」`;
-        get().announce(msg);
-        toast({
-          message: msg,
-          onUndo: () => void get().undoLast(),
-        });
-      } else {
-        get().announce(`「${target.title}」改回未完成`);
-      }
+      const done = !target.done;
+      get().updateTask(
+        id,
+        { done, doneAt: done ? todayISO() : null },
+        done ? { toastMsg: `完成了「${target.title}」`, withUndo: true } : undefined
+      );
+      if (!done) get().announce(`「${target.title}」改回未完成`);
     },
 
     deleteTask: (id) => {
@@ -564,7 +594,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       }
       const target = get().tasks.find((t) => t.id === id);
       if (!target) return;
-      captureUndo(`删除「${target.title}」`);
+      const onUndo = captureUndo({ kind: "deleteTask", task: target, index: get().tasks.indexOf(target) });
       const nextTasks = get().tasks.filter((t) => t.id !== id);
       set((state) => ({
         tasks: nextTasks,
@@ -578,7 +608,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       get().announce(msg);
       toast({
         message: msg,
-        onUndo: () => void get().undoLast(),
+        onUndo,
       });
     },
 
@@ -612,8 +642,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       const td = todayISO();
       const lateTasks = get().tasks.filter((t) => isLate(t, td));
       if (!lateTasks.length) return 0;
-      captureUndo("顺延任务挪到今天");
-      const touched: Task[] = [];
+      const changes: TaskChange[] = [];
       const nextTasks = get().tasks.map((t) => {
         if (!isLate(t, td)) return t;
         let next: Task;
@@ -633,19 +662,20 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
             updatedAt: new Date().toISOString(),
           };
         }
-        touched.push(next);
+        changes.push(taskChange(t, next));
         return next;
       });
       set({ tasks: nextTasks });
       persistPlannerCache({ ...get(), tasks: nextTasks });
-      if (isAuthed() && touched.length > 0) {
-        void apiRepository.bulkPlannerTasks(touched, "merge");
+      const onUndo = captureUndo({ kind: "edit", changes });
+      if (isAuthed()) {
+        for (const change of changes) void apiRepository.patchPlannerTask(change.id, change.after);
       }
       const msg = `${lateTasks.length} 件顺延任务挪到了今天`;
       get().announce(msg);
       toast({
         message: msg,
-        onUndo: () => void get().undoLast(),
+        onUndo,
       });
       return lateTasks.length;
     },
@@ -702,11 +732,17 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     deleteList: (listId) => {
       const target = get().lists.find((l) => l.id === listId);
       if (!target) return;
-      captureUndo(`删除清单「${target.name}」`);
       const nextLists = get().lists.filter((l) => l.id !== listId);
-      const nextTasks = get().tasks.map((t) =>
-        t.list === listId ? { ...t, list: "inbox", section: null } : t
-      );
+      const changes: TaskChange[] = [];
+      const nextTasks = get().tasks.map((task) => {
+        if (task.list !== listId) return task;
+        const after = { list: "inbox", section: null };
+        changes.push({ id: task.id, before: { list: listId, section: task.section }, after });
+        return { ...task, ...after };
+      });
+      const onUndo = captureUndo({
+        kind: "deleteList", list: target, index: get().lists.indexOf(target), changes,
+      });
       set({
         lists: nextLists,
         tasks: nextTasks,
@@ -720,7 +756,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       get().announce(msg);
       toast({
         message: msg,
-        onUndo: () => void get().undoLast(),
+        onUndo,
       });
     },
 
@@ -784,7 +820,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     deleteHabit: (habitId) => {
       const target = get().habits.find((h) => h.id === habitId);
       if (!target) return;
-      captureUndo(`删除习惯「${target.name}」`);
+      const onUndo = captureUndo({ kind: "deleteHabit", habit: target, index: get().habits.indexOf(target) });
       const nextHabits = get().habits.filter((h) => h.id !== habitId);
       set((state) => ({
         habits: nextHabits,
@@ -801,36 +837,11 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       get().announce(msg);
       toast({
         message: msg,
-        onUndo: () => void get().undoLast(),
+        onUndo,
       });
     },
 
-    undoLast: () => {
-      const stack = get().undoStack;
-      if (stack.length === 0) return false;
-      const last = stack[stack.length - 1];
-      set({
-        lists: last.lists,
-        ui: reconcileListPrefs(get().ui, last.lists),
-        tasks: last.tasks,
-        habits: last.habits,
-        undoStack: stack.slice(0, -1),
-      });
-      persistPlannerCache({
-        initialized: get().initialized,
-        lists: last.lists,
-        tasks: last.tasks,
-        habits: last.habits,
-      });
-      if (isAuthed()) {
-        void apiRepository.savePlannerLists(last.lists);
-        void apiRepository.bulkPlannerTasks(last.tasks, "replace");
-        void apiRepository.bulkPlannerHabits(last.habits, "replace");
-      }
-      get().announce("已撤销上一步操作");
-      toast({ message: "已撤销上一步操作", tone: "success" });
-      return true;
-    },
+    undoLast: () => undo(get().undoStack.at(-1)),
 
     resetDemoData: async () => {
       const res = await apiRepository.resetPlannerDemo();
@@ -845,6 +856,26 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       }
     },
   };
+});
+
+// A newer edit on another device may invalidate an optimistic undo.
+// Reconcile only the rejected fields, leaving any subsequent local edits alone.
+apiRepository.setTaskConflictHandler((id, current, attempted) => {
+  const state = plannerStoreApi.getState();
+  const target = state.tasks.find((t) => t.id === id);
+  if (!target || !matchesFields(target, attempted)) return;
+  const fields = Object.keys(attempted) as (keyof Task)[];
+  const tasks = current
+    ? state.tasks.map((t) => t.id === id
+      ? { ...t, ...Object.fromEntries(fields.map((key) => [key, current[key]])) }
+      : t)
+    : state.tasks.filter((t) => t.id !== id);
+  const ui = !current && state.ui.sel === id ? { ...state.ui, sel: null } : state.ui;
+  plannerStoreApi.setState({ tasks, ui });
+  persistPlannerCache(plannerStoreApi.getState());
+  const message = current ? "任务已在别处变更，已保留最新内容" : "任务已在别处删除，无法撤销";
+  state.announce(message);
+  toast(message, "error");
 });
 
 const identitySelector = (state: PlannerStoreState) => state;

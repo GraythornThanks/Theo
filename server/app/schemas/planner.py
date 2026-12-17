@@ -111,6 +111,7 @@ class TaskPayload(BaseModel):
 class TaskPatchRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    ifCurrent: dict[str, Any] | None = None
     title: str | None = None
     list: str | None = None
     listId: str | None = None

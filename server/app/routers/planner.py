@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlmodel import Session, delete, select
 
 from ..deps import get_session, require_auth
@@ -327,9 +328,20 @@ def patch_task(
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> JSONResponse:
+    # Compare and write in the same SQLite write transaction.
+    if body.ifCurrent is not None:
+        session.execute(text("BEGIN IMMEDIATE"))
     rec = session.get(PlannerTask, (auth.user_id, task_id.strip()))
     if not rec:
         return JSONResponse(status_code=404, content={"ok": False, "message": "未找到该任务"})
+
+    if body.ifCurrent is not None:
+        current = serialize_task(rec)
+        if any(k not in current or current[k] != v for k, v in body.ifCurrent.items()):
+            return JSONResponse(status_code=409, content={
+                "ok": False, "code": "TASK_CHANGED", "task": current,
+                "message": "任务已变更，已保留最新内容",
+            })
 
     fields = body.model_fields_set
     if "title" in fields and body.title is not None:
