@@ -155,7 +155,7 @@ export function PlannerDialogs() {
 
       {/* New Habit Dialog */}
       <Dialog open={dialog === "habit"} onOpenChange={(o) => !o && setDialog(null)}>
-        <DialogContent>
+        <DialogContent className="grid-cols-1 p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>
               <span className="font-semibold">新建</span>
@@ -163,9 +163,12 @@ export function PlannerDialogs() {
             </DialogTitle>
             <DialogDescription>设定每日打卡目标，记录连续坚持的天数。</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreateHabit} className="space-y-4">
-            <div className="flex gap-2.5">
-              <label className="grid gap-1.5 w-20 text-[13px] font-medium text-muted-foreground">
+          <form
+            onSubmit={handleCreateHabit}
+            className="min-w-0 space-y-4 [&_label]:min-w-0 [&_input]:min-w-0 [&_input]:w-full"
+          >
+            <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-2.5 sm:grid-cols-[5rem_minmax(0,1fr)]">
+              <label className="grid gap-1.5 text-[13px] font-medium text-muted-foreground">
                 图标
                 <input
                   maxLength={4}
@@ -174,7 +177,7 @@ export function PlannerDialogs() {
                   className="h-11 rounded-[8px] border border-border bg-background px-3 text-center text-[16px] text-foreground focus:outline-none focus:border-[var(--ic-ink)]"
                 />
               </label>
-              <label className="grid gap-1.5 flex-1 text-[13px] font-medium text-muted-foreground">
+              <label className="grid gap-1.5 text-[13px] font-medium text-muted-foreground">
                 名称
                 <input
                   required
@@ -220,7 +223,7 @@ export function PlannerDialogs() {
                 className="h-10 rounded-[8px] border border-border bg-background px-3 text-[14px] text-foreground focus:outline-none focus:border-[var(--ic-ink)]"
               />
             </label>
-            <fieldset className="space-y-2">
+            <fieldset className="min-w-0 space-y-2">
               <legend className="text-[13px] font-medium text-muted-foreground">
                 卡片底色
               </legend>
@@ -229,6 +232,7 @@ export function PlannerDialogs() {
                   <button
                     key={p}
                     type="button"
+                    aria-pressed={habitPastel === p}
                     onClick={() => setHabitPastel(p)}
                     className={cn(
                       "h-8 px-3 rounded-[6px] text-[12.5px] text-foreground cursor-pointer transition-shadow",

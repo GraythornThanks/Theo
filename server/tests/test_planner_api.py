@@ -120,3 +120,66 @@ def test_undo_only_updates_unchanged_fields_across_sessions(tmp_path: Path):
         client.delete(path, headers=desktop)
         assert client.patch(path, headers=phone, json=undo).status_code == 404
         assert [t["id"] for t in client.get("/api/planner/tasks", headers=desktop).json()["tasks"]] == ["new"]
+
+
+def test_habit_day_writes_are_atomic_and_retry_safe(tmp_path: Path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with make_client(tmp_path, seed_demo=False) as client:
+        desktop, _ = bootstrap_owner(client)
+        login = client.post("/api/auth/login", json={"username": "theo_owner", "password": "pass1234"})
+        phone = {"Authorization": f"Bearer {login.json()['token']}"}
+        path = "/api/planner/habits/water"
+        yesterday, today = "2026-12-16", "2026-12-17"
+        original = {"name": "喝水", "target": 4, "log": {today: 1}}
+        client.put(path, headers=desktop, json=original)
+
+        def apply(headers, operation, day=today, action="increment"):
+            return client.patch(path, headers=headers, json={
+                "operationId": operation, "day": day, "action": action,
+            })
+
+        assert apply({}, "guest").status_code == 401
+        assert apply(phone, "bad-day", "2026-02-30").status_code == 422
+        assert apply(desktop, "backfill", yesterday, "fill").status_code == 200
+        expected = {yesterday: 4, today: 2}
+        assert apply(phone, "one").json()["habit"]["log"] == expected
+        assert apply(phone, "one").json()["habit"]["log"] == expected
+        assert client.put(path, headers=phone, json=original).status_code == 409
+
+        # Both devices add from 2; a duplicate delivery must not count again.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            requests = [pool.submit(apply, desktop, "two"), pool.submit(apply, phone, "three")]
+            assert sorted(r.result().json()["habit"]["log"][today] for r in requests) == [3, 4]
+        assert apply(phone, "extra").json()["habit"]["log"] == {yesterday: 4, today: 4}
+        assert apply(desktop, "clear", action="clear").json()["habit"]["log"] == {yesterday: 4}
+        assert apply(phone, "two").json()["habit"]["log"] == {yesterday: 4}
+
+
+def test_habit_fill_restores_partial_count_and_stale_clients_cannot_revive_deletions(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/habits/water"
+        day = "2026-12-16"
+        original = {"name": "喝水", "target": 4, "log": {day: 2}}
+        client.put(path, headers=headers, json=original)
+        fill = {"day": day, "action": "fill", "operationId": "fill"}
+        undo = {"day": day, "action": "undoFill", "operationId": "undo"}
+        assert client.patch(path, headers=headers, json=fill).json()["habit"]["log"][day] == 4
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerHabits"][0]
+        assert saved["beforeFill"] == {day: 2}
+        assert client.patch(path, headers=headers, json=fill).json()["habit"] == saved
+        assert client.patch(path, headers=headers, json=undo).json()["habit"]["log"] == {day: 2}
+
+        deletion = path + "?operationId=remove"
+        assert client.delete(deletion, headers=headers).status_code == 200
+        assert client.patch(path, headers=headers, json=fill).json()["code"] == "HABIT_DELETED"
+        assert client.put(path, headers=headers, json=original).status_code == 404
+        assert client.put(path, headers=headers, json={**original, "restoreOf": "wrong"}).status_code == 404
+        assert client.get("/api/planner/habits", headers=headers).json()["habits"] == []
+        restored = client.put(path, headers=headers, json={**original, "restoreOf": "remove"})
+        assert restored.json()["habit"]["log"] == {day: 2}
+        client.delete(deletion, headers=headers)
+        assert client.patch(path, headers=headers, json=fill).json()["habit"]["log"] == {day: 2}
+        client.delete(path + "?operationId=new", headers=headers)
+        assert client.put(path, headers=headers, json={**original, "restoreOf": "remove"}).status_code == 404

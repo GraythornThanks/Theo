@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlmodel import Session, delete, select
 
 from ..deps import get_session, require_auth
-from ..models import MealEventRecord, PlannerHabit, PlannerList, PlannerTask, User
+from ..models import MealEventRecord, PlannerHabit, PlannerHabitOperation, PlannerList, PlannerTask, User
 from ..schemas import (
     BulkHabitsRequest,
     BulkTasksRequest,
+    HabitDayRequest,
     HabitPayload,
     SaveListsRequest,
     TaskListPayload,
@@ -104,6 +105,10 @@ def _upsert_habit_record(
     target = max(1, int(body.target or 1))
     order = body.resolved_order() if (body.order is not None or body.sortOrder is not None) else fallback_order
     logs = body.resolved_logs()
+    before_fill = {
+        day: value for day, value in body.beforeFill.items()
+        if 0 < value < target and logs.get(day) == target
+    }
 
     if existing:
         existing.name = body.name.strip() or existing.name
@@ -113,6 +118,7 @@ def _upsert_habit_record(
         existing.unit = body.unit or ""
         existing.note = body.note or ""
         existing.logs = dict(logs)
+        existing.before_fill = before_fill
         existing.sort_order = order
         existing.updated_at = now
         session.add(existing)
@@ -128,6 +134,7 @@ def _upsert_habit_record(
         unit=body.unit or "",
         note=body.note or "",
         logs=dict(logs),
+        before_fill=before_fill,
         sort_order=order,
         updated_at=now,
     )
@@ -454,7 +461,7 @@ def get_habits(
 
 
 @router.put("/habits/{habit_id}")
-def upsert_habit(
+def create_or_restore_habit(
     habit_id: str,
     body: HabitPayload,
     auth: AuthContext = Depends(require_auth),
@@ -463,10 +470,79 @@ def upsert_habit(
     hid = habit_id.strip()
     if not hid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的习惯 ID"})
+    session.execute(text("BEGIN IMMEDIATE"))
+    existing = session.get(PlannerHabit, (auth.user_id, hid))
+    if existing:
+        # A retried creation or an older app's full PUT must never replace newer logs.
+        if existing.logs != body.resolved_logs():
+            return JSONResponse(status_code=409, content={
+                "ok": False, "code": "HABIT_CHANGED", "habit": serialize_habit(existing),
+                "message": "打卡记录已变更，请刷新后重试",
+            })
+        return JSONResponse(content={"ok": True, "habit": serialize_habit(existing)})
+
+    deletion = session.exec(select(PlannerHabitOperation).where(
+        PlannerHabitOperation.user_id == auth.user_id,
+        PlannerHabitOperation.habit_id == hid,
+        PlannerHabitOperation.is_delete,
+    )).first()
+    if body.restoreOf != (deletion.operation_id if deletion else None):
+        return _missing_habit()
+    if deletion:
+        deletion.is_delete = False
     rec = _upsert_habit_record(session, auth.user_id, hid, body)
     session.commit()
     session.refresh(rec)
     return JSONResponse(status_code=200, content={"ok": True, "habit": serialize_habit(rec)})
+
+
+def _missing_habit() -> JSONResponse:
+    return JSONResponse(status_code=404, content={
+        "ok": False, "code": "HABIT_DELETED", "message": "习惯已删除",
+    })
+
+
+@router.patch("/habits/{habit_id}")
+def update_habit_day(
+    habit_id: str,
+    body: HabitDayRequest,
+    auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    # Serialize the read, the day change and the retry receipt in one SQLite transaction.
+    session.execute(text("BEGIN IMMEDIATE"))
+    hid = habit_id.strip()
+    habit = session.get(PlannerHabit, (auth.user_id, hid))
+    if not habit:
+        return _missing_habit()
+    key = (auth.user_id, hid, body.operationId)
+    if session.get(PlannerHabitOperation, key):
+        return JSONResponse(content={"ok": True, "habit": serialize_habit(habit)})
+
+    day = body.day.isoformat()
+    logs = dict(habit.logs)
+    before = dict(habit.before_fill or {})
+    count = logs.get(day, 0)
+    if body.action == "increment" and count < habit.target:
+        logs[day] = count + 1
+    elif body.action == "fill" and count < habit.target:
+        if count:
+            before[day] = count
+        logs[day] = habit.target
+    elif body.action in ("clear", "undoFill") and count >= habit.target:
+        partial = before.pop(day, 0)
+        if body.action == "undoFill" and partial:
+            logs[day] = partial
+        else:
+            logs.pop(day)
+
+    habit.logs = logs
+    habit.before_fill = before
+    habit.updated_at = iso_now()
+    session.add(PlannerHabitOperation(user_id=auth.user_id, habit_id=hid, operation_id=body.operationId))
+    result = serialize_habit(habit)
+    session.commit()
+    return JSONResponse(content={"ok": True, "habit": result})
 
 
 @router.post("/habits/bulk")
@@ -496,11 +572,26 @@ def bulk_habits(
 @router.delete("/habits/{habit_id}")
 def delete_habit(
     habit_id: str,
+    operationId: str | None = Query(default=None, min_length=1, max_length=100),
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> dict:
-    existing = session.get(PlannerHabit, (auth.user_id, habit_id.strip()))
+    session.execute(text("BEGIN IMMEDIATE"))
+    hid = habit_id.strip()
+    existing = session.get(PlannerHabit, (auth.user_id, hid))
+    if operationId and session.get(PlannerHabitOperation, (auth.user_id, hid, operationId)):
+        return {"ok": True}
     if existing:
+        # A backup or demo restore can reintroduce an ID. Only the latest
+        # deletion may be undone. Receipts contain no habit content.
+        for marker in session.exec(select(PlannerHabitOperation).where(
+            PlannerHabitOperation.user_id == auth.user_id, PlannerHabitOperation.habit_id == hid,
+            PlannerHabitOperation.is_delete,
+        )):
+            marker.is_delete = False
+        session.add(PlannerHabitOperation(
+            user_id=auth.user_id, habit_id=hid, operation_id=operationId or generate_id("del"), is_delete=True,
+        ))
         session.delete(existing)
         session.commit()
     return {"ok": True}

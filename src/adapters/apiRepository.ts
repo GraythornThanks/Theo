@@ -19,13 +19,16 @@ import type {
   ShoppingItem,
   SpaceSnapshotPayload,
 } from "@/types/kitchen";
-import type { Habit, Task, TaskList } from "@/types/planner";
+import type { Habit, HabitDayChange, Task, TaskList } from "@/types/planner";
 
 export class ApiError extends Error {
   status: number;
   code?: string;
 
-  constructor(message: string, status: number, code?: string, readonly currentTask?: Task) {
+  constructor(
+    message: string, status: number, code?: string,
+    readonly currentTask?: Task, readonly currentHabit?: Habit
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -53,6 +56,13 @@ let lastSyncError: string | null = null;
 const syncListeners = new Set<SyncListener>();
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let taskConflictHandler: ((id: string, current: Task | null, attempted: Partial<Task>) => void) | null = null;
+const habitKey = "planner:habit:";
+const habitBulkKey = "planner:habits:bulk";
+let habitSyncHandler: ((id: string, habit: Habit | null, conflict: boolean) => void) | null = null;
+
+function isLastHabitWrite(key: string): boolean {
+  return key.startsWith(habitKey) && !queue.some((item) => item.key === key || item.key === habitBulkKey);
+}
 
 function notifySyncListeners(): void {
   const snap: SyncStateSnapshot = {
@@ -179,12 +189,13 @@ async function requestJson<T>(
   }
 
   if (!res.ok) {
-    const errObj = data as { message?: string; detail?: string; code?: string; task?: Task } | null;
+    const errObj = data as { message?: string; detail?: string; code?: string; task?: Task; habit?: Habit } | null;
     throw new ApiError(
       errObj?.message || errObj?.detail || `请求失败 (${res.status})`,
       res.status,
       errObj?.code,
-      errObj?.task
+      errObj?.task,
+      errObj?.habit
     );
   }
 
@@ -234,7 +245,9 @@ export async function enqueueMutation(item: {
   const taskWrite = item.key.startsWith("planner:task:");
   const listWrite = item.key.startsWith("planner:list:");
   const startIdx = flushing ? 1 : 0;
-  const existingIdx = taskWrite || listWrite
+  // Habit commands are ordered, including deletion, restore and bulk import.
+  const habitWrite = item.key.startsWith(habitKey) || item.key === habitBulkKey;
+  const existingIdx = habitWrite ? -1 : taskWrite || listWrite
     ? queue.length - 1
     : queue.findIndex((entry, idx) => idx >= startIdx && entry.key === item.key);
   const nextEntry: PendingMutation = {
@@ -309,15 +322,20 @@ export function flushQueue(): Promise<void> {
       while (queue.length > 0) {
         const current = queue[0];
         try {
-          await requestJson(current.path, {
+          const result = await requestJson<{ habit?: Habit }>(current.path, {
             method: current.method,
             body: current.body,
             auth: true,
           });
+          if (queue[0] !== current) continue;
           queue.shift();
+          if (result?.habit && isLastHabitWrite(current.key)) {
+            habitSyncHandler?.(current.key.slice(habitKey.length), result.habit, false);
+          }
           await storage.setSyncQueue([...queue]);
           notifySyncListeners();
         } catch (err) {
+          if (queue[0] !== current) continue;
           if (err instanceof ApiError) {
             if (err.status === 401) {
               syncStatus = "error";
@@ -328,6 +346,9 @@ export function flushQueue(): Promise<void> {
             if (err.status >= 400 && err.status < 500) {
               // Drop malformed client mutation so it does not block subsequent writes
               queue.shift();
+              if ((err.code === "HABIT_DELETED" || err.code === "HABIT_CHANGED") && isLastHabitWrite(current.key)) {
+                habitSyncHandler?.(current.key.slice(habitKey.length), err.currentHabit ?? null, true);
+              }
               if (current.key.startsWith("planner:task:") && isGuardedPatch(current) &&
                   (err.status === 404 || err.code === "TASK_CHANGED")) {
                 const { ifCurrent, ...patch } = current.body as Partial<Task> & { ifCurrent: Partial<Task> };
@@ -395,6 +416,9 @@ export const apiRepository = {
   setUnauthorizedHandler,
   setTaskConflictHandler(fn: typeof taskConflictHandler) {
     taskConflictHandler = fn;
+  },
+  setHabitSyncHandler(fn: typeof habitSyncHandler) {
+    habitSyncHandler = fn;
   },
 
   // Auth
@@ -593,20 +617,29 @@ export const apiRepository = {
     });
   },
 
-  upsertPlannerHabit(habit: Habit): Promise<void> {
+  createPlannerHabit(habit: Habit, restoreOf?: string): Promise<void> {
     return enqueueMutation({
       key: `planner:habit:${habit.id}`,
       method: "PUT",
       path: `/planner/habits/${encodeURIComponent(habit.id)}`,
-      body: habit,
+      body: restoreOf ? { ...habit, restoreOf } : habit,
     });
   },
 
-  deletePlannerHabit(habitId: string): Promise<void> {
+  changeHabitDay(habitId: string, change: HabitDayChange): Promise<void> {
+    return enqueueMutation({
+      key: `planner:habit:${habitId}`,
+      method: "PATCH",
+      path: `/planner/habits/${encodeURIComponent(habitId)}`,
+      body: change,
+    });
+  },
+
+  deletePlannerHabit(habitId: string, operationId: string): Promise<void> {
     return enqueueMutation({
       key: `planner:habit:${habitId}`,
       method: "DELETE",
-      path: `/planner/habits/${encodeURIComponent(habitId)}`,
+      path: `/planner/habits/${encodeURIComponent(habitId)}?operationId=${encodeURIComponent(operationId)}`,
     });
   },
 
@@ -615,7 +648,7 @@ export const apiRepository = {
     mode: "merge" | "replace" = "replace"
   ): Promise<void> {
     return enqueueMutation({
-      key: "planner:habits:bulk",
+      key: habitBulkKey,
       method: "POST",
       path: "/planner/habits/bulk",
       body: { mode, habits },

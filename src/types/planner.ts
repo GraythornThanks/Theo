@@ -62,8 +62,15 @@ export interface Habit {
   unit: string;
   note: string;
   log: Record<string, number>;
+  beforeFill?: Record<string, number>;
   order?: number;
   updatedAt?: string;
+}
+
+export interface HabitDayChange {
+  day: string;
+  action: "increment" | "clear" | "fill" | "undoFill";
+  operationId: string;
 }
 
 export type ModuleKey = "tasks" | "calendar" | "matrix" | "habits";

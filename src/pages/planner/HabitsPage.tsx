@@ -5,6 +5,7 @@ import { usePlannerStore } from "@/stores/plannerStore";
 import type { Habit } from "@/types/domain";
 import {
   WEEK_CN,
+  WEEK_SHORT,
   addDays,
   iso,
   mdLabel,
@@ -128,8 +129,8 @@ export function HabitsPage() {
         </header>
 
         {/* 7-Day Week Progress Strip */}
-        <Card className="p-3 sm:p-4">
-          <div className="flex items-center gap-1 sm:gap-2">
+        <Card className="p-3 max-[360px]:px-1 sm:p-4">
+          <div className="flex items-center gap-1 max-[360px]:gap-0 sm:gap-2">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -138,7 +139,7 @@ export function HabitsPage() {
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <div className="flex-1 grid grid-cols-7 gap-1 sm:gap-2">
+            <div className="min-w-0 flex-1 grid grid-cols-7 gap-1 max-[360px]:gap-0 sm:gap-2">
               {weekDays.map((ds) => {
                 const dd = parseISO(ds);
                 const future = ds > td;
@@ -174,7 +175,7 @@ export function HabitsPage() {
                           : "text-muted-foreground"
                       )}
                     >
-                      {WEEK_CN[dd.getDay()]}
+                      <span className="hidden min-[380px]:inline">周</span>{WEEK_SHORT[dd.getDay()]}
                     </span>
                     <span
                       className={cn(
@@ -238,7 +239,7 @@ export function HabitsPage() {
               <Card
                 key={h.id}
                 className={cn(
-                  "flex items-center gap-3.5 p-4 transition-shadow",
+                  "flex items-center gap-3.5 p-4 transition-shadow max-[360px]:gap-2 max-[360px]:p-3",
                   selected && "ic-selected"
                 )}
               >
@@ -250,7 +251,7 @@ export function HabitsPage() {
                       hmMonth: selDate.slice(0, 7),
                     })
                   }
-                  className="flex flex-1 min-w-0 items-center gap-3.5 text-left cursor-pointer"
+                  className="flex flex-1 min-w-0 items-center gap-3.5 text-left cursor-pointer max-[360px]:gap-2"
                 >
                   {/* 44x44pt Pastel Icon Tile */}
                   <span
@@ -262,8 +263,8 @@ export function HabitsPage() {
                     {h.emoji}
                   </span>
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-[15.5px] font-semibold text-foreground truncate">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="text-[15.5px] leading-snug font-semibold text-foreground text-balance [overflow-wrap:anywhere]">
                         {h.name}
                       </span>
                       {h.target > 1 && (
@@ -272,7 +273,7 @@ export function HabitsPage() {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 text-[12.5px] text-muted-foreground tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Zap className="h-3.5 w-3.5 text-primary" />
                         <strong className="font-semibold text-foreground">
@@ -306,7 +307,7 @@ export function HabitsPage() {
                       done ? "点击清零" : "点击加一"
                     }`}
                     onClick={() => toggleHabitCheck(h.id, selDate)}
-                    className="relative grid place-items-center h-10 w-10 shrink-0 cursor-pointer active:scale-90 transition-transform"
+                    className="relative grid place-items-center size-10 pointer-coarse:size-11 shrink-0 cursor-pointer active:scale-90 transition-transform"
                   >
                     <ProgressRing fraction={val / h.target} size={40} />
                     {!done && (
@@ -322,7 +323,7 @@ export function HabitsPage() {
                     aria-label={`打卡：${h.name}`}
                     onClick={() => toggleHabitCheck(h.id, selDate)}
                     className={cn(
-                      "grid place-items-center h-10 w-10 rounded-full border-2 shrink-0 transition-all cursor-pointer active:scale-90",
+                      "grid place-items-center size-10 pointer-coarse:size-11 rounded-full border-2 shrink-0 transition-all cursor-pointer active:scale-90",
                       done
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-[var(--ic-ring-rest)] text-transparent hover:border-primary hover:text-primary"

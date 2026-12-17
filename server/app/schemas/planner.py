@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -143,6 +144,12 @@ class BulkTasksRequest(BaseModel):
     tasks: list[TaskPayload] = Field(default_factory=list)
 
 
+class HabitDayRequest(BaseModel):
+    operationId: str = Field(min_length=1, max_length=100)
+    day: date
+    action: Literal["increment", "clear", "fill", "undoFill"]
+
+
 class HabitPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -155,6 +162,8 @@ class HabitPayload(BaseModel):
     note: str = ""
     log: dict[str, int] | None = None
     logs: dict[str, int] | None = None
+    beforeFill: dict[str, int] = Field(default_factory=dict)
+    restoreOf: str | None = None
     order: int | None = None
     sortOrder: int | None = None
 

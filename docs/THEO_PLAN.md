@@ -303,7 +303,8 @@ erDiagram
 | `PUT /api/planner/tasks/{task_id}` / `PATCH` / `DELETE` | `require_auth` | 创建或恢复单条任务、按字段修改、删除。撤销修改时用 `ifCurrent` 校验相关字段，若已发生冲突则返回 409 和最新任务 |
 | `POST /api/planner/tasks/bulk` | `require_auth` | 批量导入（`mode: "upsert" \| "replace"`）。日常编辑与撤销不使用全量替换 |
 | `PUT /api/planner/lists` / `DELETE /api/planner/lists/{list_id}` | `require_auth` | 保存自定义清单与分组 `sections`；删清单时归属任务自动转入 `inbox` |
-| `PUT /api/planner/habits/{habit_id}` / `POST .../bulk` / `DELETE` | `require_auth` | 幂等 Upsert / 批量恢复 / 删除习惯与每日打卡 `logs` |
+| `PATCH /api/planner/habits/{habit_id}` | `require_auth` | 按日期加一、清零、补满或撤销补满。两端独立加一累计至目标，相同操作重试只计一次。 |
+| `PUT /api/planner/habits/{habit_id}` / `DELETE` / `POST .../bulk` | `require_auth` | 创建或撤销指定的删除、删除习惯、批量恢复备份。普通打卡不能重建已删除的习惯。 |
 | `PUT/DELETE /api/recipes/*`、`POST /api/recipes/bulk` & `/api/events/*` | `require_auth` | 菜谱（含批量合并/替换导入）、分类标签与聚餐饭局增删改查、截单锁定与克隆 |
 | `PUT/PATCH/DELETE /api/kitchen/shopping/*`、`POST .../bulk` & `POST .../restock` | `require_auth` | 行级买菜勾选、调量、按聚餐重建清单及**事务化一键入三温区冰箱** |
 | `PUT/PATCH/DELETE /api/kitchen/fridge/*`、`POST .../bulk` & `PATCH /api/kitchen/settings` | `require_auth` | 行级冰箱入库、标临期、跨温区挪动与厨房偏好（常备调料/分区/忌口）保存 |

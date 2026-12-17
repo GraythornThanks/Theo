@@ -70,5 +70,17 @@ class PlannerHabit(SQLModel, table=True):
     unit: str = Field(default="")
     note: str = Field(default="")
     logs: dict[str, int] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    before_fill: dict[str, int] | None = Field(default=None, sa_column=Column(JSON))
     sort_order: int = Field(default=0)
     updated_at: str
+
+
+class PlannerHabitOperation(SQLModel, table=True):
+    """Receipts survive deletion so an old client cannot recreate a deleted habit."""
+
+    __tablename__ = "planner_habit_operations"
+
+    user_id: str = Field(foreign_key="users.id", primary_key=True)
+    habit_id: str = Field(primary_key=True)
+    operation_id: str = Field(primary_key=True)
+    is_delete: bool = False

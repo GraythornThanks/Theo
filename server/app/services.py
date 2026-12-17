@@ -214,6 +214,7 @@ def serialize_habit(habit: PlannerHabit) -> dict[str, Any]:
         "unit": habit.unit,
         "note": habit.note,
         "log": dict(habit.logs or {}),
+        "beforeFill": dict(habit.before_fill or {}),
         "order": habit.sort_order,
         "updatedAt": habit.updated_at,
     }

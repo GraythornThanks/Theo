@@ -183,7 +183,7 @@ PRAGMA cache_size = -32000;
 - **SQLite 关键配置**：在 `env.py` 中强制开启 `render_as_batch=True`（SQLite 原生 `ALTER TABLE` 不支持直接删列/改约束，Batch 模式通过临时表安全重建）。
 - **启动自动化**：Docker 容器启动入口与本地 `dev` 启动前自动执行 `alembic upgrade head`，严禁在业务代码中散落手写 `ALTER TABLE`。
 
-### 4.4 零历史包袱的全新规范化领域表设计（12 张核心表）
+### 4.4 领域表与同步记录
 
 摆脱旧版 `liwa-kitchen` 的 `space_kv` 万能键值堆砌与 `data_json` 双存后，全新 `data/theo.db` 采用清晰的领域关系模型：
 
@@ -194,7 +194,8 @@ PRAGMA cache_size = -32000;
 | **鉴权域** | `api_tokens` | 按 `user_id` | `id`, `user_id` (FK), `name`, `token_prefix`, `token_hash` (UNIQUE), `expires_at`, `last_used_at`, `revoked_at` |
 | **效率域** | `planner_lists` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `sections` (JSON `list[str]`), `sort_order`, `updated_at` |
 | **效率域** | `planner_tasks` | 按 `user_id` 私有 | `id`, `user_id` (FK), `list_id`, `section`, `title`, `notes`, `start_date`, `end_date`, `start_time`, `duration_min`, `priority`, `done`, `done_at`, `linked_event_id` (FK → `meal_events.id`, `ON DELETE SET NULL`), `tags` (JSON), `subtasks` (JSON), `sort_order`, `updated_at` |
-| **效率域** | `planner_habits` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `target`, `unit`, `logs` (JSON `dict[str, int]`), `sort_order`, `updated_at` |
+| **效率域** | `planner_habits` | 按 `user_id` 私有 | `id`, `user_id` (FK), `name`, `emoji`, `pastel`, `target`, `unit`, `logs` (每日次数), `before_fill` (补满前的部分进度), `sort_order`, `updated_at` |
+| **效率域** | `planner_habit_operations` | 按 `user_id` 私有 | `user_id`、`habit_id`、`operation_id` 构成联合主键。`is_delete` 标识尚未撤销的删除。 |
 | **厨房域** | `recipes` | 主理人私有 | `id`, `title`, `is_draft`, `is_signature`, `spice_level` (空或 1–3), `cover_image`, `note`, `tags` (JSON `list[str]`), `ingredient_bowls` (JSON 强校验分碗数组), `ingredients` (JSON 标准化食材列表), `steps` (JSON 强校验步骤含火候与计时), `sort_order`, `created_at`, `updated_at` |
 | **厨房域** | `recipe_tags` | 主理人私有 | `name` (PK), `sort_order`, `created_at` |
 | **厨房域** | `meal_events` | 主理人私有 | `id`, `title`, `event_type`, `meal_date`, `meal_slot`, `headcount`, `status` (`open`/`locked`/`done`), `ordered_dishes` (JSON), `invite_token` (可空), `guest_taboos` (JSON，可空), `sort_order`, `created_at`, `updated_at` |
@@ -203,6 +204,10 @@ PRAGMA cache_size = -32000;
 | **厨房域** | `kitchen_settings` | 主理人私有（单行配置） | `id` (`"default"`), `active_event_id`, `pantry_staples` (JSON), `aisle_categories` (JSON), `ingredient_zone_map` (JSON), `quick_misc_items` (JSON), `quick_fridge_picks` (JSON), `friend_taboos` (JSON), `updated_at` |
 
 > **JSON 列使用纪律**：仅将与聚合根同生共死的强内聚值对象列表（如单道菜的 `ingredient_bowls` / `steps`、单条任务的 `subtasks` / `tags`）存为 SQLAlchemy `JSON` 列，并统一经由 Pydantic v2 模型校验后再入库；凡需要独立查询、单行状态切换或跨模块关联的实体（任务、冰箱食材、买菜项、饭局、菜谱），一律建模为独立一等关系表。
+
+迁移 `0004` 保留历史打卡，新增补满前的次数和操作去重记录。升级时先更新服务端，再更新网页及 Android 客户端。旧版整条 `PUT` 与现有日志不一致时会返回 409。
+
+习惯操作按发生顺序单独排队。每日 `PATCH` 带 `day`、`action` 和可重试的 `operationId`，动作包括 `increment`、`clear`、`fill`、`undoFill`。服务端在一个 SQLite 写事务中读取当前次数、应用动作并登记操作编号。客户端用该习惯最后一次写入的响应校准进度。删除时传入 `operationId`，撤销时用 `PUT` 的 `restoreOf` 匹配本次删除。已删除习惯的打卡返回 `404 HABIT_DELETED`。
 
 <a id="access"></a>
 ### 4.5 主理人鉴权和按场次分享

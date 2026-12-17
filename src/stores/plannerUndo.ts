@@ -11,7 +11,7 @@ export type PlannerUndo =
   | { kind: "edit"; changes: TaskChange[] }
   | { kind: "deleteTask"; task: Task; index: number }
   | { kind: "deleteList"; list: TaskList; index: number; changes: TaskChange[] }
-  | { kind: "deleteHabit"; habit: Habit; index: number };
+  | { kind: "deleteHabit"; habit: Habit; operationId: string };
 
 // Compare the normalized records so implicit edits (e.g. clearing a time
 // when removing a date) are also persisted and reversible.

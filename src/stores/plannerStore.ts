@@ -24,6 +24,7 @@ import {
   PASTEL_ORDER,
   type CalendarView,
   type Habit,
+  type HabitDayChange,
   type PastelKey,
   type PlannerSnapshotCache,
   type Task,
@@ -318,8 +319,10 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       if (sync) void apiRepository.upsertPlannerTask(restored);
     }
     if (action.kind === "deleteHabit" && !habits.some((h) => h.id === action.habit.id)) {
-      habits = restoreAt(habits, action.habit, action.index);
-      if (sync) void apiRepository.upsertPlannerHabit(action.habit);
+      habits = [...habits, action.habit].sort((a, b) =>
+        (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      );
+      if (sync) void apiRepository.createPlannerHabit(action.habit, action.operationId);
     }
     if (action.kind === "deleteList" && !lists.some((l) => l.id === action.list.id)) {
       lists = restoreAt(lists, action.list, action.index);
@@ -362,6 +365,33 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     return () => undo(action);
   };
 
+  const changeHabitDay = (id: string, day: string, heatmap: boolean) => {
+    const habit = get().habitOf(id);
+    if (!habit || day > todayISO()) return;
+    const log = { ...habit.log };
+    const beforeFill = { ...habit.beforeFill };
+    const count = log[day] ?? 0;
+    const done = count >= habit.target;
+    // Send the user's intent, never a toggle that could invert a newer value.
+    const action: HabitDayChange["action"] = heatmap
+      ? (done ? "undoFill" : "fill")
+      : (done ? "clear" : "increment");
+    if (done) {
+      if (heatmap && beforeFill[day]) log[day] = beforeFill[day];
+      else delete log[day];
+      delete beforeFill[day];
+    } else if (heatmap) {
+      if (count) beforeFill[day] = count;
+      log[day] = habit.target;
+    } else {
+      log[day] = count + 1;
+    }
+    const updated = { ...habit, log, beforeFill, updatedAt: new Date().toISOString() };
+    set({ habits: get().habits.map((h) => h.id === id ? updated : h) });
+    persistPlannerCache(get());
+    if (isAuthed()) void apiRepository.changeHabitDay(id, { day, action, operationId: uid() });
+  };
+
   return {
     initialized: false,
     lists: [],
@@ -382,7 +412,9 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       const tasks = Array.isArray(payload.plannerTasks)
         ? payload.plannerTasks.map((t) => ({ ...t, endDate: t.endDate ?? null }))
         : [];
-      const habits = Array.isArray(payload.plannerHabits) ? payload.plannerHabits : [];
+      const habits = Array.isArray(payload.plannerHabits)
+        ? payload.plannerHabits.map((h, index) => h.order == null ? { ...h, order: index } : h)
+        : [];
       const initialized = Boolean(payload.plannerInitialized ?? true);
       set({ initialized, lists, tasks, habits, ui: reconcileListPrefs(get().ui, lists) });
       persistPlannerCache({ initialized, lists, tasks, habits });
@@ -429,6 +461,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       set((state) => {
         const delta = typeof patch === "function" ? patch(state.ui) : patch;
         const nextUI: UIState = { ...state.ui, ...delta };
+        if (delta.habitDate) nextUI.hmMonth = delta.habitDate.slice(0, 7);
         persistPlannerUi(nextUI);
         return {
           ui: nextUI,
@@ -765,62 +798,27 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         ...h,
         id: uid(),
         log: {},
-        order: get().habits.length,
+        order: get().habits.reduce((next, item) => Math.max(next, (item.order ?? 0) + 1), 0),
         updatedAt: new Date().toISOString(),
       };
       const nextHabits = [...get().habits, created];
       set({ habits: nextHabits });
       persistPlannerCache({ ...get(), habits: nextHabits });
       if (isAuthed()) {
-        void apiRepository.upsertPlannerHabit(created);
+        void apiRepository.createPlannerHabit(created);
       }
       toast(`加上了习惯「${created.name}」`);
       return created;
     },
 
-    toggleHabitCheck: (habitId, ds) => {
-      let updated: Habit | null = null;
-      const nextHabits = get().habits.map((h) => {
-        if (h.id !== habitId) return h;
-        const v = h.log[ds] || 0;
-        const next = h.target === 1 ? (v ? 0 : 1) : v >= h.target ? 0 : v + 1;
-        const log = { ...h.log };
-        if (next > 0) log[ds] = next;
-        else delete log[ds];
-        updated = { ...h, log, updatedAt: new Date().toISOString() };
-        return updated;
-      });
-      if (!updated) return;
-      set({ habits: nextHabits });
-      persistPlannerCache({ ...get(), habits: nextHabits });
-      if (isAuthed()) {
-        void apiRepository.upsertPlannerHabit(updated);
-      }
-    },
-
-    toggleHabitHeatmapDay: (habitId, ds) => {
-      let updated: Habit | null = null;
-      const nextHabits = get().habits.map((h) => {
-        if (h.id !== habitId) return h;
-        const done = (h.log[ds] || 0) >= h.target;
-        const log = { ...h.log };
-        if (done) delete log[ds];
-        else log[ds] = h.target;
-        updated = { ...h, log, updatedAt: new Date().toISOString() };
-        return updated;
-      });
-      if (!updated) return;
-      set({ habits: nextHabits });
-      persistPlannerCache({ ...get(), habits: nextHabits });
-      if (isAuthed()) {
-        void apiRepository.upsertPlannerHabit(updated);
-      }
-    },
+    toggleHabitCheck: (habitId, ds) => changeHabitDay(habitId, ds, false),
+    toggleHabitHeatmapDay: (habitId, ds) => changeHabitDay(habitId, ds, true),
 
     deleteHabit: (habitId) => {
       const target = get().habits.find((h) => h.id === habitId);
       if (!target) return;
-      const onUndo = captureUndo({ kind: "deleteHabit", habit: target, index: get().habits.indexOf(target) });
+      const operationId = uid();
+      const onUndo = captureUndo({ kind: "deleteHabit", habit: target, operationId });
       const nextHabits = get().habits.filter((h) => h.id !== habitId);
       set((state) => ({
         habits: nextHabits,
@@ -831,7 +829,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       }));
       persistPlannerCache({ ...get(), habits: nextHabits });
       if (isAuthed()) {
-        void apiRepository.deletePlannerHabit(habitId);
+        void apiRepository.deletePlannerHabit(habitId, operationId);
       }
       const msg = `删除了习惯「${target.name}」`;
       get().announce(msg);
@@ -856,6 +854,23 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       }
     },
   };
+});
+
+// The last queued write for this habit returns all days, including other devices' edits.
+apiRepository.setHabitSyncHandler((id, current, conflict) => {
+  const state = plannerStoreApi.getState();
+  if (!state.habitOf(id)) return;
+  const habits = current
+    ? state.habits.map((h) => h.id === id ? current : h)
+    : state.habits.filter((h) => h.id !== id);
+  const ui = !current && state.ui.habitSel === id ? { ...state.ui, habitSel: null } : state.ui;
+  plannerStoreApi.setState({ habits, ui });
+  persistPlannerCache(plannerStoreApi.getState());
+  if (conflict) {
+    const message = current ? "打卡记录已变更，已同步最新进度" : "这项习惯已在其他设备删除，未保存本次打卡";
+    state.announce(message);
+    toast(message, "error");
+  }
 });
 
 // A newer edit on another device may invalidate an optimistic undo.

@@ -151,6 +151,107 @@ afterEach(() => {
 });
 
 describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
+  it("keeps individual offline habit actions and applies the final server counts", async () => {
+    const { td, habits } = seedHydratedPlanner();
+    const yesterday = addDaysISO(td, -1);
+    storage.setAuthToken("test");
+    const store = usePlannerStore.getState();
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    store.toggleHabitCheck("h-water", td);
+    store.toggleHabitCheck("h-water", td);
+    store.toggleHabitHeatmapDay("h-water", yesterday);
+    await apiRepository.flushQueue();
+    const queued = await storage.getSyncQueue();
+    expect(queued.map(({ method, body }) => [method, body])).toEqual([
+      ["PATCH", { day: td, action: "increment", operationId: expect.any(String) }],
+      ["PATCH", { day: td, action: "increment", operationId: expect.any(String) }],
+      ["PATCH", { day: yesterday, action: "fill", operationId: expect.any(String) }],
+    ]);
+    expect(new Set(queued.map((item) => (item.body as { operationId: string }).operationId)).size).toBe(3);
+    const serverLog = { [td]: 6, [yesterday]: 8, [addDaysISO(td, -2)]: 8 };
+    globalThis.fetch = vi.fn(async () => {
+      expect(store.habitOf("h-water")?.log).toEqual({ [td]: 5, [yesterday]: 8 });
+      return Response.json({ habit: { ...habits[1], log: serverLog } });
+    });
+    await apiRepository.flushQueue();
+    expect(store.habitOf("h-water")?.log).toEqual(serverLog);
+    expect(await storage.getSyncQueue()).toEqual([]);
+  });
+
+  it("closes stale habit details and drops the cached card when another device deleted it", async () => {
+    const { td } = seedHydratedPlanner();
+    storage.setAuthToken("test");
+    const store = usePlannerStore.getState();
+    store.setUI({ habitSel: "h-water" });
+    globalThis.fetch = vi.fn(async () => Response.json({ code: "HABIT_DELETED" }, { status: 404 }));
+    store.toggleHabitCheck("h-water", td);
+    await apiRepository.flushQueue();
+    expect(store.habitOf("h-water")).toBeNull();
+    expect(usePlannerStore.getState().ui.habitSel).toBeNull();
+    expect((await storage.getPlannerSnapshot())?.habits.map((h) => h.id)).toEqual(["h-sleep"]);
+  });
+
+  it("does not overwrite a completed check-in with an older foreground snapshot", async () => {
+    const { td, habits } = seedHydratedPlanner();
+    storage.setAuthToken("test");
+    const store = usePlannerStore.getState();
+    const auth = useAuthStore.getState();
+    const latest = { ...habits[1], log: { [td]: 4 } };
+    globalThis.fetch = vi.fn(async () => Response.json({ habit: latest }));
+    vi.spyOn(apiRepository, "fetchSnapshot").mockImplementation(async () => {
+      store.toggleHabitCheck("h-water", td);
+      await apiRepository.flushQueue();
+      return { plannerHabits: habits } as Awaited<ReturnType<typeof apiRepository.fetchSnapshot>>;
+    });
+    const hydrate = vi.fn();
+    useAuthStore.setState({ hydrateFromSnapshot: hydrate });
+    try {
+      await auth.refreshSnapshot();
+      expect(hydrate).toHaveBeenCalledWith({ plannerHabits: [store.habitOf("h-sleep"), latest] });
+    } finally {
+      useAuthStore.setState({ hydrateFromSnapshot: auth.hydrateFromSnapshot });
+    }
+  });
+
+  it("restores a partial heatmap count after reload and distinguishes an explicit reset", async () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    store.toggleHabitHeatmapDay("h-water", td);
+    expect(store.habitOf("h-water")?.log[td]).toBe(8);
+    store.resetStore();
+    await store.loadCached();
+    store.toggleHabitHeatmapDay("h-water", td);
+    expect(store.habitOf("h-water")?.log[td]).toBe(3);
+    store.toggleHabitHeatmapDay("h-water", td);
+    store.toggleHabitCheck("h-water", td);
+    store.toggleHabitHeatmapDay("h-water", td);
+    store.toggleHabitHeatmapDay("h-water", td);
+    store.toggleHabitCheck("h-water", addDaysISO(td, 1));
+    expect(store.habitOf("h-water")?.log).toEqual({});
+  });
+
+  it("keeps original habit ordering when restoring two deletes in notification order", () => {
+    const { habits } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const third = store.addHabit({ ...habits[0], name: "散步" });
+    store.deleteHabit("h-water");
+    store.deleteHabit("h-sleep");
+    const [one, two] = useToastStore.getState().toasts.slice(-2);
+    one.onUndo!();
+    two.onUndo!();
+    expect(usePlannerStore.getState().habits.map((h) => h.id)).toEqual(["h-sleep", "h-water", third.id]);
+  });
+
+  it("follows the selected week across months and labels heatmap progress with counts", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    store.setUI({ habitSel: "h-water", habitDate: "2025-12-31" });
+    expect(usePlannerStore.getState().ui.hmMonth).toBe("2025-12");
+    store.setUI({ habitDate: td });
+    expect(usePlannerStore.getState().ui.hmMonth).toBe(td.slice(0, 7));
+    expect(renderTasks("/habits")).toContain("未完成，3/8杯");
+  });
+
   it("enqueues cloud mutations for multi-day update, moveLateToToday, habit checks, list delete, and habit undo", async () => {
     const { td } = seedHydratedPlanner();
     storage.setAuthToken("ths_phase3_token");

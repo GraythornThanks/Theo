@@ -4,7 +4,29 @@ import re
 import sqlite3
 from pathlib import Path
 
+from alembic import command
+
+from app.db import build_alembic_config
 from tests.conftest import bootstrap_owner, make_client
+
+
+def test_habit_upgrade_preserves_existing_days(tmp_path: Path):
+    path = tmp_path / "theo.db"
+    command.upgrade(build_alembic_config(f"sqlite:///{path}"), "0003")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO users (id,username,role,password_salt,password_hash,planner_initialized,created_at,updated_at) "
+            "VALUES ('owner','habit_owner','owner','','',1,'2026-01-01','2026-01-01')"
+        )
+        db.execute(
+            "INSERT INTO planner_habits (user_id,id,name,emoji,pastel,target,unit,note,logs,sort_order,updated_at) "
+            "VALUES ('owner','water','喝水','💧','ice',4,'杯','',?,0,'2026-01-01')",
+            ('{"2026-01-01":2}',),
+        )
+    command.upgrade(build_alembic_config(f"sqlite:///{path}"), "head")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT logs, before_fill FROM planner_habits").fetchone() == ('{"2026-01-01":2}', None)
+        assert db.execute("SELECT COUNT(*) FROM planner_habit_operations").fetchone() == (0,)
 
 
 def test_alembic_schema_wal_pragmas_and_first_run_bootstrap(tmp_path: Path):

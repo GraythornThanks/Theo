@@ -7,7 +7,7 @@ from .kitchen import (
     RecipeTagRecord,
     ShoppingItemRecord,
 )
-from .planner import PlannerHabit, PlannerList, PlannerTask
+from .planner import PlannerHabit, PlannerHabitOperation, PlannerList, PlannerTask
 
 __all__ = [
     "User",
@@ -16,6 +16,7 @@ __all__ = [
     "PlannerList",
     "PlannerTask",
     "PlannerHabit",
+    "PlannerHabitOperation",
     "RecipeRecord",
     "RecipeTagRecord",
     "MealEventRecord",

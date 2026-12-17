@@ -649,13 +649,16 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
   const dayCells = Array.from({ length: dim }, (_, idx) => {
     const d = idx + 1;
     const ds = `${y}-${pad(mo)}-${pad(d)}`;
-    const frac = Math.min(1, (habit.log[ds] || 0) / habit.target);
+    const count = habit.log[ds] ?? 0;
+    const frac = Math.min(1, count / habit.target);
     const future = ds > td;
     if (!future) {
       elapsed++;
       if (frac >= 1) doneN++;
     }
-    return { d, ds, frac, future, isToday: ds === td };
+    const progress = habit.target > 1 ? `，${count}/${habit.target}${habit.unit || "次"}` : "";
+    const label = `${mo}月${d}日，${frac >= 1 ? "已完成" : "未完成"}${progress}`;
+    return { d, ds, frac, label, future, isToday: ds === td };
   });
 
   const st = habitStreak(habit);
@@ -713,7 +716,7 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
 
       <div className="p-5 space-y-5">
         <div>
-          <h2 className="text-[22px] leading-tight text-foreground">
+          <h2 className="text-[22px] leading-tight text-foreground [overflow-wrap:anywhere]">
             <span className="font-semibold">{habit.name}</span>
             {habit.target > 1 && (
               <span className="font-light text-muted-foreground ml-1.5 text-[16px]">
@@ -722,7 +725,7 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
             )}
           </h2>
           {habit.note && (
-            <p className="mt-1 text-[13.5px] text-muted-foreground">{habit.note}</p>
+            <p className="mt-1 text-[13.5px] text-muted-foreground [overflow-wrap:anywhere]">{habit.note}</p>
           )}
         </div>
 
@@ -800,7 +803,11 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
                 key={c.ds}
                 type="button"
                 disabled={c.future}
-                aria-label={`${mo}月${c.d}日，${c.frac >= 1 ? "已完成" : "未完成"}`}
+                aria-label={c.label}
+                title={c.label}
+                style={c.frac > 0 && c.frac < 1 ? {
+                  backgroundColor: `color-mix(in srgb, var(--primary) ${12 + 48 * c.frac}%, var(--muted))`,
+                } : undefined}
                 onClick={() => toggleHabitHeatmapDay(habit.id, c.ds)}
                 className={cn(
                   "aspect-square rounded-[5px] text-[12px] tabular-nums transition-all cursor-pointer",
@@ -818,7 +825,9 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
             ))}
           </div>
           <p className="text-[12px] text-muted-foreground">
-            点击任意过去日期可补打卡或撤销。
+            {habit.target > 1
+              ? "点日期补满当天目标，再点可恢复补卡前的次数。"
+              : "点日期补打卡，再点取消。"}
           </p>
         </div>
       </div>

@@ -174,18 +174,20 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   // Capacitor Android hardware back button handling
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    let backHandle: { remove: () => Promise<void> } | null = null;
-    void CapApp.addListener("backButton", ({ canGoBack }) => {
+    const backHandle = CapApp.addListener("backButton", ({ canGoBack }) => {
+      // Let Radix dismiss only its top layer, including a dialog over a sheet.
+      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+        return;
+      }
       if (canGoBack) {
         navigate(-1);
       } else {
         void CapApp.exitApp();
       }
-    }).then((h) => {
-      backHandle = h;
     });
     return () => {
-      void backHandle?.remove();
+      void backHandle.then((handle) => handle.remove());
     };
   }, [navigate]);
 

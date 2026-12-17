@@ -43,7 +43,7 @@ Theo/
 │   ├── pages/              # planner/, kitchen/, public/ (LoginPage, lazy InvitePage), settings/
 │   └── __tests__/          # Vitest 双域单测与 SSR 渲染验收
 ├── server/                 # FastAPI + SQLModel + Alembic + SQLite WAL (uv 管理)
-│   ├── alembic/            # 12 张规范化领域表迁移脚本
+│   ├── alembic/            # 领域表和同步记录的迁移脚本
 │   ├── app/                # models/, schemas/, routers/, seed.py, services.py, security.py
 │   └── tests/              # pytest + httpx 后端 API、迁移与零信任隔离测试
 ├── public/                 # PWA 图标资源
