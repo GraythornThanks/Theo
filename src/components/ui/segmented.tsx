@@ -46,11 +46,11 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[6px] bg-card shadow-[var(--shadow-card)] transition-all duration-150 cursor-pointer whitespace-nowrap",
+              "touch-target inline-flex items-center justify-center gap-1.5 rounded-[6px] bg-card transition-all duration-150 cursor-pointer whitespace-nowrap",
               size === "sm" ? "h-8 px-2.5 text-[12.5px]" : "h-9 px-3 text-[13.5px]",
               active
-                ? "shadow-[inset_0_0_0_1.5px_var(--ic-ink)] font-semibold text-foreground"
-                : "font-medium text-muted-foreground hover:text-foreground",
+                ? "ic-selected font-semibold text-foreground"
+                : "shadow-[var(--shadow-card)] font-medium text-muted-foreground hover:text-foreground",
               opt.className
             )}
           >

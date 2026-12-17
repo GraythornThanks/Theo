@@ -4,6 +4,7 @@ import { useDroppable } from "@dnd-kit/core";
 import {
   ArrowUpDown,
   Calendar,
+  Check,
   ChevronDown,
   FileText,
   Flag,
@@ -120,7 +121,7 @@ function DraggableTaskRow({
     <li
       ref={setNodeRef}
       className={cn(
-        "group flex items-center gap-2.5 min-h-[52px] px-3 py-2 rounded-[8px] bg-card shadow-[var(--shadow-card)] transition-all",
+        "group flex items-center gap-2.5 min-h-[52px] px-3 py-2 rounded-[8px] bg-card shadow-[var(--shadow-card)] transition-all pointer-coarse:gap-0 pointer-coarse:pl-0 pointer-coarse:pr-1",
         selected && "ic-selected",
         isDragging && "opacity-40"
       )}
@@ -129,9 +130,10 @@ function DraggableTaskRow({
         title={task.title}
         attributes={attributes}
         listeners={listeners}
-        className="opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
+        className="touch-target opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
       />
       <TaskCheckbox
+        className="touch-target"
         checked={task.done}
         priority={task.pri}
         aria-label={`${task.done ? "标记为未完成" : "完成"}：${task.title}`}
@@ -140,7 +142,7 @@ function DraggableTaskRow({
       <button
         type="button"
         onClick={onSelect}
-        className="min-w-0 flex-1 text-left cursor-pointer py-0.5"
+        className="min-w-0 flex-1 text-left cursor-pointer py-0.5 pointer-coarse:min-h-11"
       >
         <div
           className={cn(
@@ -235,12 +237,12 @@ function DroppableListSection({
         isOver && "drop-highlight p-2 -m-2"
       )}
     >
-      <div className="flex items-center gap-2 mb-2.5 px-0.5">
+      <div className="flex items-center gap-2 mb-2.5 px-0.5 pointer-coarse:mb-1">
         <button
           type="button"
           aria-expanded={!collapsed}
           onClick={onToggleCollapse}
-          className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground hover:opacity-80 cursor-pointer"
+          className="touch-target inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground hover:opacity-80 cursor-pointer"
         >
           <ChevronDown
             className={cn(
@@ -263,7 +265,7 @@ function DroppableListSection({
           <button
             type="button"
             onClick={group.action.onClick}
-            className="ml-auto rounded-[6px] px-2.5 py-1 text-[13px] font-medium text-foreground hover:bg-card cursor-pointer"
+            className="touch-target ml-auto rounded-[6px] px-2.5 py-1 text-[13px] font-medium text-foreground hover:bg-card cursor-pointer"
           >
             {group.action.label}
           </button>
@@ -296,7 +298,7 @@ function DraggableKanbanCard({
     <li
       ref={setNodeRef}
       className={cn(
-        "rounded-[8px] bg-card p-2.5 shadow-[var(--shadow-card)] flex items-start gap-2 transition-all",
+        "rounded-[8px] bg-card p-2.5 shadow-[var(--shadow-card)] flex items-start gap-2 transition-all pointer-coarse:items-center pointer-coarse:gap-0 pointer-coarse:p-1",
         selected && "ic-selected",
         isDragging && "opacity-40"
       )}
@@ -305,13 +307,14 @@ function DraggableKanbanCard({
         size="sm"
         checked={task.done}
         priority={task.pri}
-        className="mt-0.5"
+        aria-label={`${task.done ? "标记为未完成" : "完成"}：${task.title}`}
+        className="touch-target mt-0.5 pointer-coarse:mt-0"
         onCheckedChange={onToggle}
       />
       <button
         type="button"
         onClick={onSelect}
-        className="min-w-0 flex-1 text-left cursor-pointer space-y-1"
+        className="min-w-0 flex-1 text-left cursor-pointer space-y-1 pointer-coarse:min-h-11"
       >
         <div className="text-[14px] font-medium text-foreground leading-snug">
           {task.title || "未命名任务"}
@@ -331,7 +334,7 @@ function DraggableKanbanCard({
         title={task.title}
         attributes={attributes}
         listeners={listeners}
-        className="mt-0.5"
+        className="touch-target mt-0.5 pointer-coarse:mt-0"
       />
     </li>
   );
@@ -376,7 +379,7 @@ function DroppableKanbanColumn({
     <section
       ref={setNodeRef}
       className={cn(
-        "kanban-column w-[280px] shrink-0 rounded-[8px] p-3 space-y-2.5 transition-shadow",
+        "kanban-column w-[min(280px,78vw)] shrink-0 rounded-[8px] p-3 space-y-2.5 transition-shadow",
         `pastel-${pastel}`,
         isOver && "ic-selected"
       )}
@@ -411,7 +414,7 @@ function DroppableKanbanColumn({
         }}
         placeholder="+ 添加任务"
         aria-label={`添加任务到${group.title}`}
-        className="w-full h-9 rounded-[6px] bg-card/75 px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:bg-card focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
+        className="touch-target w-full h-9 rounded-[6px] bg-card/75 px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:bg-card focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
       />
     </section>
   );
@@ -431,24 +434,31 @@ export function TasksPage() {
   const moveLateToToday = usePlannerStore((s) => s.moveLateToToday);
   const addSection = usePlannerStore((s) => s.addSection);
   const deleteList = usePlannerStore((s) => s.deleteList);
+  const dragging = usePlannerStore((s) => Boolean(s.activeDragTaskId));
 
   const [quickInput, setQuickInput] = useState("");
   const [colDrafts, setColDrafts] = useState<Record<string, string>>({});
   const [newSecName, setNewSecName] = useState("");
 
   const paramView = searchParams.get("view");
-  const effectiveView =
-    ui.view === "search" && ui.search.trim() ? "search" : paramView || ui.view;
+  const searching = ui.view === "search" && Boolean(ui.search.trim());
+  const requestedView = searching ? "search" : paramView || ui.view;
+  const wantsList = requestedView.startsWith("list:");
+  const activeList = wantsList ? lists.find((l) => l.id === requestedView.slice(5)) : null;
+  const effectiveView = wantsList && !activeList ? "inbox" : requestedView;
 
   // Keep store ui.view synchronized with ?view= query param
   useEffect(() => {
-    if (ui.view === "search" && ui.search.trim()) return;
-    if (paramView && paramView !== ui.view) {
-      setUI({ view: paramView });
+    if (searching) return;
+    if (paramView && paramView !== effectiveView) {
+      navigate("/tasks?view=inbox", { replace: true });
+    }
+    if (effectiveView !== ui.view) {
+      setUI({ view: effectiveView });
     } else if (!paramView && ui.view === "search") {
       setUI({ view: ui.prevView || "today", search: "" });
     }
-  }, [paramView, ui.view, ui.search, ui.prevView, setUI]);
+  }, [paramView, effectiveView, searching, ui.view, ui.prevView, setUI, navigate]);
 
   const td = todayISO();
   const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
@@ -475,32 +485,48 @@ export function TasksPage() {
     });
 
     if (v === "today") {
+      // Use exactly the tasks shown below, including overdue work but never
+      // counting a multi-day task completed on a previous day a second time.
+      const current = openTasks.filter((t) => coversDate(t, td));
+      const completed = doneTasks.filter((t) => t.doneAt === td);
+      const total = current.length + lateTasks.length + completed.length;
+      const summary = [
+        completed.length && `已完成 ${completed.length} 件`,
+        current.length && `${current.length} 件进行中`,
+        lateTasks.length && `${lateTasks.length} 件逾期待处理`,
+      ].filter(Boolean).join("，");
       return {
-        hero: true,
+        todayStats: {
+          pct: total ? Math.floor((completed.length / total) * 100) : 0,
+          label: !total
+            ? "今天还没有安排"
+            : completed.length === total
+              ? `今天的 ${total} 件都完成了`
+              : summary,
+        },
         bold: "今日",
         light: "安排",
         hideToday: true,
         showList: true,
         sortable: true,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: { date: td } as QuickContext,
-        placeholder: "添加到「今天」，如：明天 持续3天 接口联调 #发布 !高",
+        placeholder: "添加今天的任务，如 9点买菜",
         groups: [
           lateGroup,
           {
             key: "today",
             title: "今天进行中",
-            tasks: openTasks.filter((t) => coversDate(t, td)),
-            always: true,
+            tasks: current,
+            always: total === 0 || dragging,
             dropDate: td,
-            empty:
-              "今天还空着。在上面写下一件想做的事，或输入「明天 持续3天」创建跨日任务。",
+            empty: dragging
+              ? "拖到这里，安排到今天"
+              : "在上方写下第一件事。输入「整理衣柜 持续3天」可以创建跨日任务。",
           },
           {
             key: "done-today",
             title: "今天完成的",
-            tasks: doneTasks.filter((t) => t.doneAt === td),
+            tasks: completed,
             done: true,
             defaultCollapsed: false,
           },
@@ -525,16 +551,13 @@ export function TasksPage() {
         });
       }
       return {
-        hero: false,
         bold: "最近 7 天",
         light: "日程",
         hideToday: false,
         showList: true,
         sortable: true,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: { date: td } as QuickContext,
-        placeholder: "添加任务，如：周六 9点 去菜市场 #采购",
+        placeholder: "添加任务，如 周六 9点买菜",
         groups: gs,
       };
     }
@@ -542,16 +565,13 @@ export function TasksPage() {
     if (v === "inbox") {
       const inb = openTasks.filter((t) => t.list === "inbox");
       return {
-        hero: false,
         bold: "收集箱",
         light: "待整理",
         hideToday: false,
         showList: false,
         sortable: true,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: { list: "inbox" } as QuickContext,
-        placeholder: "先记下来，之后再拖进清单或时间线排期",
+        placeholder: "先记下来，稍后安排",
         groups: [
           {
             key: "inb:nodate",
@@ -570,8 +590,8 @@ export function TasksPage() {
       };
     }
 
-    if (v.startsWith("list:")) {
-      const l = listOf(v.slice(5));
+    if (activeList) {
+      const l = activeList;
       const lt = openTasks.filter((t) => t.list === l.id);
       const gs: TaskGroup[] = l.sections.map((sec) => ({
         key: `sec:${l.id}:${sec}`,
@@ -596,7 +616,6 @@ export function TasksPage() {
       }
       gs.push(doneGroup(doneTasks.filter((t) => t.list === l.id), l.id));
       return {
-        hero: false,
         bold: l.name,
         light: "",
         emoji: l.emoji,
@@ -604,10 +623,8 @@ export function TasksPage() {
         hideToday: false,
         showList: false,
         sortable: true,
-        kanban: true,
-        list: l.id !== "inbox" ? l : null,
         ctx: { list: l.id, section: l.sections[0] ?? null } as QuickContext,
-        placeholder: `添加到「${l.name}」，支持「12月15日-18日」跨日语法`,
+        placeholder: "添加任务到此清单",
         groups: gs,
       };
     }
@@ -622,15 +639,12 @@ export function TasksPage() {
         tasks: matched.filter((t) => t.list === l.id),
       }));
       return {
-        hero: false,
         bold: f.name,
         light: "筛选",
         emoji: f.emoji,
         hideToday: false,
         showList: false,
         sortable: true,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: f.ctx(),
         placeholder: "添加任务",
         groups: gs,
@@ -640,16 +654,13 @@ export function TasksPage() {
     if (v.startsWith("tag:")) {
       const tag = v.slice(4);
       return {
-        hero: false,
         bold: `#${tag}`,
         light: "",
         hideToday: false,
         showList: true,
         sortable: true,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: { tags: [tag] } as QuickContext,
-        placeholder: `添加带 #${tag} 的任务`,
+        placeholder: "添加任务并沿用此标签",
         groups: [
           {
             key: `tag:${tag}`,
@@ -673,14 +684,11 @@ export function TasksPage() {
       }
       const keys = Object.keys(byDay).sort().reverse();
       return {
-        hero: false,
         bold: "已完成",
         light: "记录",
         hideToday: false,
         showList: true,
         sortable: false,
-        kanban: false,
-        list: null as TaskList | null,
         ctx: null,
         placeholder: "",
         groups: keys.map((k) => ({
@@ -700,14 +708,11 @@ export function TasksPage() {
       t.items.some((i) => i.text.toLowerCase().includes(q)) ||
       t.tags.some((g) => g.toLowerCase().includes(q));
     return {
-      hero: false,
       bold: "搜索",
       light: `「${ui.search.trim()}」`,
       hideToday: false,
       showList: true,
       sortable: true,
-      kanban: false,
-      list: null as TaskList | null,
       ctx: null,
       placeholder: "",
       groups: [
@@ -720,7 +725,7 @@ export function TasksPage() {
         },
       ] as TaskGroup[],
     };
-  }, [effectiveView, ui.search, lists, openTasks, doneTasks, td, listOf, moveLateToToday]);
+  }, [effectiveView, activeList, ui.search, lists, openTasks, doneTasks, td, moveLateToToday, dragging]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -728,7 +733,7 @@ export function TasksPage() {
     }
   }, [viewInfo.bold, viewInfo.light]);
 
-  const mode = viewInfo.kanban ? ui.listMode[effectiveView] || "list" : "list";
+  const boardList = ui.listMode[effectiveView] === "kanban" ? activeList : null;
   const quickPreview = useMemo(() => {
     if (!quickInput.trim() || !viewInfo.ctx) return null;
     return parseQuick(quickInput.trim(), viewInfo.ctx);
@@ -741,17 +746,7 @@ export function TasksPage() {
     }
   };
 
-  const todayStats = useMemo(() => {
-    const todays = tasks.filter(
-      (t) => coversDate(t, td) || (t.done && t.doneAt === td)
-    );
-    const doneN = todays.filter((t) => t.done).length;
-    const total = todays.length;
-    const left = total - doneN;
-    const pct = total ? Math.round((doneN / total) * 100) : 0;
-    return { doneN, total, left, pct };
-  }, [tasks, td]);
-
+  const todayStats = viewInfo.todayStats;
   const now = new Date();
   const lu = lunar(now);
 
@@ -759,12 +754,12 @@ export function TasksPage() {
     <div className="h-full overflow-y-auto safe-scroll-pad">
       <div
         className={cn(
-          "mx-auto px-4 sm:px-7 py-5 sm:py-6 pb-32 md:pb-20",
-          mode === "kanban" ? "max-w-none pb-4" : "max-w-[820px]"
+          "mx-auto px-4 sm:px-7 pt-5 sm:pt-6",
+          !boardList && "max-w-[820px] pb-32 md:pb-20"
         )}
       >
         {/* Header: Today Hero Card vs Standard Screen Header */}
-        {viewInfo.hero ? (
+        {todayStats ? (
           <Card className="p-5 sm:p-[22px] mb-5">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1 space-y-2.5">
@@ -772,7 +767,7 @@ export function TasksPage() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="md:hidden"
+                    className="touch-target pointer-coarse:-ml-3 md:hidden"
                     aria-label="打开清单导航"
                     onClick={() => setMobileDrawerOpen(true)}
                   >
@@ -789,6 +784,7 @@ export function TasksPage() {
                   <div
                     role="progressbar"
                     aria-label="今天任务完成进度"
+                    aria-valuetext={todayStats.label}
                     aria-valuenow={todayStats.pct}
                     aria-valuemin={0}
                     aria-valuemax={100}
@@ -800,11 +796,7 @@ export function TasksPage() {
                     />
                   </div>
                   <div className="text-[13px] text-muted-foreground tabular-nums">
-                    {todayStats.total === 0
-                      ? "今天还没有安排"
-                      : todayStats.left > 0
-                        ? `已完成 ${todayStats.doneN} 件，还有 ${todayStats.left} 件进行中`
-                        : `今天的 ${todayStats.total} 件都完成了`}
+                    {todayStats.label}
                   </div>
                 </div>
               </div>
@@ -815,17 +807,18 @@ export function TasksPage() {
             </div>
           </Card>
         ) : (
-          <header className="flex flex-wrap items-center gap-3 mb-5">
+          <header className="flex flex-wrap items-center gap-2 max-[360px]:gap-x-1 sm:gap-3 mb-5">
             <Button
               variant="ghost"
               size="icon-sm"
-              className="md:hidden"
+              className="touch-target pointer-coarse:-ml-2 md:hidden"
               aria-label="打开清单导航"
               onClick={() => setMobileDrawerOpen(true)}
             >
               <Menu className="h-5 w-5" />
             </Button>
             <ScreenTitle
+              className="max-sm:flex-1 max-[360px]:gap-1.5"
               bold={viewInfo.bold}
               light={viewInfo.light}
               icon={
@@ -844,13 +837,13 @@ export function TasksPage() {
               }
             />
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {viewInfo.list && (
-                <>
+            <div className="max-sm:contents ml-auto flex flex-wrap items-center gap-2">
+              {activeList && (
+                <div className="flex items-center gap-2 max-sm:order-last max-sm:basis-full max-sm:justify-between">
                   <SegmentedControl<"list" | "kanban">
                     ariaLabel="显示方式"
                     size="sm"
-                    value={mode}
+                    value={boardList ? "kanban" : "list"}
                     onChange={(val) =>
                       setUI((prev) => ({
                         listMode: { ...prev.listMode, [effectiveView]: val },
@@ -872,9 +865,10 @@ export function TasksPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="touch-target"
                     title="在日历时间线按该清单分组查看跨日排期"
                     onClick={() => {
-                      const targetId = viewInfo.list!.id;
+                      const targetId = activeList.id;
                       setUI({ calView: "timeline", tlScope: targetId, sel: null });
                       navigate(
                         `/calendar?view=timeline&scope=${encodeURIComponent(targetId)}`
@@ -884,7 +878,7 @@ export function TasksPage() {
                     <GanttChart className="h-3.5 w-3.5 text-primary" />
                     <span>时间线查看</span>
                   </Button>
-                </>
+                </div>
               )}
 
               {viewInfo.sortable && (
@@ -893,7 +887,7 @@ export function TasksPage() {
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="touch-target h-8 w-8"
                       aria-label="排序方式"
                       title="排序方式"
                     >
@@ -911,22 +905,23 @@ export function TasksPage() {
                       <DropdownMenuItem
                         key={k}
                         onSelect={() => setUI({ sort: k })}
-                        className={cn(ui.sort === k && "font-semibold")}
+                        className={cn("touch-target", ui.sort === k && "font-semibold")}
                       >
                         {label}
+                        {ui.sort === k && <Check className="ml-auto h-4 w-4" aria-label="已选中" />}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
 
-              {viewInfo.list && (
+              {activeList && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="touch-target h-8 w-8"
                       aria-label="清单操作"
                       title="清单操作"
                     >
@@ -936,10 +931,10 @@ export function TasksPage() {
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
                       onSelect={() => {
-                        deleteList(viewInfo.list!.id);
-                        navigate("/tasks", { replace: true });
+                        deleteList(activeList.id);
+                        navigate("/tasks?view=inbox", { replace: true });
                       }}
-                      className="text-destructive focus:text-destructive"
+                      className="touch-target text-destructive focus:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span>删除此清单</span>
@@ -953,8 +948,8 @@ export function TasksPage() {
 
         {/* Quick Add Bar */}
         {viewInfo.ctx && (
-          <div className="mb-5">
-            <div className="flex items-center gap-2.5 h-12 px-4 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow">
+          <div className="mb-5 pointer-coarse:mb-3">
+            <div className="flex items-center gap-2.5 min-h-12 px-4 py-1 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow pointer-coarse:pr-1 pointer-coarse:pl-3">
               <Plus className="h-4 w-4 text-primary shrink-0" strokeWidth={2.4} />
               <input
                 id="rike-quick"
@@ -970,10 +965,10 @@ export function TasksPage() {
                 }}
                 placeholder={viewInfo.placeholder}
                 aria-label="快速添加任务"
-                className="flex-1 min-w-0 bg-transparent text-[15px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none"
+                className="touch-target flex-1 min-w-0 bg-transparent text-[15px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none!"
               />
               {quickInput.trim() ? (
-                <Button size="sm" onClick={submitQuick}>
+                <Button size="sm" className="touch-target" disabled={!quickPreview?.title} onClick={submitQuick}>
                   添加
                 </Button>
               ) : (
@@ -983,7 +978,7 @@ export function TasksPage() {
               )}
             </div>
             {quickPreview && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1 max-sm:gap-1 max-sm:px-0 max-sm:[&>span]:px-1.5 max-sm:[&>span]:text-xs">
                 {quickPreview.date && (
                   <Badge variant="mint">
                     <Calendar className="h-3 w-3" />
@@ -1013,7 +1008,7 @@ export function TasksPage() {
                   {listOf(quickPreview.list).emoji} {listOf(quickPreview.list).name}
                   {quickPreview.section ? ` / ${quickPreview.section}` : ""}
                 </Badge>
-                <span className="text-[12px] text-muted-foreground ml-1">
+                <span className={cn("text-[12px] text-muted-foreground ml-1", quickPreview.title && "hidden md:inline")}>
                   {quickPreview.title ? "回车添加" : "还差任务名"}
                 </span>
               </div>
@@ -1022,8 +1017,8 @@ export function TasksPage() {
         )}
 
         {/* List Mode */}
-        {mode === "list" && (
-          <div className="space-y-6">
+        {!boardList && (
+          <div className="space-y-6 pointer-coarse:space-y-4">
             {viewInfo.groups
               .filter((g) => g.tasks.length > 0 || g.always)
               .map((g) => {
@@ -1093,12 +1088,12 @@ export function TasksPage() {
       </div>
 
       {/* Kanban Board Mode (Custom Lists) */}
-      {mode === "kanban" && viewInfo.list && (
+      {boardList && (
         <div
           role="region"
           aria-label="看板列"
           tabIndex={0}
-          className="flex items-start gap-4 overflow-x-auto px-4 sm:px-7 pb-20"
+          className="task-board flex items-start gap-4 overflow-x-auto px-4 sm:px-7 pb-2 mb-24"
         >
           {viewInfo.groups
             .filter((g) => !g.done)
@@ -1115,7 +1110,7 @@ export function TasksPage() {
                 <DroppableKanbanColumn
                   key={g.key}
                   group={g}
-                  listId={viewInfo.list!.id}
+                  listId={boardList.id}
                   pastel={pastels[idx % pastels.length]}
                   sortedTasks={sortTasks(g.tasks, ui.sort)}
                   selectedTaskId={ui.sel}
@@ -1128,7 +1123,7 @@ export function TasksPage() {
                     const raw = (colDrafts[colKey] || "").trim();
                     if (!raw) return;
                     addTaskFromQuick(raw, {
-                      list: viewInfo.list!.id,
+                      list: boardList.id,
                       section: g.section ?? null,
                     });
                     setColDrafts((prev) => ({ ...prev, [colKey]: "" }));
@@ -1150,13 +1145,13 @@ export function TasksPage() {
                   !e.nativeEvent.isComposing &&
                   newSecName.trim()
                 ) {
-                  addSection(viewInfo.list!.id, newSecName);
+                  addSection(boardList.id, newSecName);
                   setNewSecName("");
                 }
               }}
               placeholder="+ 新分组（回车创建）"
               aria-label="新建分组"
-              className="w-full h-9 rounded-[6px] bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
+              className="touch-target w-full h-9 rounded-[6px] bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
             />
           </div>
         </div>

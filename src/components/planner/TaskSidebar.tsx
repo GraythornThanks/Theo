@@ -49,7 +49,7 @@ function DroppableNavButton({
       aria-current={active ? "page" : undefined}
       onClick={onClick}
       className={cn(
-        "w-full flex items-center gap-2.5 min-h-[38px] px-2.5 py-1.5 rounded-[6px] text-[13.5px] transition-all cursor-pointer text-left",
+        "touch-target w-full flex items-center gap-2.5 min-h-[38px] px-2.5 py-1.5 rounded-[6px] text-[13.5px] transition-all cursor-pointer text-left",
         active
           ? "bg-card text-foreground font-semibold shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
           : "text-foreground/85 font-normal hover:bg-card/80 hover:text-foreground",
@@ -105,8 +105,9 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
       sel: null,
       search: view === "search" ? prev.search : "",
     }));
-    const targetUrl =
-      view === "today" ? "/tasks" : `/tasks?view=${encodeURIComponent(view)}`;
+    // Bare /tasks restores the last view. An explicit selection must win over
+    // the previous route even if React commits the navigation asynchronously.
+    const targetUrl = `/tasks?view=${encodeURIComponent(view)}`;
     navigate(targetUrl, { replace: location.pathname === "/tasks" });
     if (inDrawer) setMobileDrawerOpen(false);
   };
@@ -133,7 +134,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
 
   const navRowClass = (active: boolean) =>
     cn(
-      "w-full flex items-center gap-2.5 min-h-[38px] px-2.5 py-1.5 rounded-[6px] text-[13.5px] transition-all cursor-pointer text-left",
+      "touch-target w-full flex items-center gap-2.5 min-h-[38px] px-2.5 py-1.5 rounded-[6px] text-[13.5px] transition-all cursor-pointer text-left",
       active
         ? "bg-card text-foreground font-semibold shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
         : "text-foreground/85 font-normal hover:bg-card/80 hover:text-foreground"
@@ -205,6 +206,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
         <Button
           variant="ghost"
           size="icon-sm"
+          className="touch-target"
           aria-label="新建清单"
           title="新建清单"
           onClick={() => setDialog("list")}
@@ -289,7 +291,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
                   aria-current={active ? "page" : undefined}
                   onClick={() => selectView(`tag:${tag}`)}
                   className={cn(
-                    "inline-flex items-center rounded-[6px] px-2.5 py-1 text-[12px] transition-shadow cursor-pointer",
+                    "touch-target inline-flex items-center rounded-[6px] px-2.5 py-1 text-[12px] transition-shadow cursor-pointer",
                     active
                       ? "bg-card text-foreground font-semibold shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
                       : "bg-card text-muted-foreground font-medium shadow-[var(--shadow-card)] hover:text-foreground"

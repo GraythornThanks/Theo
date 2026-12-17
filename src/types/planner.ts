@@ -87,7 +87,6 @@ export interface UIState {
   collapsed: Record<string, boolean>;
   sort: SortMode;
   listMode: Record<string, "list" | "kanban">;
-  quadScope: "all" | "week";
   search: string;
   theme: ThemeMode;
 }

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { ChevronLeft, ChevronRight, Menu, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "lucide-react";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
   computeVisibleCalRange,
@@ -21,6 +22,7 @@ import {
   coversDate,
   dateText,
   dayWord,
+  diffDays,
   durText,
   effectiveEndDate,
   endText,
@@ -43,19 +45,23 @@ import { Card } from "@/components/ui/card";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
+import { CALENDAR_VIEWS, useCalendarViews, useChangeCalendarView } from "@/components/planner/useCalendarViews";
 
 const HOUR_H = 48;
 
-const VALID_CAL_VIEWS: readonly CalendarViewMode[] = [
-  "month",
-  "week",
-  "days3",
-  "timeline",
-  "agenda",
-];
+function rangeLabel([start, end]: [string, string]) {
+  const crossYear = start.slice(0, 4) !== end.slice(0, 4);
+  const label = (ds: string) => (crossYear ? ds.slice(0, 4) + "年" : "") + mdLabel(ds);
+  return `${label(start)}–${label(end)}`;
+}
 
-function isValidCalView(v: string | null): v is CalendarViewMode {
-  return Boolean(v && (VALID_CAL_VIEWS as readonly string[]).includes(v));
+function shortRangeLabel([start, end]: [string, string]) {
+  const first = parseISO(start);
+  const last = parseISO(end);
+  if (first.getMonth() === last.getMonth()) {
+    return `${first.getMonth() + 1}月${first.getDate()}–${last.getDate()}日`;
+  }
+  return `${first.getMonth() + 1}/${first.getDate()}–${last.getMonth() + 1}/${last.getDate()}`;
 }
 
 interface TimedPlacement {
@@ -115,19 +121,30 @@ function layoutDay(tasks: Task[]): TimedPlacement[] {
 
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const lists = usePlannerStore((s) => s.lists);
   const tasks = usePlannerStore((s) => s.tasks);
   const ui = usePlannerStore((s) => s.ui);
   const listOf = usePlannerStore((s) => s.listOf);
   const setUI = usePlannerStore((s) => s.setUI);
+  const mobileDrawerOpen = usePlannerStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
-  const createTask = usePlannerStore((s) => s.createTask);
+  const startTask = usePlannerStore((s) => s.startTask);
+  const startCalendarTask = usePlannerStore((s) => s.startCalendarTask);
   const updateTask = usePlannerStore((s) => s.updateTask);
 
+  const compact = useMediaQuery("(width < 640px)");
+  const mobileHeader = useMediaQuery("(width < 768px)");
+  const updateCalView = useChangeCalendarView();
+  const calendarViews = useCalendarViews();
+  const focusRequest = usePlannerStore((s) => s.calendarFocusRequest);
   const paramView = searchParams.get("view");
   const paramScope = searchParams.get("scope");
 
-  const view: CalendarViewMode = isValidCalView(paramView) ? paramView : ui.calView;
-  const effectiveTlScope = paramScope || ui.tlScope;
+  const linkedView = CALENDAR_VIEWS.find((v) => v.value === paramView)?.value;
+  const requestedView = linkedView ?? ui.calView;
+  const view = calendarViews.some((v) => v.value === requestedView) ? requestedView : "days3";
+  const requestedScope = paramScope || ui.tlScope;
+  const effectiveTlScope = lists.some((l) => l.id === requestedScope) ? requestedScope : "all";
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -137,35 +154,28 @@ export function CalendarPage() {
 
   useEffect(() => {
     const patch: Partial<typeof ui> = {};
-    if (isValidCalView(paramView) && paramView !== ui.calView) {
-      patch.calView = paramView;
+    if (view !== ui.calView) patch.calView = view;
+    const replaceView = linkedView && linkedView !== view;
+    const invalidScope = paramScope && paramScope !== effectiveTlScope;
+    if (replaceView || invalidScope) {
+      const params = new URLSearchParams(searchParams);
+      if (replaceView) params.set("view", view);
+      if (invalidScope || view !== "timeline") params.delete("scope");
+      setSearchParams(params, { replace: true });
     }
-    if (paramScope && paramScope !== ui.tlScope) {
-      patch.tlScope = paramScope;
+    if (effectiveTlScope !== ui.tlScope) {
+      patch.tlScope = effectiveTlScope;
     }
     if (Object.keys(patch).length > 0) {
       setUI(patch);
     }
-  }, [paramView, paramScope, ui.calView, ui.tlScope, setUI]);
-
-  const updateCalView = (nextView: CalendarViewMode) => {
-    setUI({ calView: nextView });
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set("view", nextView);
-    if (nextView !== "timeline") {
-      nextParams.delete("scope");
-    } else if (effectiveTlScope && effectiveTlScope !== "all") {
-      nextParams.set("scope", effectiveTlScope);
-    }
-    setSearchParams(nextParams, { replace: true });
-  };
+  }, [view, linkedView, paramScope, effectiveTlScope, ui.calView, ui.tlScope, setUI, searchParams, setSearchParams]);
 
   const updateTlScope = (nextScope: string) => {
     setUI({ tlScope: nextScope });
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("view", "timeline");
-    if (nextScope === "all") nextParams.delete("scope");
-    else nextParams.set("scope", nextScope);
+    nextParams.set("scope", nextScope);
     setSearchParams(nextParams, { replace: true });
   };
 
@@ -174,7 +184,7 @@ export function CalendarPage() {
     [ui.calDate, view, ui.tlSpan]
   );
 
-  const anchor = parseISO(ui.calDate);
+  const anchor = useMemo(() => parseISO(ui.calDate), [ui.calDate]);
   const td = todayISO();
 
   const shiftCal = (dir: -1 | 1) => {
@@ -194,11 +204,10 @@ export function CalendarPage() {
   };
 
   const titleParts = useMemo(() => {
-    if (view === "timeline") {
-      const [s, e] = visibleCalRange;
+    if (view === "timeline" || view === "agenda") {
       return {
-        bold: "时间线",
-        light: ` ${mdLabel(s)}–${mdLabel(e)}`,
+        bold: view === "timeline" ? "时间线" : "日程",
+        light: ` ${rangeLabel(visibleCalRange)}`,
       };
     }
     if (view === "week" || view === "days3") {
@@ -210,87 +219,96 @@ export function CalendarPage() {
     }
     return {
       bold: `${anchor.getFullYear()}年${anchor.getMonth() + 1}月`,
-      light: view === "agenda" ? " 日程" : "",
+      light: "",
     };
   }, [view, anchor, visibleCalRange]);
 
-  const quickNewCalTask = () => {
-    const t = createTask({
-      title: "",
-      date: ui.calDate,
-      endDate: view === "timeline" ? iso(addDays(parseISO(ui.calDate), 1)) : null,
-      list: view === "timeline" && effectiveTlScope !== "all" ? effectiveTlScope : "inbox",
-    });
-    setUI({ sel: t.id });
-  };
+  const mobileTitle = view === "month" ? titleParts.bold : shortRangeLabel(visibleCalRange);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Shared Calendar Header */}
-      <header className="flex flex-wrap items-center gap-3 px-4 sm:px-6 pt-5 pb-3.5 shrink-0">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="md:hidden"
-          aria-label="打开迷你日历与待安排"
-          onClick={() => setMobileDrawerOpen(true)}
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
-
-        <ScreenTitle bold={titleParts.bold} light={titleParts.light} />
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <SegmentedControl<CalendarViewMode>
-            ariaLabel="日历视图"
-            size="sm"
-            value={view}
-            onChange={updateCalView}
-            options={[
-              { value: "month", label: "月" },
-              { value: "week", label: "周", className: "hidden sm:inline-flex" },
-              { value: "days3", label: "3 日" },
-              { value: "timeline", label: "时间线" },
-              { value: "agenda", label: "日程" },
-            ]}
-          />
-
-          <div className="inline-flex items-center gap-1 rounded-[6px] bg-card p-0.5 shadow-[var(--shadow-card)]">
+      <header className="flex shrink-0 items-center py-2 pl-4 pr-2 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
+        {mobileHeader ? (
+          <h1
+            className="min-w-0 flex-1"
+            aria-label={titleParts.bold + titleParts.light}
+          >
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={mobileDrawerOpen}
+              aria-label={`${mobileTitle}，切换日历视图、选择日期或查看待安排任务`}
+              onClick={() => setMobileDrawerOpen(true)}
+              className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-[19px] max-[360px]:text-[17px] font-semibold tracking-tight tabular-nums cursor-pointer"
+            >
+              <span className="whitespace-nowrap">{mobileTitle}</span>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          </h1>
+        ) : (
+          <>
             <Button
               variant="ghost"
               size="icon-sm"
+              className="touch-target -ml-2 lg:hidden"
+              aria-label="打开迷你日历与待安排"
+              onClick={() => setMobileDrawerOpen(true)}
+            >
+              <Menu className="size-5" />
+            </Button>
+            <ScreenTitle bold={titleParts.bold} light={titleParts.light} />
+          </>
+        )}
+
+        <div className="ml-auto flex max-w-full items-center gap-1 max-md:shrink-0 md:flex-wrap md:gap-2">
+          {!mobileHeader && (
+            <SegmentedControl<CalendarViewMode>
+              ariaLabel="日历视图"
+              size="sm"
+              value={view}
+              onChange={updateCalView}
+              options={calendarViews}
+            />
+          )}
+          <div className="inline-flex items-center md:gap-1 md:rounded-[6px] md:bg-card md:p-0.5 md:shadow-[var(--shadow-card)]">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="touch-target max-md:size-11"
               aria-label="上一段"
               title="上一段（←）"
               onClick={() => shiftCal(-1)}
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="size-5 md:size-4" />
             </Button>
             <button
               type="button"
               title="回到今天（T）"
               onClick={() => setUI({ calDate: td })}
-              className="h-7 px-2.5 rounded-[5px] text-[13px] font-medium text-foreground hover:bg-[var(--ic-hover)] cursor-pointer"
+              className="touch-target h-11 min-w-11 md:h-7 md:min-w-0 md:px-2.5 rounded-[5px] text-[14px] md:text-[13px] font-medium text-foreground hover:bg-[var(--ic-hover)] cursor-pointer"
             >
               今天
             </button>
             <Button
               variant="ghost"
               size="icon-sm"
+              className="touch-target max-md:size-11"
               aria-label="下一段"
               title="下一段（→）"
               onClick={() => shiftCal(1)}
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="size-5 md:size-4" />
             </Button>
           </div>
 
           <Button
             size="sm"
-            onClick={quickNewCalTask}
-            className="hidden sm:inline-flex"
+            onClick={startCalendarTask}
+            aria-label="新建任务"
+            className="touch-target max-md:size-11 max-md:bg-transparent max-md:p-0 max-md:text-foreground"
           >
-            <Plus className="h-4 w-4" />
-            <span>新建</span>
+            <Plus className="size-6 md:size-4" />
+            <span className="hidden md:inline">新建</span>
           </Button>
         </div>
       </header>
@@ -298,25 +316,22 @@ export function CalendarPage() {
       {/* Active Calendar View Body */}
       {view === "timeline" && (
         <TimelineView
+          compact={compact}
           scopeOverride={effectiveTlScope}
           onScopeChange={updateTlScope}
         />
       )}
       {view === "month" && (
         <MonthGrid
+          key={compact ? focusRequest : "desktop"}
+          compact={compact}
           anchor={anchor}
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
           onSelect={(id) => setUI({ sel: id })}
-          onGotoDay={(ds) => {
-            setUI({ calDate: ds, calView: "days3" });
-            updateCalView("days3");
-          }}
-          onCreateOnDay={(ds) => {
-            const t = createTask({ title: "", date: ds });
-            setUI({ sel: t.id });
-          }}
+          onGotoDay={(ds) => updateCalView("days3", ds)}
+          onCreateOnDay={(ds) => startTask({ date: ds })}
         />
       )}
       {(view === "week" || view === "days3") && (
@@ -327,16 +342,15 @@ export function CalendarPage() {
           selId={ui.sel}
           listOf={listOf}
           onSelect={(id) => setUI({ sel: id })}
-          onCreateSlot={(ds, time) => {
-            const t = createTask({ title: "", date: ds, time, dur: 60 });
-            setUI({ sel: t.id });
-          }}
+          onCreateSlot={(ds, time) => startTask({ date: ds, time })}
           onUpdateTask={updateTask}
         />
       )}
       {view === "agenda" && (
         <AgendaList
-          anchor={anchor}
+          key={focusRequest}
+          range={visibleCalRange}
+          onCreate={startCalendarTask}
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
@@ -513,6 +527,7 @@ function DroppableMonthCell({
 }
 
 function MonthGrid({
+  compact,
   anchor,
   tasks,
   selId,
@@ -521,6 +536,7 @@ function MonthGrid({
   onGotoDay,
   onCreateOnDay,
 }: {
+  compact: boolean;
   anchor: Date;
   tasks: Task[];
   selId: string | null;
@@ -529,10 +545,10 @@ function MonthGrid({
   onGotoDay: (ds: string) => void;
   onCreateOnDay: (ds: string) => void;
 }) {
-  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const first = useMemo(() => new Date(anchor.getFullYear(), anchor.getMonth(), 1), [anchor]);
   const dim = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
   const rows = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
-  const start = startOfWeek(first);
+  const start = useMemo(() => startOfWeek(first), [first]);
   const td = todayISO();
 
   const datedTasks = useMemo(() => tasks.filter((t) => Boolean(t.date)), [tasks]);
@@ -554,6 +570,78 @@ function MonthGrid({
       return { day, ds, lu, dayTasks };
     });
   }, [rows, start, datedTasks]);
+
+  if (compact) {
+    // A task spanning several days gets a marker on each day but only one list entry.
+    const selectedDate = iso(anchor);
+    const monthTasks = cells.flatMap(({ day, ds, dayTasks }) =>
+      day.getMonth() === first.getMonth()
+        ? dayTasks.filter((task) => task.date === ds || day.getDate() === 1)
+        : []
+    );
+    return (
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4">
+        <Card className="px-1 pt-2 pb-1.5">
+          <div className="grid grid-cols-7 text-center text-[12.5px] font-medium text-muted-foreground">
+            {WEEK_MON_FIRST.map((w) => <span key={w}>周{w}</span>)}
+          </div>
+          <div className="mt-1 grid grid-cols-7">
+            {cells.map(({ day, ds, lu, dayTasks }) => {
+              const other = day.getMonth() !== first.getMonth();
+              const today = ds === td;
+              return (
+                <button
+                  key={ds}
+                  type="button"
+                  onClick={() => onGotoDay(ds)}
+                  aria-current={today ? "date" : undefined}
+                  aria-label={`${mdLabel(ds)}，${dayTasks.length} 项任务，查看 3 日`}
+                  className={cn(
+                    "flex min-w-0 flex-col items-center justify-center gap-0.5 h-[56px] rounded-[6px] active:bg-muted",
+                    today && "bg-accent ring-1 ring-inset ring-primary",
+                    !today && ds === selectedDate && "ic-selected",
+                    other && "opacity-50"
+                  )}
+                >
+                  <span className={cn(
+                    "text-[16px] tabular-nums leading-5",
+                    today ? "font-bold" : "font-medium"
+                  )}>{day.getDate()}</span>
+                  {lu && (
+                    <span className={cn(
+                      "text-[11.5px] leading-[15px] text-muted-foreground",
+                      lu.day === "初一" && "font-semibold text-foreground"
+                    )}>{lunarShort(day)}</span>
+                  )}
+                  <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
+                    {dayTasks.slice(0, 3).map((task) => (
+                      <span
+                        key={task.id}
+                        className={cn("size-1.5 rounded-full", task.done && "opacity-40")}
+                        style={{ backgroundColor: markerColor(listOf(task.list).pastel) }}
+                      />
+                    ))}
+                    {dayTasks.length > 3 && <Plus className="size-2.5" strokeWidth={3} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+        <section aria-label="本月日程" className="mt-4">
+          <h2 className="mb-2 flex items-baseline gap-2 px-1 font-semibold text-[16px]">
+            本月日程
+            <span className="text-[13px] font-normal text-muted-foreground">{monthTasks.length} 项</span>
+          </h2>
+          {monthTasks.length ? (
+            <CalendarTaskList tasks={monthTasks} selId={selId} listOf={listOf} onSelect={onSelect} showDate />
+          ) : (
+            <p className="py-4 text-center text-muted-foreground">本月还没有安排</p>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pb-4">
@@ -780,7 +868,7 @@ function DroppableHourColumn({
         <div
           aria-hidden="true"
           style={{ top: `${(nowMin() * HOUR_H) / 60}px` }}
-          className="absolute left-0 right-0 z-10 border-t-2 border-primary pointer-events-none"
+          className="absolute left-0 right-0 z-[1] border-t-2 border-primary pointer-events-none"
         >
           <span className="absolute -left-1.5 -top-1.5 h-2.5 w-2.5 rounded-full bg-primary" />
         </div>
@@ -1056,20 +1144,23 @@ function WeekTimeGrid({
 /* ================= Agenda View ================= */
 
 function AgendaList({
-  anchor,
+  range,
+  onCreate,
   tasks,
   selId,
   listOf,
   onSelect,
 }: {
-  anchor: Date;
+  range: [string, string];
+  onCreate: () => void;
   tasks: Task[];
   selId: string | null;
   listOf: (id: string) => { emoji: string; name: string; pastel: string };
   onSelect: (id: string) => void;
 }) {
   const td = todayISO();
-  const days = Array.from({ length: 14 }, (_, i) => {
+  const anchor = parseISO(range[0]);
+  const days = Array.from({ length: diffDays(range[1], range[0]) + 1 }, (_, i) => {
     const d = addDays(anchor, i);
     const ds = iso(d);
     const ts = tasks
@@ -1083,12 +1174,29 @@ function AgendaList({
     return { d, ds, ts };
   }).filter((g) => g.ts.length > 0 || g.ds === td);
 
+  if (!days.some((day) => day.ts.length)) {
+    return (
+      <div className="min-h-0 flex-1 overflow-auto px-3 sm:px-6 pb-4">
+        <Card className="mx-auto max-w-[780px] flex flex-col items-center gap-2 px-4 py-10 text-center">
+          <h2 className="font-semibold text-foreground">这段时间没有日程</h2>
+          <p className="text-sm text-muted-foreground">{rangeLabel(range)}</p>
+          <Button variant="outline" className="mt-3 touch-target" onClick={onCreate}>
+            <Plus className="size-4" />
+            为{mdLabel(range[0])}添加任务
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto safe-scroll-pad px-4 sm:px-6 pb-20">
+    <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-4">
       <div className="mx-auto max-w-[780px] space-y-5">
         {days.map(({ d, ds, ts }) => {
           const isToday = ds === td;
           const lu = lunar(d);
+          const offset = diffDays(ds, td);
+          const relative = offset >= -1 && offset <= 2;
           return (
             <section key={ds} className="space-y-2">
               <div className="flex items-baseline gap-2 px-1">
@@ -1098,10 +1206,10 @@ function AgendaList({
                     isToday ? "text-primary" : "text-foreground"
                   )}
                 >
-                  {dayWord(ds)}
+                  {relative ? dayWord(ds) : mdLabel(ds)}
                 </h2>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums">
-                  {mdLabel(ds)} · {WEEK_CN[d.getDay()]}
+                  {relative && `${mdLabel(ds)} · `}{WEEK_CN[d.getDay()]}
                   {lu ? ` · ${lu.month}${lu.day}` : ""}
                 </span>
               </div>
@@ -1110,58 +1218,83 @@ function AgendaList({
                   今天还没有排期任务。
                 </Card>
               ) : (
-                <ul className="space-y-2">
-                  {ts.map((t) => {
-                    const list = listOf(t.list);
-                    const span = spanDays(t);
-                    return (
-                      <li key={t.id}>
-                        <button
-                          type="button"
-                          onClick={() => onSelect(t.id)}
-                          className={cn(
-                            "w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[8px] bg-card shadow-[var(--shadow-card)] text-left cursor-pointer transition-shadow",
-                            selId === t.id && "ic-selected",
-                            t.done && "opacity-55"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "grid place-items-center h-7 w-7 rounded-[5px] border border-[var(--ic-ink)] text-[14px] shrink-0",
-                              `pastel-${list.pastel}`
-                            )}
-                          >
-                            {list.emoji}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div
-                              className={cn(
-                                "truncate text-[14.5px] font-medium text-foreground",
-                                t.done && "line-through text-muted-foreground"
-                              )}
-                            >
-                              {t.title || "未命名任务"}
-                            </div>
-                            <div className="text-[12px] text-muted-foreground">
-                              {list.name}
-                              {t.section ? ` · ${t.section}` : ""}
-                            </div>
-                          </div>
-                          <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
-                            {span > 1
-                              ? dateText(t.date, t.endDate, null, t.dur)
-                              : t.time || "全天"}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <CalendarTaskList tasks={ts} selId={selId} listOf={listOf} onSelect={onSelect} />
               )}
             </section>
           );
         })}
       </div>
     </div>
+  );
+}
+
+function markerColor(pastel: string) {
+  return `var(--marker-${pastel}, var(--primary))`;
+}
+
+function CalendarTaskList({
+  tasks,
+  selId,
+  listOf,
+  onSelect,
+  showDate = false,
+}: {
+  tasks: Task[];
+  selId: string | null;
+  listOf: (id: string) => { name: string; emoji: string; pastel: string };
+  onSelect: (id: string) => void;
+  showDate?: boolean;
+}) {
+  return (
+    <ul className="space-y-2">
+      {tasks.map((task) => {
+        const list = listOf(task.list);
+        const multi = spanDays(task) > 1;
+        const when = multi
+          ? dateText(task.date, task.endDate, null, task.dur)
+          : task.time || "全天";
+        return (
+          <li key={task.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(task.id)}
+              className={cn(
+                "flex w-full items-center gap-3 rounded-[8px] bg-card px-3 py-3 text-left shadow-[var(--shadow-card)] cursor-pointer",
+                selId === task.id && "ic-selected",
+                task.done && "opacity-80"
+              )}
+            >
+              {showDate ? (
+                <span className="flex w-[64px] shrink-0 flex-col items-center text-[13px] font-semibold tabular-nums">
+                  {mdLabel(task.date!)}
+                  <span className="text-[12px] text-muted-foreground font-normal">
+                    {multi ? `${spanDays(task)} 天` : when}
+                  </span>
+                </span>
+              ) : (
+                <span className={cn("grid size-7 shrink-0 place-items-center rounded-[5px] border", `pastel-${list.pastel}`)}>
+                  {list.emoji}
+                </span>
+              )}
+              <span
+                className={cn("flex min-w-0 flex-1 flex-col gap-0.5", showDate && "border-l-[3px] pl-3")}
+                style={showDate ? { borderColor: markerColor(list.pastel) } : undefined}
+              >
+                <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", task.done && "line-through")}>
+                  {task.title || "未命名任务"}
+                </span>
+                <span className="text-[12.5px] text-muted-foreground tabular-nums">
+                  {list.name}{task.section && ` · ${task.section}`}
+                  {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}
+                </span>
+              </span>
+              {!showDate && !multi && (
+                <span className="text-[13px] text-muted-foreground tabular-nums">{when}</span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

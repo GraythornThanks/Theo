@@ -44,7 +44,6 @@ export interface PlannerUiPrefs {
   collapsed?: Record<string, boolean>;
   sort?: SortMode;
   listMode?: Record<string, "list" | "kanban">;
-  quadScope?: "all" | "week";
 }
 
 export interface PendingMutation {

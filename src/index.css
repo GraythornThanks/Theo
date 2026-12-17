@@ -63,6 +63,13 @@
   --pastel-mint: #D8EFEC;
   --pastel-mint-edge: #AFDBD6;
 
+  /* Higher contrast companion colors for the month calendar's small markers. */
+  --marker-lavender: #8A7AC8;
+  --marker-cream: #C48B32;
+  --marker-ice: #499BBB;
+  --marker-blush: #D47674;
+  --marker-mint: #219B8B;
+
   /* Elevation shadows */
   --shadow-card: 0 3px 8px rgba(31, 35, 38, 0.07);
   --shadow-bar: 0 -2px 8px rgba(31, 35, 38, 0.06);
@@ -191,6 +198,18 @@
   :root {
     --target-size: 44px;
   }
+
+  .touch-target {
+    min-height: var(--target-size);
+    min-width: var(--target-size);
+  }
+
+  .task-board {
+    scrollbar-width: none;
+  }
+  .task-board::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 html {
@@ -257,6 +276,24 @@ img, video {
   outline: 2px solid var(--ic-ink);
   outline-offset: 2px;
   border-radius: 6px;
+}
+
+.task-checkbox:focus-visible {
+  outline: none;
+}
+.task-checkbox:focus-visible > span {
+  outline: 2px solid var(--ic-ink);
+  outline-offset: 2px;
+}
+
+/* Keep undo reachable without covering the floating add button. */
+#root:has(.task-fab) {
+  --toast-bottom: 9rem;
+}
+
+/* The inline submit button takes over the mobile primary action. */
+main:has(#rike-quick:not(:placeholder-shown)) ~ .task-fab {
+  display: none;
 }
 
 /* Safe-area & scroll utilities */
@@ -613,5 +650,54 @@ html.is-resizing-y, html.is-resizing-y * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Keep sticky labels, task bars and horizontal date snapping on the same scale. */
+.timeline-scroll {
+  container-type: inline-size;
+  --tl-label: 184px;
+  --tl-day: 104px;
+  --tl-row: 40px;
+  scroll-padding-inline-start: var(--tl-label);
+}
+
+.timeline-caption {
+  position: sticky;
+  left: calc(var(--tl-label) + 10px);
+  max-width: calc(100cqw - var(--tl-label) - 36px);
+}
+
+@media (width < 640px) {
+  .timeline-scroll {
+    --tl-label: 84px;
+    --tl-day: calc((100cqw - var(--tl-label)) / 2);
+    --tl-row: 52px;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  /* Keep the caption inside the visible part of a task, even on its last
+     day. The bar and its resize handles keep their actual date positions. */
+  .timeline-caption {
+    position: absolute;
+    container: caption / inline-size;
+    left: max(12px, var(--tl-scroll) - var(--tl-start) * var(--tl-day) + 8px);
+    right: max(12px, var(--tl-end) * var(--tl-day) - var(--tl-scroll) - (100cqw - var(--tl-label)) + 8px);
+    max-width: none;
+    overflow: clip;
+  }
+
+  @container caption (width < 145px) {
+    .timeline-duration {
+      display: none;
+    }
+  }
+}
+
+@media (480px <= width < 640px) {
+  .timeline-scroll {
+    --tl-day: calc((100cqw - var(--tl-label)) / 3);
   }
 }

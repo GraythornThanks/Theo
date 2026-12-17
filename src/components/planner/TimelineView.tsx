@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
 import { ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
@@ -52,7 +52,6 @@ import {
 } from "@/components/ui/select";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 
-const ROW_H = 40;
 const LANE_PAD_Y = 8;
 
 interface SwimlaneDef {
@@ -204,8 +203,8 @@ function DroppableTimelineLane({
   const hoveredCol = isOver ? resolveHoveredCol() : null;
 
   const laneHeight = collapsed
-    ? 44
-    : Math.max(60, packed.rowCount * ROW_H + LANE_PAD_Y * 2);
+    ? "48px"
+    : `max(60px, calc(${packed.rowCount} * var(--tl-row) + ${LANE_PAD_Y * 2}px))`;
 
   const isTargetDrop =
     (barDrag?.moved &&
@@ -221,35 +220,36 @@ function DroppableTimelineLane({
         "flex transition-colors",
         isTargetDrop && "bg-[var(--pastel-mint)]/25"
       )}
-      style={{ minHeight: `${laneHeight}px` }}
+      style={{ minHeight: laneHeight }}
     >
       {/* Sticky Left Swimlane Label */}
-      <div className="sticky left-0 z-10 w-[124px] sm:w-[184px] shrink-0 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-2 bg-card border-r border-border group/lane">
+      <div className="sticky left-0 z-10 w-[var(--tl-label)] shrink-0 flex items-center sm:gap-2 px-1.5 sm:px-3 py-1 sm:py-2 bg-card border-r border-border group/lane">
         <button
           type="button"
           aria-expanded={!collapsed}
           onClick={onToggleCollapse}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer group"
+          title={lane.title}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer group max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-1 max-sm:min-h-11"
         >
           <span
             className={cn(
-              "grid place-items-center h-6 w-6 sm:h-7 sm:w-7 rounded-[5px] border-[1.2px] border-[var(--ic-ink)] text-[13px] sm:text-[14px] shrink-0",
+              "grid place-items-center size-[22px] sm:size-7 rounded-[5px] border-[1.2px] border-[var(--ic-ink)] text-[13px] sm:text-[14px] shrink-0",
               `pastel-${lane.pastel}`
             )}
           >
             {lane.emoji}
           </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] sm:text-[13.5px] font-semibold text-foreground leading-tight">
+          <span className="contents sm:block min-w-0 flex-1">
+            <span className="max-sm:row-start-2 max-sm:col-span-full max-sm:line-clamp-2 sm:block sm:truncate text-[13.5px] font-semibold text-foreground leading-tight">
               {lane.title}
-            </div>
-            <div className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
               {packed.bars.length} 项
-            </div>
-          </div>
+            </span>
+          </span>
           <ChevronDown
             className={cn(
-              "hidden sm:block h-3.5 w-3.5 text-muted-foreground transition-transform shrink-0 opacity-60 group-hover:opacity-100",
+              "size-3.5 text-muted-foreground transition-transform shrink-0 opacity-60 group-hover:opacity-100",
               collapsed && "-rotate-90"
             )}
           />
@@ -276,7 +276,6 @@ function DroppableTimelineLane({
         onPointerDown={(e) => !collapsed && onStartEmptyTrackPointerDown(e)}
         onDoubleClick={(e) => !collapsed && onEmptyDoubleClick(e)}
         className="relative flex-1 select-none cursor-crosshair"
-        style={{ height: `${laneHeight}px` }}
       >
         {/* Day vertical grid columns */}
         <div
@@ -344,7 +343,7 @@ function DroppableTimelineLane({
 
         {/* Collapsed Summary */}
         {collapsed ? (
-          <div className="relative z-[6] flex items-center h-full px-3 text-[12px] text-muted-foreground">
+          <div className="sticky left-[var(--tl-label)] z-[6] flex w-fit items-center h-full px-3 text-[12px] text-muted-foreground">
             {packed.bars.length > 0
               ? `已折叠 ${packed.bars.length} 个排期任务`
               : "当前时间窗无任务"}
@@ -382,8 +381,8 @@ function DroppableTimelineLane({
                   }
                 }}
                 className={cn(
-                  "group absolute z-[6] flex items-center gap-1.5 h-[34px] border text-foreground transition-shadow cursor-grab active:cursor-grabbing touch-pan-y",
-                  bounds.colSpan === 1 ? "px-1.5 pr-3" : "px-2.5",
+                  "group absolute z-[6] flex items-center h-[calc(var(--tl-row)-6px)] border text-foreground transition-shadow cursor-grab active:cursor-grabbing touch-pan-y",
+                  "max-sm:overflow-clip sm:px-2.5",
                   `pastel-${lane.pastel}`,
                   bar.clippedLeft ? "rounded-l-[2px]" : "rounded-l-[6px]",
                   bar.clippedRight ? "rounded-r-[2px]" : "rounded-r-[6px]",
@@ -392,10 +391,10 @@ function DroppableTimelineLane({
                   bounds.isDragging &&
                     "border-[var(--ic-ink)] border-[1.5px] shadow-[var(--shadow-float)] z-[12]",
                   hiddenInOrigin && "opacity-35",
-                  t.done && "opacity-55"
+                  t.done && "opacity-80"
                 )}
                 style={{
-                  top: `${LANE_PAD_Y + bar.row * ROW_H + 3}px`,
+                  top: `calc(${LANE_PAD_Y + 3}px + ${bar.row} * var(--tl-row))`,
                   left: `calc(${(bounds.startCol / totalDays) * 100}% + 4px)`,
                   width: `calc(${(bounds.colSpan / totalDays) * 100}% - 8px)`,
                 }}
@@ -408,36 +407,44 @@ function DroppableTimelineLane({
                     onPointerDown={(e) =>
                       onStartBarPointerDown(e, "resize-start", t)
                     }
-                    className="drag-handle absolute left-0 top-0 bottom-0 w-3.5 sm:w-2.5 !cursor-ew-resize flex items-center justify-center"
+                    className="drag-handle absolute left-0 top-0 bottom-0 w-3 sm:w-2.5 !cursor-ew-resize flex items-center justify-center"
                   />
                 )}
 
-                <TaskCheckbox
-                  size="sm"
-                  checked={t.done}
-                  priority={t.pri}
-                  aria-label={`完成：${t.title}`}
-                  onCheckedChange={() => onToggleTask(t.id)}
-                  className="h-4 w-4 shrink-0"
-                />
-
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-[12.5px] leading-none",
-                    selected ? "font-semibold" : "font-medium",
-                    t.done && "line-through text-muted-foreground"
-                  )}
+                <div
+                  className="timeline-caption flex min-w-0 items-center gap-0.5 sm:gap-1.5 sm:w-full"
+                  style={{
+                    "--tl-start": bounds.startCol,
+                    "--tl-end": bounds.startCol + bounds.colSpan,
+                  } as React.CSSProperties}
                 >
-                  {bar.clippedLeft ? "← " : ""}
-                  {t.title || "未命名任务"}
-                  {bar.clippedRight ? " →" : ""}
-                </span>
+                  <TaskCheckbox
+                    size="sm"
+                    checked={t.done}
+                    priority={t.pri}
+                    aria-label={`完成：${t.title}`}
+                    onCheckedChange={() => onToggleTask(t.id)}
+                    className="w-5 h-10 shrink-0 sm:size-4"
+                  />
 
-                {bounds.liveSpan >= 2 && bounds.colSpan >= 2 && (
-                  <span className="shrink-0 rounded-[4px] bg-card/85 px-1.5 py-0.5 text-[10.5px] font-semibold text-foreground tabular-nums">
-                    {bounds.liveSpan}天
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 max-sm:line-clamp-2 max-sm:text-balance max-sm:[overflow-wrap:anywhere] sm:truncate text-[13.5px] sm:text-[12.5px] leading-[17px]",
+                      selected ? "font-semibold" : "font-medium",
+                      t.done && "line-through text-muted-foreground"
+                    )}
+                  >
+                    {bar.clippedLeft ? "← " : ""}
+                    {t.title || "未命名任务"}
+                    {bar.clippedRight ? " →" : ""}
                   </span>
-                )}
+
+                  {bounds.liveSpan >= 2 && bounds.colSpan >= 2 && (
+                    <span className="timeline-duration shrink-0 rounded-[4px] bg-card/85 px-1.5 py-0.5 text-[11.5px] font-semibold text-foreground tabular-nums">
+                      {bounds.liveSpan}天
+                    </span>
+                  )}
+                </div>
 
                 {/* Right Resize Handle (handle-scoped touch-action: none) */}
                 {!bar.clippedRight && (
@@ -447,7 +454,7 @@ function DroppableTimelineLane({
                     onPointerDown={(e) =>
                       onStartBarPointerDown(e, "resize-end", t)
                     }
-                    className="drag-handle absolute right-0 top-0 bottom-0 w-3.5 sm:w-3 !cursor-ew-resize flex items-center justify-end pr-1"
+                    className="drag-handle absolute right-0 top-0 bottom-0 w-3 !cursor-ew-resize flex items-center justify-end pr-1"
                   >
                     <span className="h-3.5 w-[3px] rounded-[2px] bg-[var(--ic-ink)]/35 group-hover:bg-[var(--ic-ink)]/75 transition-colors" />
                   </span>
@@ -462,9 +469,11 @@ function DroppableTimelineLane({
 }
 
 export function TimelineView({
+  compact,
   scopeOverride,
   onScopeChange,
 }: {
+  compact: boolean;
   scopeOverride?: string;
   onScopeChange?: (scope: string) => void;
 }) {
@@ -474,7 +483,7 @@ export function TimelineView({
   const ui = usePlannerStore((s) => s.ui);
   const listOf = usePlannerStore((s) => s.listOf);
   const setUI = usePlannerStore((s) => s.setUI);
-  const createTask = usePlannerStore((s) => s.createTask);
+  const startTask = usePlannerStore((s) => s.startTask);
   const updateTask = usePlannerStore((s) => s.updateTask);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
 
@@ -508,6 +517,41 @@ export function TimelineView({
     () => days.findIndex((x) => x.isToday),
     [days]
   );
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const focusRequest = usePlannerStore((s) => s.calendarFocusRequest);
+  const lastFocusRequest = useRef(focusRequest);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const label = labelRef.current;
+    if (!scroller || !label) return;
+    const available = scroller.clientWidth - label.offsetWidth;
+    const dayWidth = (scroller.scrollWidth - label.offsetWidth) / totalDays;
+    // Two full columns fit on a phone. Keep the selected day on the left
+    // so its tasks and the following day are both readable.
+    const offset = compact && available < dayWidth * 2.5 ? 0 : (available - dayWidth) / 2;
+    // A new scroll animation takes over a touch fling still snapping to a day.
+    const animate = compact && lastFocusRequest.current !== focusRequest &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    lastFocusRequest.current = focusRequest;
+    scroller.scrollTo({
+      left: diffDays(ui.calDate, rangeStart) * dayWidth - offset,
+      behavior: animate ? "smooth" : "instant",
+    });
+  }, [ui.calDate, rangeStart, totalDays, focusRequest, compact]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !compact) return;
+    const syncOffset = () => {
+      scroller.style.setProperty("--tl-scroll", `${scroller.scrollLeft}px`);
+    };
+    syncOffset();
+    scroller.addEventListener("scroll", syncOffset, { passive: true });
+    return () => scroller.removeEventListener("scroll", syncOffset);
+  }, [compact]);
 
   const scopedList = useMemo(() => {
     if (effectiveScope === "all") return null;
@@ -734,14 +778,12 @@ export function TimelineView({
         const startDate = days[c0]?.ds;
         const endDate = days[c1]?.ds;
         if (!startDate || !endDate) return;
-        const created = createTask({
-          title: "",
+        startTask({
           list: lane.listId,
           section: lane.section,
           date: startDate,
           endDate: endDate > startDate ? endDate : null,
         });
-        setUI({ sel: created.id });
       }
     };
 
@@ -764,7 +806,7 @@ export function TimelineView({
       window.removeEventListener("pointercancel", onPointerCancel);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [totalDays, days, scopedList, listOf, laneById, setUI, updateTask, createTask]);
+  }, [totalDays, days, scopedList, listOf, laneById, setUI, updateTask, startTask]);
 
   const startBarPointerDown = (
     e: React.PointerEvent,
@@ -842,14 +884,12 @@ export function TimelineView({
     );
     const ds = days[col]?.ds;
     if (!ds) return;
-    const created = createTask({
-      title: "",
+    startTask({
       list: lane.listId,
       section: lane.section,
       date: ds,
       endDate: addDaysISO(ds, 1),
     });
-    setUI({ sel: created.id });
   };
 
   const handleKeyboardShiftBar = (e: React.KeyboardEvent, task: Task) => {
@@ -924,12 +964,26 @@ export function TimelineView({
     0
   );
 
-  const minTrackWidth = totalDays === 7 ? 720 : 1280;
+  const openListButton = scopedList && (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`打开「${scopedList.name}」清单`}
+      className="touch-target max-sm:gap-1 max-sm:px-0 max-sm:text-xs"
+      onClick={() => {
+        setUI({ module: "tasks", view: `list:${scopedList.id}` });
+        navigate(`/tasks?view=${encodeURIComponent(`list:${scopedList.id}`)}`);
+      }}
+    >
+      <ExternalLink className="size-3.5" />
+      {compact ? "打开清单" : `打开「${scopedList.name}」清单`}
+    </Button>
+  );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 px-4 sm:px-6 pb-4">
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 px-3 sm:px-6 pb-3">
       {/* Timeline Sub-Toolbar */}
-      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+      <div className="flex sm:flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
         <Select
           value={effectiveScope}
           onValueChange={(val) => {
@@ -937,8 +991,8 @@ export function TimelineView({
             onScopeChange?.(val);
           }}
         >
-          <SelectTrigger aria-label="泳道维度" className="min-w-[186px]">
-            <SelectValue />
+          <SelectTrigger aria-label="泳道维度" className="touch-target min-w-0 max-sm:flex-1 max-sm:gap-1 max-sm:px-2 sm:min-w-[186px]">
+            <SelectValue>{compact ? scopedList?.name || "全部清单" : undefined}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部清单（按清单分泳道）</SelectItem>
@@ -953,6 +1007,7 @@ export function TimelineView({
 
         <SegmentedControl<"7" | "14">
           ariaLabel="时间线跨度"
+          className="flex-nowrap shrink-0 max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]"
           size="sm"
           value={String(ui.tlSpan) as "7" | "14"}
           onChange={(v) => setUI({ tlSpan: Number(v) as 7 | 14 })}
@@ -967,31 +1022,17 @@ export function TimelineView({
           aria-pressed={ui.tlOnlyMulti}
           onClick={() => setUI({ tlOnlyMulti: !ui.tlOnlyMulti })}
           className={cn(
-            "inline-flex items-center gap-1.5 h-8 rounded-[6px] px-3 text-[12.5px] transition-shadow cursor-pointer",
+            "touch-target shrink-0 inline-flex items-center gap-1.5 h-8 rounded-[6px] px-2 sm:px-3 text-[13px] transition-shadow cursor-pointer",
             ui.tlOnlyMulti
               ? "bg-[var(--pastel-mint)] text-foreground font-semibold shadow-[inset_0_0_0_1.5px_var(--ic-ink)]"
               : "bg-card text-muted-foreground font-medium shadow-[var(--shadow-card)] hover:text-foreground"
           )}
         >
-          <Filter className="h-3.5 w-3.5" />
+          <Filter className="size-3.5 max-[360px]:hidden" />
           <span>仅看跨日</span>
         </button>
 
-        {scopedList && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setUI({ module: "tasks", view: `list:${scopedList.id}` });
-              navigate(
-                `/tasks?view=${encodeURIComponent(`list:${scopedList.id}`)}`
-              );
-            }}
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span>打开「{scopedList.name}」清单</span>
-          </Button>
-        )}
+        {!compact && openListButton}
 
         <span className="ml-auto hidden xl:inline text-[12px] text-muted-foreground">
           拖横条平移或跨泳道 · 拖左右边缘改天数 · Alt+方向键微调日期
@@ -1001,21 +1042,25 @@ export function TimelineView({
       {/* Main Swimlane Board Card */}
       <Card className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div
+          ref={scrollRef}
           role="region"
           aria-label="跨日任务时间线泳道"
           tabIndex={0}
-          className="flex-1 min-h-0 overflow-auto focus:outline-none"
+          className="timeline-scroll flex-1 min-h-0 overflow-auto focus:outline-none"
         >
-          <div style={{ minWidth: `${minTrackWidth + 184}px` }}>
+          <div style={{ minWidth: `calc(var(--tl-label) + ${totalDays} * var(--tl-day))` }}>
             {/* Sticky Date Header Row */}
             <div className="sticky top-0 z-20 flex border-b border-border bg-card">
-              <div className="sticky left-0 z-30 w-[124px] sm:w-[184px] shrink-0 flex items-center justify-between px-3 sm:px-3.5 py-2.5 bg-card border-r border-border text-[12px] font-semibold text-muted-foreground">
-                <span className="whitespace-nowrap">
-                  {scopedList ? `${scopedList.emoji} 分组泳道` : "清单泳道"}
-                </span>
-                <span className="tabular-nums font-normal whitespace-nowrap">
-                  {totalVisibleTasks}
-                </span>
+              <div
+                ref={labelRef}
+                className="sticky left-0 z-30 w-[var(--tl-label)] shrink-0 flex max-sm:flex-col items-center justify-center sm:justify-between sm:px-3.5 bg-card border-r border-border text-[12px] font-semibold text-muted-foreground"
+              >
+                {compact && scopedList ? openListButton : (
+                  <>
+                    <span>{compact ? `清单 · ${totalVisibleTasks} 项` : scopedList ? `${scopedList.emoji} 分组泳道` : "清单泳道"}</span>
+                    <span className="tabular-nums font-normal">{compact ? "左右滑动" : `${totalVisibleTasks} 项`}</span>
+                  </>
+                )}
               </div>
               <div
                 className="flex-1 grid"
@@ -1026,33 +1071,34 @@ export function TimelineView({
                 {days.map((day) => (
                   <div
                     key={day.ds}
+                    data-date={day.ds}
                     className={cn(
-                      "flex flex-col items-center justify-center py-2 px-1 border-r border-border/60 last:border-r-0",
+                      "flex sm:flex-col max-sm:snap-start max-sm:gap-1.5 items-center justify-center py-2 px-1 border-r border-border/60 last:border-r-0",
                       day.isWeekend && !day.isToday && "bg-background/55",
                       day.isToday && "bg-[var(--pastel-mint)]/55"
                     )}
                   >
                     <span
                       className={cn(
-                        "text-[11.5px] leading-tight",
+                        "text-[13px] sm:text-[11.5px] leading-tight",
                         day.isToday
-                          ? "font-semibold text-primary"
+                          ? "font-semibold text-foreground"
                           : "text-muted-foreground"
                       )}
                     >
-                      {day.dow}
+                      {compact && day.isToday ? "今天" : day.dow}
                     </span>
                     <span
                       className={cn(
-                        "mt-0.5 inline-flex items-center justify-center h-6 min-w-[26px] px-1.5 rounded-[5px] text-[13.5px] tabular-nums",
+                        "sm:mt-0.5 inline-flex items-center justify-center h-7 sm:h-6 min-w-[26px] px-1.5 rounded-[5px] text-[15px] sm:text-[13.5px] tabular-nums",
                         day.isToday
                           ? "bg-primary text-primary-foreground font-bold"
                           : "font-semibold text-foreground"
                       )}
                     >
-                      {day.num}
+                      {compact ? `${day.d.getMonth() + 1}/${day.num}` : day.num}
                     </span>
-                    {totalDays === 7 && day.lunar && (
+                    {!compact && totalDays === 7 && day.lunar && (
                       <span className="text-[10.5px] text-[var(--ic-tertiary)] mt-0.5">
                         {day.lunar}
                       </span>
@@ -1090,14 +1136,12 @@ export function TimelineView({
                     }
                     onQuickCreateInLane={() => {
                       const start = days[todayColIdx >= 0 ? todayColIdx : 0].ds;
-                      const created = createTask({
-                        title: "",
+                      startTask({
                         list: lane.listId,
                         section: lane.section,
                         date: start,
                         endDate: addDaysISO(start, 1),
                       });
-                      setUI({ sel: created.id });
                     }}
                     onStartEmptyTrackPointerDown={(e) =>
                       startEmptyTrackPointerDown(e, lane.id)
@@ -1116,7 +1160,7 @@ export function TimelineView({
             </div>
 
             {totalVisibleTasks === 0 && (
-              <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
+              <div className="sticky left-0 flex w-[100cqw] flex-col items-center justify-center py-6 px-4 text-center">
                 <ContourDrawing
                   variant="timeline"
                   className="h-[104px] w-[156px] mb-2"
@@ -1125,7 +1169,7 @@ export function TimelineView({
                   这段时间还没有符合条件的任务
                 </p>
                 <p className="mt-1 text-[12.5px] text-muted-foreground">
-                  可以直接在上方任意泳道空白处左右拖拽划出跨日任务，或从左侧「待安排」拖入。
+                  {ui.tlOnlyMulti ? "关闭「仅看跨日」可查看单日任务。" : "点上方加号新建任务，或切换日期查看其他安排。"}
                 </p>
               </div>
             )}

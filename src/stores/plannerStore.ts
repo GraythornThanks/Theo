@@ -4,6 +4,7 @@ import { apiRepository } from "@/adapters/apiRepository";
 import { storage, type PlannerUiPrefs } from "@/adapters/storage";
 import {
   addDays,
+  addDaysISO,
   coversDate,
   dateText,
   diffDays,
@@ -133,6 +134,8 @@ export interface PlannerStoreState {
   habits: Habit[];
   theme: ThemeMode;
   ui: UIState;
+  taskDraft: Task | null;
+  calendarFocusRequest: number;
   mobileDrawerOpen: boolean;
   dialog: PlannerDialogKey;
   srMessage: string;
@@ -159,6 +162,8 @@ export interface PlannerStoreState {
   taskOf: (id: string | null) => Task | null;
   habitOf: (id: string | null) => Habit | null;
   // Task actions
+  startTask: (defaults: Pick<Partial<Task>, "date" | "endDate" | "time" | "list" | "section">) => void;
+  startCalendarTask: () => void;
   createTask: (partial: Partial<Task> & { title: string }) => Task;
   addTaskFromQuick: (raw: string, ctx?: QuickContext) => Task | null;
   updateTask: (
@@ -186,7 +191,9 @@ export interface PlannerStoreState {
 
 function createInitialUI(): UIState {
   const prefs = storage.getPlannerUiPrefs();
-  const view = prefs.view && prefs.view !== "search" ? prefs.view : "today";
+  const view = typeof prefs.view === "string" && prefs.view && prefs.view !== "search"
+    ? prefs.view
+    : "today";
   const td = todayISO();
   const savedTheme = storage.getTheme();
   return {
@@ -200,7 +207,6 @@ function createInitialUI(): UIState {
     collapsed: prefs.collapsed ?? {},
     sort: prefs.sort ?? "time",
     listMode: prefs.listMode ?? {},
-    quadScope: prefs.quadScope === "week" ? "week" : "all",
     calDate: td,
     habitDate: td,
     hmMonth: td.slice(0, 7),
@@ -221,9 +227,31 @@ function persistPlannerUi(ui: UIState): void {
     collapsed: ui.collapsed,
     sort: ui.sort,
     listMode: ui.listMode,
-    quadScope: ui.quadScope,
   };
   storage.setPlannerUiPrefs(prefs);
+}
+
+// Preferences and lists are restored separately. Only validate references once
+// the actual lists are available, including after a deletion on another device.
+function reconcileListPrefs(ui: UIState, lists: TaskList[]): UIState {
+  const listViews = new Set(lists.map((list) => `list:${list.id}`));
+  const resolveView = (view: string) =>
+    view.startsWith("list:") && !listViews.has(view) ? "inbox" : view;
+  const view = resolveView(ui.view);
+  const prevView = resolveView(ui.prevView);
+  const tlScope = listViews.has(`list:${ui.tlScope}`) ? ui.tlScope : "all";
+  const modes = Object.entries(ui.listMode);
+  const validModes = modes.filter(
+    ([key, mode]) => listViews.has(key) && (mode === "list" || mode === "kanban")
+  );
+  if (
+    view === ui.view && prevView === ui.prevView &&
+    tlScope === ui.tlScope && modes.length === validModes.length
+  ) return ui;
+
+  const next = { ...ui, view, prevView, tlScope, listMode: Object.fromEntries(validModes) };
+  persistPlannerUi(next);
+  return next;
 }
 
 function persistPlannerCache(state: {
@@ -253,6 +281,29 @@ type UseBoundClientStore<T> = {
 
 let announceTimer: ReturnType<typeof setTimeout> | null = null;
 
+function makeTask(partial: Partial<Task> & { title: string }): Task {
+  return {
+    id: partial.id || uid(),
+    title: partial.title,
+    list: partial.list ?? "inbox",
+    section: partial.section ?? null,
+    date: partial.date ?? null,
+    endDate: partial.endDate ?? null,
+    time: partial.time ?? null,
+    dur: partial.dur ?? 60,
+    pri: partial.pri ?? 0,
+    tags: partial.tags ?? [],
+    notes: partial.notes ?? "",
+    items: partial.items ?? [],
+    done: partial.done ?? false,
+    doneAt: partial.doneAt ?? null,
+    linkedEventId: partial.linkedEventId ?? null,
+    created: partial.created ?? todayISO(),
+    order: partial.order ?? Date.now(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
   const captureUndo = (label: string) => {
     const { lists, tasks, habits, undoStack } = get();
@@ -272,6 +323,8 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     habits: [],
     theme: storage.getTheme(),
     ui: createInitialUI(),
+    taskDraft: null,
+    calendarFocusRequest: 0,
     mobileDrawerOpen: false,
     dialog: null,
     srMessage: "",
@@ -285,16 +338,18 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         : [];
       const habits = Array.isArray(payload.plannerHabits) ? payload.plannerHabits : [];
       const initialized = Boolean(payload.plannerInitialized ?? true);
-      set({ initialized, lists, tasks, habits });
+      set({ initialized, lists, tasks, habits, ui: reconcileListPrefs(get().ui, lists) });
       persistPlannerCache({ initialized, lists, tasks, habits });
     },
 
     loadCached: async () => {
       const cached = await storage.getPlannerSnapshot();
       if (!cached) return false;
+      const lists = cached.lists ?? [];
       set({
         initialized: cached.initialized,
-        lists: cached.lists ?? [],
+        lists,
+        ui: reconcileListPrefs(get().ui, lists),
         tasks: cached.tasks ?? [],
         habits: cached.habits ?? [],
       });
@@ -314,6 +369,8 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         habits: [],
         theme,
         ui: createInitialUI(),
+        taskDraft: null,
+        calendarFocusRequest: 0,
         mobileDrawerOpen: false,
         dialog: null,
         srMessage: "",
@@ -327,7 +384,12 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         const delta = typeof patch === "function" ? patch(state.ui) : patch;
         const nextUI: UIState = { ...state.ui, ...delta };
         persistPlannerUi(nextUI);
-        return { ui: nextUI };
+        return {
+          ui: nextUI,
+          taskDraft: state.taskDraft?.id === nextUI.sel ? state.taskDraft : null,
+          // An explicit date selection can re-center a scrolled timeline even on the same day.
+          calendarFocusRequest: state.calendarFocusRequest + Number(delta.calDate !== undefined),
+        };
       });
     },
 
@@ -368,7 +430,9 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
 
     taskOf: (id) => {
       if (!id) return null;
-      return get().tasks.find((t) => t.id === id) ?? null;
+      const { taskDraft, tasks } = get();
+      if (taskDraft?.id === id) return taskDraft;
+      return tasks.find((t) => t.id === id) ?? null;
     },
 
     habitOf: (id) => {
@@ -376,27 +440,23 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       return get().habits.find((h) => h.id === id) ?? null;
     },
 
+    startTask: (defaults) => {
+      const taskDraft = makeTask({ ...defaults, title: "" });
+      set(({ ui }) => ({ taskDraft, ui: { ...ui, sel: taskDraft.id } }));
+    },
+
+    startCalendarTask: () => {
+      const { ui, listOf, startTask } = get();
+      const timeline = ui.calView === "timeline";
+      startTask({
+        date: ui.calDate,
+        endDate: timeline ? addDaysISO(ui.calDate, 1) : null,
+        list: timeline ? listOf(ui.tlScope).id : "inbox",
+      });
+    },
+
     createTask: (partial) => {
-      const task: Task = {
-        id: partial.id || uid(),
-        title: partial.title,
-        list: partial.list ?? "inbox",
-        section: partial.section ?? null,
-        date: partial.date ?? null,
-        endDate: partial.endDate ?? null,
-        time: partial.time ?? null,
-        dur: partial.dur ?? 60,
-        pri: partial.pri ?? 0,
-        tags: partial.tags ?? [],
-        notes: partial.notes ?? "",
-        items: partial.items ?? [],
-        done: partial.done ?? false,
-        doneAt: partial.doneAt ?? null,
-        linkedEventId: partial.linkedEventId ?? null,
-        created: partial.created ?? todayISO(),
-        order: partial.order ?? Date.now(),
-        updatedAt: new Date().toISOString(),
-      };
+      const task = makeTask(partial);
       const nextTasks = [...get().tasks, task];
       set({ tasks: nextTasks });
       persistPlannerCache({ ...get(), tasks: nextTasks });
@@ -428,33 +488,31 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     },
 
     updateTask: (id, patch, options) => {
-      const existing = get().tasks.find((t) => t.id === id);
+      const { taskOf, taskDraft, tasks } = get();
+      const existing = taskOf(id);
       if (!existing) return;
-      if (options?.withUndo) {
-        captureUndo(`更新「${existing.title}」`);
+      const next = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+      if (!next.date) {
+        next.endDate = null;
+        next.time = null;
+      } else if (next.endDate && next.endDate <= next.date) {
+        next.endDate = null;
       }
-      let updatedTask: Task | null = null;
-      const nextTasks = get().tasks.map((t) => {
-        if (t.id !== id) return t;
-        const next: Task = {
-          ...t,
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        };
-        if (!next.date) {
-          next.endDate = null;
-          next.time = null;
-        } else if (next.endDate && next.endDate <= next.date) {
-          next.endDate = null;
-        }
-        updatedTask = next;
-        return next;
-      });
-      set({ tasks: nextTasks });
-      persistPlannerCache({ ...get(), tasks: nextTasks });
-      if (updatedTask && isAuthed()) {
-        void apiRepository.upsertPlannerTask(updatedTask);
+
+      // Scheduling and priority can be set before typing. Keep an empty draft
+      // out of the cache, cloud sync and undo history until it has content.
+      const isDraft = taskDraft?.id === id;
+      if (isDraft && !next.title.trim() && !next.notes.trim() && !next.items.length && !next.tags.length) {
+        set({ taskDraft: next });
+        return;
       }
+      if (options?.withUndo) captureUndo(`更新「${existing.title}」`);
+      const nextTasks = isDraft
+        ? [...tasks, next]
+        : tasks.map((task) => (task.id === id ? next : task));
+      set({ tasks: nextTasks, taskDraft: isDraft ? null : taskDraft });
+      persistPlannerCache(get());
+      if (isAuthed()) void apiRepository.upsertPlannerTask(next);
       if (options?.toastMsg) {
         get().announce(options.toastMsg);
         toast({
@@ -500,6 +558,10 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     },
 
     deleteTask: (id) => {
+      if (get().taskDraft?.id === id) {
+        get().setUI({ sel: null });
+        return;
+      }
       const target = get().tasks.find((t) => t.id === id);
       if (!target) return;
       captureUndo(`删除「${target.title}」`);
@@ -645,14 +707,10 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       const nextTasks = get().tasks.map((t) =>
         t.list === listId ? { ...t, list: "inbox", section: null } : t
       );
-      set((state) => {
-        const nextUI: UIState = {
-          ...state.ui,
-          view: state.ui.view === `list:${listId}` ? "inbox" : state.ui.view,
-          tlScope: state.ui.tlScope === listId ? "all" : state.ui.tlScope,
-        };
-        persistPlannerUi(nextUI);
-        return { lists: nextLists, tasks: nextTasks, ui: nextUI };
+      set({
+        lists: nextLists,
+        tasks: nextTasks,
+        ui: reconcileListPrefs(get().ui, nextLists),
       });
       persistPlannerCache({ ...get(), lists: nextLists, tasks: nextTasks });
       if (isAuthed()) {
@@ -753,6 +811,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       const last = stack[stack.length - 1];
       set({
         lists: last.lists,
+        ui: reconcileListPrefs(get().ui, last.lists),
         tasks: last.tasks,
         habits: last.habits,
         undoStack: stack.slice(0, -1),

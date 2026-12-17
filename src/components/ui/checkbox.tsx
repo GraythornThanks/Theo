@@ -28,16 +28,23 @@ const TaskCheckbox = React.forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      "peer shrink-0 rounded-full border-[1.6px] flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground active:scale-90",
+      "task-checkbox peer group/check shrink-0 flex items-center justify-center cursor-pointer",
       size === "sm" ? "h-[18px] w-[18px]" : "h-[22px] w-[22px]",
-      PRI_RING[priority],
       className
     )}
     {...props}
   >
-    <CheckboxPrimitive.Indicator className="flex items-center justify-center text-current">
-      <Check className={cn(size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5")} strokeWidth={3} />
-    </CheckboxPrimitive.Indicator>
+    <span
+      className={cn(
+        "grid size-full place-items-center rounded-full border-[1.6px] transition-all duration-150 group-active/check:scale-90 group-data-[state=checked]/check:border-primary group-data-[state=checked]/check:bg-primary group-data-[state=checked]/check:text-primary-foreground",
+        size === "sm" ? "max-h-[18px] max-w-[18px]" : "max-h-[22px] max-w-[22px]",
+        PRI_RING[priority]
+      )}
+    >
+      <CheckboxPrimitive.Indicator>
+        <Check className={cn(size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5")} strokeWidth={3} />
+      </CheckboxPrimitive.Indicator>
+    </span>
   </CheckboxPrimitive.Root>
 ));
 TaskCheckbox.displayName = "TaskCheckbox";

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { addDays, iso, parseISO, todayISO } from "@/lib/dates";
-import type { CalendarView as CalendarViewMode, ModuleKey } from "@/types/domain";
+import type { ModuleKey } from "@/types/domain";
 import {
   Sheet,
   SheetContent,
@@ -14,24 +15,19 @@ import {
 import { PlannerDndProvider } from "@/components/planner/PlannerDndContext";
 import { TaskSidebar } from "@/components/planner/TaskSidebar";
 import { CalendarSidebar } from "@/components/planner/CalendarSidebar";
+import { useCalendarViews } from "@/components/planner/useCalendarViews";
 import { DetailPanel } from "@/components/shell/DetailPanel";
 import { PlannerDialogs } from "@/components/shell/PlannerDialogs";
 import { isKitchenSubFlowRoute, TheoRail } from "./TheoRail";
 import { GlobalTimerBar } from "./GlobalTimerBar";
 
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia(query).matches : false
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia(query);
-    const handler = (e: MediaQueryListEvent) => setMatches(e.matches);
-    setMatches(mq.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [query]);
-  return matches;
+// Keep focus inside a newly opened sheet without activating the first control
+// or raising the mobile keyboard. Tab still reaches the first control.
+function focusSheet(event: Event) {
+  if (event.target instanceof HTMLElement) {
+    event.preventDefault();
+    event.target.focus({ preventScroll: true });
+  }
 }
 
 function pathToPlannerModule(pathname: string): ModuleKey | null {
@@ -55,9 +51,10 @@ export function TheoShell() {
   const setUI = usePlannerStore((s) => s.setUI);
   const taskOf = usePlannerStore((s) => s.taskOf);
   const habitOf = usePlannerStore((s) => s.habitOf);
-  const createTask = usePlannerStore((s) => s.createTask);
+  const startTask = usePlannerStore((s) => s.startTask);
 
   const isOverlayDetail = useMediaQuery("(max-width: 1180px)");
+  const calendarViews = useCalendarViews();
   const plannerMod = pathToPlannerModule(location.pathname);
 
   useEffect(() => {
@@ -156,16 +153,8 @@ export function TheoShell() {
                     : iso(addDays(anchor, dir * 14));
           setUI({ calDate: next });
         } else {
-          const calMap: Record<string, CalendarViewMode> = {
-            m: "month",
-            w: "week",
-            d: "days3",
-            l: "timeline",
-            a: "agenda",
-          };
-          const lower = k.toLowerCase();
-          if (calMap[lower]) {
-            const nextView = calMap[lower];
+          const nextView = calendarViews.find((v) => v.shortcut === k.toLowerCase())?.value;
+          if (nextView) {
             setUI({ calView: nextView });
             navigate(`/calendar?view=${nextView}`, { replace: true });
           }
@@ -177,6 +166,7 @@ export function TheoShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     plannerMod,
+    calendarViews,
     ui.calView,
     ui.calDate,
     ui.tlSpan,
@@ -188,25 +178,12 @@ export function TheoShell() {
   ]);
 
   const handleMobileFab = () => {
-    if (plannerMod === "calendar") {
-      const created = createTask({
-        title: "",
-        date: ui.calDate,
-        endDate:
-          ui.calView === "timeline"
-            ? iso(addDays(parseISO(ui.calDate), 1))
-            : null,
-      });
-      setUI({ sel: created.id });
-      return;
-    }
     const q = document.getElementById("rike-quick");
     if (q) {
       q.scrollIntoView({ block: "center" });
       q.focus();
     } else {
-      const created = createTask({ title: "", date: todayISO() });
-      setUI({ sel: created.id });
+      startTask({ date: todayISO() });
     }
   };
 
@@ -226,8 +203,8 @@ export function TheoShell() {
           <aside
             aria-label={plannerMod === "calendar" ? "日历侧边栏" : "清单侧边栏"}
             className={cn(
-              "hidden md:block shrink-0 h-full border-r border-border",
-              plannerMod === "calendar" ? "w-[268px]" : "w-[252px]"
+              "hidden shrink-0 h-full border-r border-border",
+              plannerMod === "calendar" ? "lg:block w-[268px]" : "md:block w-[252px]"
             )}
           >
             {plannerMod === "calendar" ? <CalendarSidebar /> : <TaskSidebar />}
@@ -264,7 +241,11 @@ export function TheoShell() {
               if (!open) setUI({ sel: null, habitSel: null });
             }}
           >
-            <SheetContent side="right" className="p-0 overflow-hidden">
+            <SheetContent
+              side="right"
+              className="p-0 overflow-hidden"
+              onOpenAutoFocus={plannerMod !== "habits" && taskOf(ui.sel)?.title ? focusSheet : undefined}
+            >
               <SheetTitle className="sr-only">详情</SheetTitle>
               <SheetDescription className="sr-only">
                 查看或编辑当前选中项的详细信息
@@ -276,26 +257,30 @@ export function TheoShell() {
 
         {/* Mobile Sidebar Navigation Sheet */}
         <Sheet open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
-          <SheetContent side="left" className="p-0 overflow-hidden">
-            <SheetTitle className="sr-only">导航抽屉</SheetTitle>
+          <SheetContent side="left" className="p-0 overflow-hidden" onOpenAutoFocus={focusSheet}>
+            <SheetTitle className="sr-only">
+              {plannerMod === "calendar" ? "日历菜单" : "导航抽屉"}
+            </SheetTitle>
             <SheetDescription className="sr-only">
-              切换清单、过滤器或查看迷你日历
+              {plannerMod === "calendar"
+                ? "切换日历视图、选择日期或查看待安排任务"
+                : "切换清单或过滤器"}
             </SheetDescription>
             {plannerMod === "calendar" ? (
-              <CalendarSidebar />
+              <CalendarSidebar inDrawer />
             ) : (
               <TaskSidebar inDrawer />
             )}
           </SheetContent>
         </Sheet>
 
-        {/* Mobile Floating Action Button (Tasks & Calendar) */}
-        {(plannerMod === "tasks" || plannerMod === "calendar") && (
+        {/* Mobile Floating Action Button (Tasks) */}
+        {plannerMod === "tasks" && (
           <button
             type="button"
             aria-label="新建任务"
             onClick={handleMobileFab}
-            className="md:hidden fixed right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-20 grid place-items-center h-14 w-14 rounded-[8px] bg-primary text-primary-foreground shadow-[var(--shadow-float)] active:opacity-85 cursor-pointer"
+            className="task-fab md:hidden fixed right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-20 grid place-items-center h-14 w-14 rounded-[8px] bg-primary text-primary-foreground shadow-[var(--shadow-float)] active:opacity-85 cursor-pointer"
           >
             <Plus className="h-6 w-6" strokeWidth={2.4} />
           </button>

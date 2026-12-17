@@ -103,6 +103,7 @@ function TaskDetailContent({ task }: { task: Task }) {
   const updateTask = usePlannerStore((s) => s.updateTask);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
   const deleteTask = usePlannerStore((s) => s.deleteTask);
+  const isDraft = usePlannerStore((s) => s.taskDraft?.id === task.id);
   const duplicateTask = usePlannerStore((s) => s.duplicateTask);
 
   const allTags = useMemo(() => computeAllTags(tasks), [tasks]);
@@ -118,10 +119,10 @@ function TaskDetailContent({ task }: { task: Task }) {
   const late = isLate(task);
 
   useEffect(() => {
-    if (!task.title && titleRef.current) {
+    if (titleRef.current && !titleRef.current.value) {
       titleRef.current.focus();
     }
-  }, [task.id, task.title]);
+  }, []);
 
   const setQuickDate = (
     kind: "today" | "tomorrow" | "weekend" | "nextmon" | "none"
@@ -174,14 +175,16 @@ function TaskDetailContent({ task }: { task: Task }) {
   return (
     <div className="flex h-full flex-col bg-card">
       {/* Top Action Bar */}
-      <header className="flex items-center gap-1.5 min-h-[54px] px-4 border-b border-border shrink-0">
+      <header className="flex items-center gap-1.5 min-h-[54px] px-4 border-b border-border shrink-0 pointer-coarse:gap-0 pointer-coarse:px-1">
         <TaskCheckbox
+          className="touch-target"
+          disabled={isDraft}
           checked={task.done}
           priority={task.pri}
           aria-label={task.done ? "标记为未完成" : "完成任务"}
           onCheckedChange={() => toggleTask(task.id)}
         />
-        <span className="mx-1.5 h-4 w-px bg-border" aria-hidden="true" />
+        <span className="mx-1.5 h-4 w-px bg-border pointer-coarse:mx-0" aria-hidden="true" />
 
         {/* Date & Multi-day Range Popover */}
         <Popover open={dateOpen} onOpenChange={setDateOpen}>
@@ -189,14 +192,14 @@ function TaskDetailContent({ task }: { task: Task }) {
             <button
               type="button"
               className={cn(
-                "inline-flex items-center gap-1.5 min-w-0 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:bg-[var(--ic-hover)]",
+                "touch-target inline-flex items-center gap-1.5 min-w-0 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:bg-[var(--ic-hover)] pointer-coarse:px-1.5 pointer-coarse:gap-1",
                 !task.date && "text-muted-foreground",
                 task.date && !late && "text-foreground",
                 late && "text-destructive bg-[var(--pastel-blush)]/70"
               )}
             >
               <Calendar className="h-4 w-4 text-primary shrink-0" strokeWidth={1.7} />
-              <span className="truncate tabular-nums">
+              <span className="tabular-nums text-left leading-snug">
                 {task.date
                   ? dateText(task.date, task.endDate, task.time, task.dur)
                   : "设置日期 / 跨日"}
@@ -361,6 +364,7 @@ function TaskDetailContent({ task }: { task: Task }) {
             <Button
               variant="ghost"
               size="icon-sm"
+              className="touch-target"
               aria-label={`优先级：${PRI_LABELS[task.pri]}`}
               title={PRI_LABELS[task.pri]}
             >
@@ -388,12 +392,12 @@ function TaskDetailContent({ task }: { task: Task }) {
         {/* More Menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="更多操作">
+            <Button variant="ghost" size="icon-sm" className="touch-target" aria-label="更多操作">
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => duplicateTask(task.id)}>
+            <DropdownMenuItem disabled={isDraft} onSelect={() => duplicateTask(task.id)}>
               <Copy className="h-4 w-4" />
               复制一份
             </DropdownMenuItem>
@@ -411,6 +415,7 @@ function TaskDetailContent({ task }: { task: Task }) {
         <Button
           variant="ghost"
           size="icon-sm"
+          className="touch-target"
           aria-label="关闭详情"
           title="关闭（Esc）"
           onClick={() => setUI({ sel: null })}
@@ -432,11 +437,6 @@ function TaskDetailContent({ task }: { task: Task }) {
             onChange={(e) =>
               updateTask(task.id, { title: e.target.value.replace(/\n/g, " ") })
             }
-            onBlur={() => {
-              if (!task.title.trim() && !task.notes && task.items.length === 0) {
-                deleteTask(task.id);
-              }
-            }}
             className="w-full resize-none bg-transparent text-[19px] font-semibold leading-snug text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none"
           />
           <textarea
@@ -461,9 +461,10 @@ function TaskDetailContent({ task }: { task: Task }) {
           </div>
           <ul className="divide-y divide-border">
             {task.items.map((it) => (
-              <li key={it.id} className="group flex items-center gap-2.5 py-2">
+              <li key={it.id} className="group flex items-center gap-2.5 py-2 pointer-coarse:gap-1 pointer-coarse:py-0">
                 <TaskCheckbox
                   size="sm"
+                  className="touch-target pointer-coarse:-ml-3"
                   checked={it.done}
                   aria-label={`完成子任务：${it.text}`}
                   onCheckedChange={() =>
@@ -497,7 +498,7 @@ function TaskDetailContent({ task }: { task: Task }) {
                       items: task.items.filter((x) => x.id !== it.id),
                     })
                   }
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 w-6 grid place-items-center rounded-[5px] text-muted-foreground hover:bg-[var(--ic-hover)] cursor-pointer"
+                  className="touch-target opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100 h-6 w-6 grid place-items-center rounded-[5px] text-muted-foreground hover:bg-[var(--ic-hover)] cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -829,14 +830,11 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
 
 export function DetailPanel() {
   const location = useLocation();
-  const ui = usePlannerStore((s) => s.ui);
-  const taskOf = usePlannerStore((s) => s.taskOf);
-  const habitOf = usePlannerStore((s) => s.habitOf);
+  const task = usePlannerStore((s) => s.taskOf(s.ui.sel));
+  const habit = usePlannerStore((s) => s.habitOf(s.ui.habitSel));
 
   if (location.pathname.startsWith("/habits")) {
-    const h = habitOf(ui.habitSel);
-    return h ? <HabitDetailContent habit={h} /> : null;
+    return habit ? <HabitDetailContent key={habit.id} habit={habit} /> : null;
   }
-  const t = taskOf(ui.sel);
-  return t ? <TaskDetailContent task={t} /> : null;
+  return task ? <TaskDetailContent key={task.id} task={task} /> : null;
 }

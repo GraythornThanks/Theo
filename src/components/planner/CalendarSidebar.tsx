@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   computeVisibleCalRange,
@@ -22,16 +22,51 @@ import {
 } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SegmentedControl } from "@/components/ui/segmented";
+import { SheetClose } from "@/components/ui/sheet";
+import { useCalendarViews, useChangeCalendarView } from "./useCalendarViews";
+
+function CalendarDrawerViews() {
+  const views = useCalendarViews();
+  const current = usePlannerStore((s) => s.ui.calView);
+  const changeView = useChangeCalendarView();
+  const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
+
+  return (
+    <div className="mb-4 shrink-0 md:hidden">
+      <div className="mb-2 flex items-center justify-between pl-1">
+        <h2 className="text-[17px] font-semibold">日历视图</h2>
+        <SheetClose asChild>
+          <Button variant="ghost" size="icon" className="size-11" aria-label="关闭日历菜单">
+            <X className="size-5" />
+          </Button>
+        </SheetClose>
+      </div>
+      <SegmentedControl
+        ariaLabel="日历视图"
+        className="grid grid-cols-4 sm:grid-cols-5 [&>button]:h-11 [&>button]:px-1"
+        value={current}
+        options={views}
+        onChange={(view) => {
+          changeView(view);
+          setMobileDrawerOpen(false);
+        }}
+      />
+    </div>
+  );
+}
 
 function PendingPoolRow({
   task,
   list,
   selected,
+  canDrag,
   onSelect,
 }: {
   task: Task;
   list: TaskList;
   selected: boolean;
+  canDrag: boolean;
   onSelect: () => void;
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
@@ -68,18 +103,22 @@ function PendingPoolRow({
           {task.date ? "今天（未设时刻）" : list.name}
         </div>
       </button>
-      <TaskDragHandleButton
-        title={task.title}
-        attributes={attributes}
-        listeners={listeners}
-      />
+      {canDrag && (
+        <TaskDragHandleButton
+          title={task.title}
+          attributes={attributes}
+          listeners={listeners}
+        />
+      )}
     </li>
   );
 }
 
-export function CalendarSidebar() {
+export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
+  const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
   const tasks = usePlannerStore((s) => s.tasks);
   const ui = usePlannerStore((s) => s.ui);
+  const canDrag = !inDrawer && ui.calView !== "agenda";
   const listOf = usePlannerStore((s) => s.listOf);
   const setUI = usePlannerStore((s) => s.setUI);
 
@@ -130,8 +169,9 @@ export function CalendarSidebar() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-3 py-3.5 bg-background">
+      {inDrawer && <CalendarDrawerViews />}
       {/* Mini Month Calendar Card */}
-      <Card className="p-3">
+      <Card className="shrink-0 p-3">
         <div className="flex items-center justify-between mb-2 pl-1">
           <span className="text-[13.5px] font-semibold text-foreground tabular-nums">
             {year}年{month + 1}月
@@ -171,7 +211,10 @@ export function CalendarSidebar() {
               key={c.ds}
               type="button"
               aria-label={mdLabel(c.ds)}
-              onClick={() => setUI({ calDate: c.ds })}
+              onClick={() => {
+                setUI({ calDate: c.ds });
+                if (inDrawer) setMobileDrawerOpen(false);
+              }}
               className={cn(
                 "relative h-7 rounded-[5px] text-[12px] tabular-nums transition-colors cursor-pointer",
                 c.other ? "text-[var(--ic-tertiary)]" : "text-foreground",
@@ -205,9 +248,11 @@ export function CalendarSidebar() {
         </span>
       </div>
       <p className="text-[12px] text-muted-foreground px-1 mb-2.5 leading-relaxed">
-        {ui.calView === "timeline"
-          ? "按住右侧手柄拖到泳道任意一天即可排期，再拉边缘设跨日。"
-          : "按住右侧手柄拖到日历格或时间格里即可排期。"}
+        {!canDrag
+          ? "点任务打开详情，设置日期或跨日时间。"
+          : ui.calView === "timeline"
+            ? "按住右侧手柄拖到泳道任意一天即可排期，再拉边缘设跨日。"
+            : "按住右侧手柄拖到日历格或时间格里即可排期。"}
       </p>
 
       {pending.length === 0 ? (
@@ -222,7 +267,11 @@ export function CalendarSidebar() {
               task={t}
               list={listOf(t.list)}
               selected={ui.sel === t.id}
-              onSelect={() => setUI({ sel: t.id })}
+              canDrag={canDrag}
+              onSelect={() => {
+                if (inDrawer) setMobileDrawerOpen(false);
+                setUI({ sel: t.id });
+              }}
             />
           ))}
         </ul>

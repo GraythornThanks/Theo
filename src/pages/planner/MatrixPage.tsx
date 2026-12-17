@@ -13,15 +13,8 @@ import {
   type Task,
   type TaskList,
 } from "@/types/domain";
-import {
-  addDays,
-  effectiveEndDate,
-  iso,
-  todayISO,
-  whenLabel,
-} from "@/lib/dates";
+import { todayISO, whenLabel } from "@/lib/dates";
 import { ScreenTitle } from "@/components/ui/screen-title";
-import { SegmentedControl } from "@/components/ui/segmented";
 import { TaskCheckbox } from "@/components/ui/checkbox";
 
 interface QuadDef {
@@ -213,7 +206,7 @@ function DroppableQuadrant({
 
 export function MatrixPage() {
   const tasks = usePlannerStore((s) => s.tasks);
-  const ui = usePlannerStore((s) => s.ui);
+  const selectedId = usePlannerStore((s) => s.ui.sel);
   const listOf = usePlannerStore((s) => s.listOf);
   const setUI = usePlannerStore((s) => s.setUI);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
@@ -228,39 +221,19 @@ export function MatrixPage() {
   }, []);
 
   const td = todayISO();
-  const wkEnd = iso(addDays(new Date(), 7));
-
-  const openTasks = useMemo(() => {
-    const all = ui.quadScope === "all";
-    return tasks.filter((t) => {
-      if (t.done) return false;
-      if (all) return true;
-      const end = effectiveEndDate(t);
-      return Boolean(t.date && end && t.date <= wkEnd);
-    });
-  }, [tasks, ui.quadScope, wkEnd]);
-
-  const sortByDate = (arr: Task[]) =>
-    [...arr].sort(
+  const openTasks = useMemo(
+    () => tasks.filter((task) => !task.done).sort(
       (a, b) =>
         (a.date || "9999").localeCompare(b.date || "9999") ||
         (a.time || "99").localeCompare(b.time || "99")
-    );
+    ),
+    [tasks]
+  );
 
   return (
     <div className="h-full flex flex-col overflow-y-auto md:overflow-hidden safe-scroll-pad px-4 sm:px-7 py-5 sm:py-6 pb-24 md:pb-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-5 shrink-0">
+      <header className="mb-5 shrink-0">
         <ScreenTitle bold="四象限" light="矩阵" />
-        <SegmentedControl<"all" | "week">
-          ariaLabel="四象限范围"
-          size="sm"
-          value={ui.quadScope}
-          onChange={(val) => setUI({ quadScope: val })}
-          options={[
-            { value: "all", label: "全部未完成" },
-            { value: "week", label: "7 天内到期" },
-          ]}
-        />
       </header>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 md:grid-rows-2 gap-4">
@@ -268,9 +241,9 @@ export function MatrixPage() {
           <DroppableQuadrant
             key={q.pri}
             quad={q}
-            tasks={sortByDate(openTasks.filter((t) => t.pri === q.pri))}
+            tasks={openTasks.filter((t) => t.pri === q.pri)}
             td={td}
-            selectedId={ui.sel}
+            selectedId={selectedId}
             listOf={listOf}
             draft={drafts[q.pri] || ""}
             onDraftChange={(val) =>
