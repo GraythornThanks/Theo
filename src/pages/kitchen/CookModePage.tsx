@@ -14,6 +14,7 @@ import { Bowl, isSeasoningBatch } from "@/components/kitchen/Bowls";
 import { StepHeatBadge } from "@/components/kitchen/StepHeatBadge";
 import { GlobalTimerBar } from "@/components/shell/GlobalTimerBar";
 import { Button } from "@/components/ui/button";
+import { syncSystemBars } from "@/adapters/device";
 import { countPrepBowls } from "@/core/kitchen/parser";
 import { buildStepSegments } from "@/core/kitchen/timerTokens";
 import { cn } from "@/lib/utils";
@@ -37,8 +38,10 @@ export function CookModePage() {
   const [doneSteps, setDoneSteps] = useState<number[]>([]);
 
   useEffect(() => {
+    syncSystemBars();
     void setPageKeepAwake(true);
     return () => {
+      syncSystemBars();
       void setPageKeepAwake(false);
     };
   }, [setPageKeepAwake]);

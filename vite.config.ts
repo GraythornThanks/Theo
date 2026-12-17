@@ -25,7 +25,7 @@ export default defineConfig({
     VitePWA({
       disable: process.env.CAPACITOR_BUILD === "1",
       registerType: "autoUpdate",
-      includeAssets: ["icon.svg", "apple-touch-icon.png", "pwa-192.png", "pwa-512.png"],
+      includeAssets: ["icon.svg", "apple-touch-icon.png", "pwa-192.png", "pwa-512.png", "pwa-maskable-512.png"],
       manifest: {
         name: "Theo",
         short_name: "Theo",
@@ -47,7 +47,12 @@ export default defineConfig({
             src: "/pwa-512.png",
             sizes: "512x512",
             type: "image/png",
-            purpose: "any maskable",
+          },
+          {
+            src: "/pwa-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
           },
         ],
       },

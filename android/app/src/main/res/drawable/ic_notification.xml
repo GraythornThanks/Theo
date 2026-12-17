@@ -1,6 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M3,3h18v3h-7.5v15h-3V6H3zM16,18a3,3 0,1 0,6 0a3,3 0,1 0,-6 0"
-        android:fillColor="#FFFFFFFF" />
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M18 36Q18 27 27 27H73Q82 27 82 36V40H18Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="8"
+        android:strokeLineCap="round" android:pathData="M35 20V34M65 20V34" />
+    <!-- The reversed checkmark contour stays transparent in monochrome icons. -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M17 45H83C83 64 69 80 50 80C31 80 17 64 17 45ZM41.475 54.525A3.5 3.5 0 0 0 36.525 59.475L44.525 67.475A3.5 3.5 0 0 0 49.475 67.475L64.475 52.475A3.5 3.5 0 0 0 59.525 47.525L47 60.05Z" />
 </vector>

@@ -1,10 +1,24 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 
 let wakeLockSentinel: WakeLockSentinel | null = null;
 let wakeLockCount = 0;
+
+const systemBars = registerPlugin<{
+  setBackground(options: { color: string }): Promise<void>;
+}>("TheoSystemBars");
+
+export function syncSystemBars(): void {
+  if (Capacitor.getPlatform() !== "android" || !Capacitor.isPluginAvailable("TheoSystemBars")) return;
+  const cook = document.querySelector(".cook-theme");
+  const style = getComputedStyle(cook ?? document.documentElement);
+  const color = style.getPropertyValue(cook ? "--cook-bg" : "--background").trim();
+  void systemBars.setBackground({ color }).catch(() => {
+    // The native window theme remains the fallback.
+  });
+}
 
 export function isNativePlatform(): boolean {
   try {

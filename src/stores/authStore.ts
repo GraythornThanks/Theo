@@ -296,10 +296,11 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     },
 
     setServerOrigin: async (origin) => {
-      const saved = storage.setServerOrigin(origin);
-      set({ serverOrigin: saved });
+      storage.setServerOrigin(origin);
+      const serverOrigin = apiRepository.resolveServerOrigin();
+      set({ serverOrigin });
       await get().probeBootstrap();
-      return saved;
+      return serverOrigin;
     },
 
     refreshSnapshot: async () => {

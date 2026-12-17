@@ -222,17 +222,15 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         "md:static md:inset-auto md:h-full md:w-[68px] md:flex-col md:justify-start md:gap-1 md:px-0 md:py-3.5 md:shadow-none md:border-r md:border-border"
       )}
     >
-      {/* Desktop Brand Mark — 5px Mint Ink-bordered tile */}
+      {/* Desktop brand mark */}
       <button
         type="button"
         onClick={() => goTo("/tasks")}
+        aria-label="Theo 首页"
         title="Theo · 日程与私房厨房"
-        className="hidden md:grid place-items-center h-9 w-9 mb-2.5 rounded-[5px] bg-[var(--pastel-mint)] border-[1.5px] border-[var(--ic-ink)] text-foreground font-semibold text-[16px] tracking-tight cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)]"
+        className="hidden md:block h-9 w-9 shrink-0 mb-2.5 rounded-[8px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2"
       >
-        <span className="relative leading-none">
-          T
-          <span className="absolute -right-1.5 -bottom-0.5 h-1.5 w-1.5 rounded-full bg-primary" />
-        </span>
+        <img src="/icon.svg" alt="" width={36} height={36} />
       </button>
 
       {/* Desktop 4 + 3 Rail */}

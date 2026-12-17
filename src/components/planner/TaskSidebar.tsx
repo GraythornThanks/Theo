@@ -139,25 +139,8 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
         : "text-foreground/85 font-normal hover:bg-card/80 hover:text-foreground"
     );
 
-  return (
-    <div className="flex h-full flex-col overflow-y-auto px-3 py-3.5 bg-background">
-      {/* Search field */}
-      <label className="relative flex items-center gap-2 h-10 px-3 mb-3 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow">
-        <Search className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.6} />
-        <input
-          id="rike-search"
-          type="search"
-          value={ui.search}
-          onChange={(e) => handleSearch(e.target.value)}
-          placeholder="搜索任务"
-          aria-label="搜索任务"
-          className="w-full min-w-0 bg-transparent text-[13.5px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none"
-        />
-        <kbd className="hidden sm:inline-flex h-5 items-center rounded-[4px] border border-border px-1.5 text-[11px] text-muted-foreground">
-          /
-        </kbd>
-      </label>
-
+  const navigation = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-1 pb-3.5">
       {/* Smart Lists */}
       <ul className="space-y-1">
         <li>
@@ -348,6 +331,27 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
           </button>
         )}
       </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-full flex-col bg-background">
+      <label className="mx-3 mt-3.5 mb-2 flex h-12 shrink-0 items-center md:h-10 gap-2 px-3 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow">
+        <Search className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.6} />
+        <input
+          id="rike-search"
+          type="search"
+          value={ui.search}
+          onChange={(e) => handleSearch(e.target.value)}
+          placeholder="搜索任务"
+          aria-label="搜索任务"
+          className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none!"
+        />
+        <kbd className="hidden sm:inline-flex h-5 items-center rounded-[4px] border border-border px-1.5 text-[11px] text-muted-foreground">
+          /
+        </kbd>
+      </label>
+      {navigation}
     </div>
   );
 }

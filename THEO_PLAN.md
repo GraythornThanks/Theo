@@ -91,7 +91,7 @@ Theo/
 │   │   ├── kitchen/                # RecipesPage.tsx / RecipeDetailPage.tsx / RecipeEditPage.tsx / CookModePage.tsx / TagsManagePage.tsx / EventsPage.tsx / EventMatchPage.tsx / KitchenPage.tsx
 │   │   └── settings/               # SettingsPage.tsx (合并外观/示例数据清恢/账号/令牌/忌口/全站备份/APK更新)
 │   └── __tests__/                  # timeline-and-dates / phase2-foundation / phase3-planner / phase4-kitchen
-├── public/                         # icon.svg / apple-touch-icon.png / pwa-192.png / pwa-512.png
+├── public/                         # icon.svg / apple-touch-icon.png / pwa-192.png / pwa-512.png / pwa-maskable-512.png
 ├── android/                        # （Phase 6）Capacitor 7 Android 工程 (com.graythorn.theo)
 ├── deploy/                         # （Phase 6）Dockerfile / Dockerfile.api / nginx.conf / docker-compose.yml
 ├── e2e/                            # （Phase 6）Playwright 端到端验收测试
@@ -305,7 +305,7 @@ erDiagram
 
 - **桌面端（`≥768px`）**：
   - **左侧 `68px` 分区导航轨（`TheoRail`）**：
-    - 顶部：`5px` 薄荷色墨框 `T` 品牌印记（右下 `#2BB7BA` 圆点）；
+    - 顶部显示 Theo 的日历与碗图标（`public/icon.svg`）
     - **效率区**：`任务 [1]`、`日历 [2]`（动态当日数字图标）、`四象限 [3]`、`习惯 [4]`；
     - 1px 细分割线；
     - **厨房区**：`菜本 [5]`、`聚餐 [6]`（显示当前活跃聚餐已点菜数角标）、`采购 [7]`（显示未勾待买食材数角标）；

@@ -89,14 +89,12 @@ export function setUnauthorizedHandler(fn: UnauthorizedHandler | null): void {
   unauthorizedHandler = fn;
 }
 
+export function resolveDefaultServerOrigin(): string {
+  return normalizeServerOrigin(import.meta.env.VITE_DEFAULT_SERVER_ORIGIN || "");
+}
+
 export function resolveServerOrigin(): string {
-  const saved = storage.getServerOrigin();
-  if (saved) return saved;
-  const envDefault =
-    typeof import.meta !== "undefined" && import.meta.env?.VITE_DEFAULT_SERVER_ORIGIN
-      ? normalizeServerOrigin(String(import.meta.env.VITE_DEFAULT_SERVER_ORIGIN))
-      : "";
-  return envDefault;
+  return storage.getServerOrigin() || resolveDefaultServerOrigin();
 }
 
 export function resolveApiBaseUrl(): string {

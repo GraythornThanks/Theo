@@ -10,6 +10,7 @@ import {
 } from "react-router-dom";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { applyThemeToDocument, storage } from "@/adapters/storage";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TheoShell } from "@/components/shell/TheoShell";
 import { ToastHost } from "@/components/shell/ToastHost";
@@ -41,9 +42,7 @@ export function RequireAuth() {
     return (
       <div className="min-h-[100dvh] w-full bg-background text-foreground grid place-items-center p-6">
         <div className="flex flex-col items-center gap-3">
-          <div className="grid place-items-center h-10 w-10 rounded-[5px] bg-[var(--pastel-mint)] border-[1.5px] border-[var(--ic-ink)] font-semibold text-[18px]">
-            T
-          </div>
+          <img src="/icon.svg" alt="" width={40} height={40} />
           <p className="text-[13.5px] text-muted-foreground">正在连接 Theo 空间...</p>
         </div>
       </div>
@@ -125,6 +124,14 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isPublicInvite) return;
     void initApp();
+
+    // Keep the page palette in sync with the SVG when the system theme changes.
+    const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const syncTheme = () => {
+      if (storage.getTheme() === "system") applyThemeToDocument("system");
+    };
+    scheme?.addEventListener("change", syncTheme);
+    return () => scheme?.removeEventListener("change", syncTheme);
   }, [initApp, isPublicInvite]);
 
   // Foreground resume sync (5s throttle) for Web visibilitychange + Capacitor appStateChange

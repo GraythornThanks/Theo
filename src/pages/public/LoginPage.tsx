@@ -10,6 +10,8 @@ import {
   Server,
   Sparkles,
 } from "lucide-react";
+import { resolveDefaultServerOrigin } from "@/adapters/apiRepository";
+import { isNativePlatform } from "@/adapters/device";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
@@ -39,8 +41,13 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const defaultOrigin = resolveDefaultServerOrigin() ||
+    (typeof window !== "undefined" && !isNativePlatform() && !import.meta.env.VITE_API_BASE_URL
+      ? window.location.origin
+      : "");
+  const activeOrigin = serverOrigin || defaultOrigin;
   const [serverOpen, setServerOpen] = useState(false);
-  const [originDraft, setOriginDraft] = useState(serverOrigin);
+  const [originDraft, setOriginDraft] = useState(activeOrigin);
   const [savingOrigin, setSavingOrigin] = useState(false);
 
   const fromPath =
@@ -55,8 +62,8 @@ export function LoginPage() {
   }, [needsBootstrap]);
 
   useEffect(() => {
-    setOriginDraft(serverOrigin);
-  }, [serverOrigin]);
+    setOriginDraft(activeOrigin);
+  }, [activeOrigin]);
 
   useEffect(() => {
     if (!authenticated) {
@@ -119,14 +126,14 @@ export function LoginPage() {
     }
   };
 
-  const handleSaveOrigin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveOrigin = async (origin: string) => {
     setSavingOrigin(true);
     setErrorMsg("");
     try {
-      const saved = await setServerOrigin(originDraft);
+      const saved = await setServerOrigin(origin === defaultOrigin ? "" : origin);
+      setOriginDraft(saved || defaultOrigin);
       toast({
-        message: saved ? `服务器地址已设为 ${saved}` : "已恢复为当前同源服务 (/api)",
+        message: saved ? `服务器地址已设为 ${saved}` : "已恢复默认服务器",
         tone: "success",
       });
     } finally {
@@ -140,29 +147,21 @@ export function LoginPage() {
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center gap-3">
           <div className="flex items-center gap-2.5">
-            <div
-              aria-hidden="true"
-              className="grid place-items-center h-10 w-10 rounded-[5px] bg-[var(--pastel-mint)] border-[1.5px] border-[var(--ic-ink)] text-foreground font-semibold text-[18px] tracking-tight"
-            >
-              <span className="relative leading-none">
-                T
-                <span className="absolute -right-1.5 -bottom-0.5 h-1.5 w-1.5 rounded-full bg-primary" />
-              </span>
-            </div>
+            <img src="/icon.svg" alt="" width={40} height={40} />
             <ScreenTitle
               bold={needsBootstrap ? "初始化" : "Theo"}
-              light={needsBootstrap ? " 主理人空间" : " 日程与私房厨房"}
+              light={needsBootstrap ? " 主理人空间" : undefined}
               className="text-[22px] sm:text-[24px]"
             />
           </div>
 
           <ContourDrawing variant="login" className="w-[152px] h-[112px]" />
 
-          <p className="text-[13.5px] text-muted-foreground max-w-[340px]">
-            {needsBootstrap
-              ? "首次启动检测到空数据库，请创建首位主理人账号以开启私人效率与厨房空间。"
-              : "登录你的个人空间，同步任务日程、菜谱厨房与聚餐采购。"}
-          </p>
+          {needsBootstrap && (
+            <p className="text-[13.5px] text-muted-foreground max-w-[340px]">
+              首次启动检测到空数据库，请创建首位主理人账号以开启私人效率与厨房空间。
+            </p>
+          )}
         </div>
 
         {/* Main Card */}
@@ -383,11 +382,11 @@ export function LoginPage() {
             aria-expanded={serverOpen}
             className="flex w-full items-center justify-between px-4 py-3 text-[13px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
           >
-            <span className="flex items-center gap-2">
-              <Server className="h-4 w-4" />
-              <span>服务器连接设置</span>
-              <span className="text-[11.5px] text-muted-foreground/80">
-                ({serverOrigin || "当前同源"})
+            <span className="flex min-w-0 items-center gap-2 pr-2">
+              <Server className="h-4 w-4 shrink-0" />
+              <span className="shrink-0">服务器连接设置</span>
+              <span className="truncate text-[11.5px] text-muted-foreground/80">
+                {activeOrigin || "当前同源"}
               </span>
             </span>
             {serverOpen ? (
@@ -399,7 +398,10 @@ export function LoginPage() {
 
           {serverOpen && (
             <form
-              onSubmit={handleSaveOrigin}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveOrigin(originDraft);
+              }}
               className="border-t border-border px-4 py-3.5 space-y-3"
             >
               <div className="space-y-1">
@@ -407,14 +409,14 @@ export function LoginPage() {
                   htmlFor="theo-server-origin"
                   className="block text-[12px] text-muted-foreground"
                 >
-                  后端服务地址（留空使用同源 `/api`，移动端 APK 请填写局域网或域名地址）
+                  服务器地址
                 </label>
                 <input
                   id="theo-server-origin"
                   type="url"
                   value={originDraft}
                   onChange={(e) => setOriginDraft(e.target.value)}
-                  placeholder="https://theo.example.com"
+                  placeholder={defaultOrigin || "https://theo.example.com"}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
@@ -422,18 +424,15 @@ export function LoginPage() {
                 />
               </div>
               <div className="flex items-center justify-end gap-2">
-                {serverOrigin && (
+                {(activeOrigin !== defaultOrigin || originDraft !== defaultOrigin) && (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={async () => {
-                      setOriginDraft("");
-                      await setServerOrigin("");
-                      toast("已恢复同源服务");
-                    }}
+                    disabled={savingOrigin}
+                    onClick={() => void saveOrigin("")}
                   >
-                    恢复同源
+                    恢复默认
                   </Button>
                 )}
                 <Button type="submit" size="sm" variant="secondary" disabled={savingOrigin}>

@@ -38,6 +38,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -95,6 +96,19 @@ describe("Phase 2 storage adapter", () => {
 });
 
 describe("Phase 2 apiRepository", () => {
+  it("restores the configured login address after clearing a custom server", async () => {
+    vi.stubEnv("VITE_DEFAULT_SERVER_ORIGIN", "https://theo.home:8443/api/");
+    vi.spyOn(apiRepository, "checkBootstrap").mockResolvedValue({ ok: true, needsBootstrap: false });
+    const { setServerOrigin } = useAuthStore.getState();
+    await setServerOrigin("https://custom.example.com");
+    expect(useAuthStore.getState().serverOrigin).toBe("https://custom.example.com");
+
+    expect(await setServerOrigin("")).toBe("https://theo.home:8443");
+    expect(storage.getServerOrigin()).toBe("");
+    expect(useAuthStore.getState().serverOrigin).toBe("https://theo.home:8443");
+    expect(apiRepository.resolveApiBaseUrl()).toBe("https://theo.home:8443/api");
+  });
+
   it("resolves dynamic server origin and media URLs with zero hardcoded hosts", () => {
     expect(apiRepository.resolveServerOrigin()).toBe("");
     expect(apiRepository.resolveApiBaseUrl()).toBe("/api");
@@ -251,6 +265,9 @@ describe("Phase 2 route guards and public routes", () => {
     expect(loginHtml).toContain('autocomplete="username"');
     expect(loginHtml).toContain('autocomplete="current-password"');
     expect(loginHtml).toContain('spellcheck="false"');
+    expect(loginHtml).toContain(">theo</span>");
+    expect(loginHtml).not.toContain("日程与私房厨房");
+    expect(loginHtml).not.toContain("登录你的个人空间");
 
     useAuthStore.setState({ needsBootstrap: true });
     const bootHtml = renderToStaticMarkup(

@@ -1,5 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="4" y="4" width="56" height="56" rx="8" fill="#D8EFEC" stroke="#1F2326" stroke-width="2.5"/>
-  <path d="M20 20h24M32 20v26" stroke="#1F2326" stroke-width="4.5" stroke-linecap="round"/>
-  <circle cx="44" cy="43" r="5" fill="#2BB7BA" stroke="#1F2326" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none"
+     stroke-linecap="round" stroke-linejoin="round">
+  <title>Theo</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #background { fill: #12181B; }
+      #calendar { fill: #FFFEF4; }
+    }
+  </style>
+  <rect id="background" width="100" height="100" rx="23" fill="#F5F8FA"/>
+  <path id="calendar" fill="#102D35" d="M18 36Q18 27 27 27H73Q82 27 82 36V40H18Z"/>
+  <path id="rings" stroke="#24C5B9" stroke-width="8" d="M35 20V34M65 20V34"/>
+  <path id="bowl" fill="#24C5B9" d="M17 45H83C83 64 69 80 50 80C31 80 17 64 17 45Z"/>
+  <path id="check" stroke="#102D35" stroke-width="7" d="M39 57L47 65L62 50"/>
 </svg>

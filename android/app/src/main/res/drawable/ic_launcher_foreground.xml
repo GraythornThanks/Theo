@@ -1,8 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
-    android:viewportWidth="64" android:viewportHeight="64">
-    <path android:pathData="M20,20h24M32,20v26" android:strokeWidth="4.5"
-        android:strokeColor="#1F2326" android:strokeLineCap="round" />
-    <path android:pathData="M39,43a5,5 0,1 0,10 0a5,5 0,1 0,-10 0"
-        android:fillColor="#2BB7BA" android:strokeWidth="2" android:strokeColor="#1F2326" />
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="@color/ic_launcher_calendar"
+        android:pathData="M18 36Q18 27 27 27H73Q82 27 82 36V40H18Z" />
+    <path android:strokeColor="#24C5B9" android:strokeWidth="8"
+        android:strokeLineCap="round" android:pathData="M35 20V34M65 20V34" />
+    <path android:fillColor="#24C5B9"
+        android:pathData="M17 45H83C83 64 69 80 50 80C31 80 17 64 17 45Z" />
+    <path android:strokeColor="#102D35" android:strokeWidth="7"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M39 57L47 65L62 50" />
 </vector>

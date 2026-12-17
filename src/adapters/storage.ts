@@ -1,4 +1,5 @@
 import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
+import { syncSystemBars } from "./device";
 import type { AccountUser, AuthType, UserRole } from "@/types/auth";
 import type { KitchenSnapshotCache } from "@/types/kitchen";
 import type {
@@ -174,6 +175,7 @@ export function applyThemeToDocument(mode: ThemeMode): void {
   root.style.colorScheme = scheme;
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) meta.setAttribute("content", scheme);
+  syncSystemBars();
 }
 
 export const storage = {
