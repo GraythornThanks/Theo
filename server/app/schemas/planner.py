@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def _empty_str_list() -> List[str]:
@@ -147,7 +147,15 @@ class BulkTasksRequest(BaseModel):
 class HabitDayRequest(BaseModel):
     operationId: str = Field(min_length=1, max_length=100)
     day: date
-    action: Literal["increment", "clear", "fill", "undoFill"]
+    action: Literal["increment", "clear", "fill", "undoFill", "set"]
+    count: int | None = Field(default=None, strict=True, ge=0, le=2147483647)
+    expectedCount: int | None = Field(default=None, strict=True, ge=0)
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> HabitDayRequest:
+        if self.action == "set" and (self.count is None or self.expectedCount is None):
+            raise ValueError("修改次数需要提供当前次数和新次数")
+        return self
 
 
 class HabitPayload(BaseModel):

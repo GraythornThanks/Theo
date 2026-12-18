@@ -37,8 +37,18 @@ export function addDaysISO(ds: string, n: number): string {
   return iso(addDays(parseISO(ds), n));
 }
 
+/** Keep the selected day where possible, clamping the 29th–31st to a shorter month. */
+export function calendarMonthDate(anchor: Date, year: number, month: number): string {
+  const last = new Date(year, month + 1, 0).getDate();
+  return iso(new Date(year, month, Math.min(last, anchor.getDate())));
+}
+
 export function todayISO(): string {
   return iso(new Date());
+}
+
+export function isValidDay(ds: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(ds) && iso(parseISO(ds)) === ds;
 }
 
 /** DST-safe integer day difference (a - b) using UTC midnight epoch days. */
@@ -95,6 +105,16 @@ export function weekendRange(base: Date = new Date()): [string, string] {
   const d = base.getDay();
   const sat = d === 0 ? addDays(base, -1) : addDays(base, 6 - d);
   return [iso(sat), iso(addDays(sat, 1))];
+}
+
+/** A scheduling shortcut should never move an open task into the past on Sunday. */
+export function taskDatePresets(now = new Date()) {
+  return [
+    ["今天", iso(now)],
+    ["明天", iso(addDays(now, 1))],
+    [now.getDay() === 0 ? "下周六" : "周末", iso(addDays(now, 6 - now.getDay()))],
+    ["下周一", iso(addDays(startOfWeek(now), 7))],
+  ] as const;
 }
 
 /* ================= Multi-day Task Helpers ================= */

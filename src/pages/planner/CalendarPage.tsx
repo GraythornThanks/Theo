@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, History, Menu, Plus } from "lucide-react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
@@ -18,6 +18,7 @@ import {
   WEEK_CN,
   WEEK_MON_FIRST,
   addDays,
+  calendarMonthDate,
   clamp,
   coversDate,
   dateText,
@@ -45,6 +46,8 @@ import { Card } from "@/components/ui/card";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
+import { CalendarDayButton } from "@/components/planner/CalendarDayButton";
+import { MonthJump, useMonthSwipe } from "@/components/planner/MonthNavigation";
 import { CALENDAR_VIEWS, useCalendarViews, useChangeCalendarView } from "@/components/planner/useCalendarViews";
 
 const HOUR_H = 48;
@@ -128,8 +131,8 @@ export function CalendarPage() {
   const setUI = usePlannerStore((s) => s.setUI);
   const mobileDrawerOpen = usePlannerStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
-  const startTask = usePlannerStore((s) => s.startTask);
   const startCalendarTask = usePlannerStore((s) => s.startCalendarTask);
+  const setDialog = usePlannerStore((s) => s.setDialog);
   const updateTask = usePlannerStore((s) => s.updateTask);
 
   const compact = useMediaQuery("(width < 640px)");
@@ -186,11 +189,13 @@ export function CalendarPage() {
 
   const anchor = useMemo(() => parseISO(ui.calDate), [ui.calDate]);
   const td = todayISO();
+  const addOnDay = (date: string, time: string | null = null) =>
+    setDialog({ kind: "calendar-entry", date, time });
 
   const shiftCal = (dir: -1 | 1) => {
     if (view === "month") {
       setUI({
-        calDate: iso(new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1)),
+        calDate: calendarMonthDate(anchor, anchor.getFullYear(), anchor.getMonth() + dir),
       });
     } else if (view === "week") {
       setUI({ calDate: iso(addDays(anchor, dir * 7)) });
@@ -202,6 +207,7 @@ export function CalendarPage() {
       setUI({ calDate: iso(addDays(anchor, dir * 14)) });
     }
   };
+  const monthSwipe = useMonthSwipe(shiftCal);
 
   const titleParts = useMemo(() => {
     if (view === "timeline" || view === "agenda") {
@@ -226,9 +232,9 @@ export function CalendarPage() {
   const mobileTitle = view === "month" ? titleParts.bold : shortRangeLabel(visibleCalRange);
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center py-2 pl-4 pr-2 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
-        {mobileHeader ? (
+    <div className="h-full flex flex-col overflow-hidden" {...(view === "month" ? monthSwipe : {})}>
+      <header className="flex shrink-0 items-center py-2 pl-4 pr-2 max-[420px]:px-1 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
+        {mobileHeader && view !== "month" ? (
           <h1
             className="min-w-0 flex-1"
             aria-label={titleParts.bold + titleParts.light}
@@ -239,7 +245,7 @@ export function CalendarPage() {
               aria-expanded={mobileDrawerOpen}
               aria-label={`${mobileTitle}，切换日历视图、选择日期或查看待安排任务`}
               onClick={() => setMobileDrawerOpen(true)}
-              className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-[19px] max-[360px]:text-[17px] font-semibold tracking-tight tabular-nums cursor-pointer"
+              className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-[19px] max-[380px]:text-[17px] max-[350px]:text-[14px] max-[350px]:gap-0 font-semibold tracking-tight tabular-nums cursor-pointer"
             >
               <span className="whitespace-nowrap">{mobileTitle}</span>
               <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -250,17 +256,21 @@ export function CalendarPage() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="touch-target -ml-2 lg:hidden"
+              className="touch-target -ml-2 max-md:size-11 max-[420px]:-ml-1 lg:hidden"
               aria-label="打开迷你日历与待安排"
               onClick={() => setMobileDrawerOpen(true)}
             >
               <Menu className="size-5" />
             </Button>
-            <ScreenTitle bold={titleParts.bold} light={titleParts.light} />
+            {view === "month" ? (
+              <h1><MonthJump anchor={anchor} /></h1>
+            ) : (
+              <ScreenTitle bold={titleParts.bold} light={titleParts.light} />
+            )}
           </>
         )}
 
-        <div className="ml-auto flex max-w-full items-center gap-1 max-md:shrink-0 md:flex-wrap md:gap-2">
+        <div className="ml-auto flex max-w-full items-center max-md:shrink-0 md:flex-wrap md:gap-2">
           {!mobileHeader && (
             <SegmentedControl<CalendarViewMode>
               ariaLabel="日历视图"
@@ -302,13 +312,32 @@ export function CalendarPage() {
           </div>
 
           <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDialog({
+              kind: "calendar-entry",
+              date: ui.calDate > td ? td : ui.calDate,
+              mode: "record",
+            })}
+            aria-haspopup="dialog"
+            className={cn(
+              "touch-target max-md:h-11 max-md:w-11 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:text-[14px]",
+              view === "month" && "max-[375px]:hidden"
+            )}
+          >
+            <History className="hidden size-4 md:block" />
+            补记
+          </Button>
+          <Button
             size="sm"
             onClick={startCalendarTask}
             aria-label="新建任务"
             className="touch-target max-md:size-11 max-md:bg-transparent max-md:p-0 max-md:text-foreground"
           >
-            <Plus className="size-6 md:size-4" />
-            <span className="hidden md:inline">新建</span>
+            <Plus className={cn("size-6 md:size-4", view === "month" && "max-md:hidden")} />
+            <span className={view === "month" ? "text-[14px]" : "hidden md:inline"}>
+              {view === "month" ? "待办" : "新建"}
+            </span>
           </Button>
         </div>
       </header>
@@ -323,15 +352,15 @@ export function CalendarPage() {
       )}
       {view === "month" && (
         <MonthGrid
-          key={compact ? focusRequest : "desktop"}
           compact={compact}
           anchor={anchor}
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
           onSelect={(id) => setUI({ sel: id })}
+          onPickDay={(ds) => setUI({ calDate: ds, sel: null })}
           onGotoDay={(ds) => updateCalView("days3", ds)}
-          onCreateOnDay={(ds) => startTask({ date: ds })}
+          onCreateOnDay={addOnDay}
         />
       )}
       {(view === "week" || view === "days3") && (
@@ -342,7 +371,7 @@ export function CalendarPage() {
           selId={ui.sel}
           listOf={listOf}
           onSelect={(id) => setUI({ sel: id })}
-          onCreateSlot={(ds, time) => startTask({ date: ds, time })}
+          onCreateSlot={addOnDay}
           onUpdateTask={updateTask}
         />
       )}
@@ -350,7 +379,7 @@ export function CalendarPage() {
         <AgendaList
           key={focusRequest}
           range={visibleCalRange}
-          onCreate={startCalendarTask}
+          onCreate={addOnDay}
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
@@ -394,7 +423,7 @@ function DraggableMonthChip({
       {...listeners}
       onClick={onSelect}
       className={cn(
-        "drag-handle flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
+        "drag-handle relative flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
         `pastel-${listPastel}`,
         multi
           ? cn(
@@ -425,10 +454,11 @@ function DroppableMonthCell({
   dayTasks,
   isOther,
   isToday,
+  selected,
   selId,
   listOf,
   onSelect,
-  onGotoDay,
+  onPickDay,
   onCreateOnDay,
 }: {
   day: Date;
@@ -437,10 +467,11 @@ function DroppableMonthCell({
   dayTasks: Task[];
   isOther: boolean;
   isToday: boolean;
+  selected: boolean;
   selId: string | null;
   listOf: (id: string) => { emoji: string; name: string; pastel: string };
   onSelect: (id: string) => void;
-  onGotoDay: (ds: string) => void;
+  onPickDay: (ds: string) => void;
   onCreateOnDay: (ds: string) => void;
 }) {
   const dropData: PlannerDropTargetData = { kind: "cal-month-day", date: ds };
@@ -455,21 +486,22 @@ function DroppableMonthCell({
   return (
     <div
       ref={setNodeRef}
-      onDoubleClick={(e) => {
-        if (!(e.target as HTMLElement).closest("button")) onCreateOnDay(ds);
-      }}
       className={cn(
-        "min-w-0 flex flex-col gap-1 p-1.5 border-r border-b border-border/70 transition-colors",
+        "relative min-w-0 min-h-[60px] flex flex-col gap-1 p-1.5 border-r border-b border-border/70 transition-colors",
         isOther && "bg-background/60",
+        selected && "ic-selected bg-[var(--pastel-mint)]/35",
         isOver && "drop-highlight"
       )}
     >
       <div className="flex items-center gap-1.5 px-0.5">
-        <button
-          type="button"
-          onClick={() => onGotoDay(ds)}
+        <CalendarDayButton
+          date={ds}
+          count={dayTasks.length}
+          selected={selected}
+          onPick={onPickDay}
+          onAdd={onCreateOnDay}
           className={cn(
-            "h-6 min-w-[24px] px-1 rounded-[5px] text-[12.5px] font-semibold tabular-nums cursor-pointer",
+            "h-6 min-w-[24px] px-1 rounded-[5px] text-[12.5px] font-semibold tabular-nums after:absolute after:inset-0",
             isToday
               ? "bg-primary text-primary-foreground"
               : isOther
@@ -478,7 +510,7 @@ function DroppableMonthCell({
           )}
         >
           {day.getDate()}
-        </button>
+        </CalendarDayButton>
         {lu && (
           <span
             className={cn(
@@ -515,14 +547,97 @@ function DroppableMonthCell({
         {more > 0 && (
           <button
             type="button"
-            onClick={() => onGotoDay(ds)}
-            className="px-1.5 text-left text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+            onClick={() => onPickDay(ds)}
+            className="relative px-1.5 text-left text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
           >
             还有 {more} 件
           </button>
         )}
       </div>
     </div>
+  );
+}
+
+function MonthAgenda({
+  date, dayTasks, monthTasks, selId, listOf, onSelect, onGotoDay, onCreateOnDay,
+}: {
+  date: string;
+  dayTasks: Task[];
+  monthTasks: Task[];
+  selId: string | null;
+  listOf: (id: string) => { emoji: string; name: string; pastel: string };
+  onSelect: (id: string) => void;
+  onGotoDay: (ds: string) => void;
+  onCreateOnDay: (ds: string) => void;
+}) {
+  const [showMonth, setShowMonth] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const tasks = showMonth ? monthTasks : dayTasks;
+  const dayLabel = mdLabel(date);
+
+  useEffect(() => {
+    if (showMonth) heading.current?.scrollIntoView({ block: "nearest" });
+  }, [showMonth]);
+
+  return (
+    <section
+      aria-label={showMonth ? "本月日程" : `${dayLabel}的日程`}
+      className="min-w-0 flex flex-col sm:min-h-0 sm:h-[30%] @min-[920px]:h-auto @min-[920px]:w-[288px]"
+    >
+      <div className="mb-2 flex shrink-0 items-center gap-1">
+        <h2 ref={heading} aria-live="polite" className="mr-auto text-[16px] font-semibold tabular-nums">
+          {showMonth ? "本月日程" : dayLabel}
+          <span className="ml-2 text-[13px] font-normal text-muted-foreground">
+            {showMonth ? `${tasks.length} 项` : WEEK_CN[parseISO(date).getDay()]}
+          </span>
+        </h2>
+        {showMonth ? (
+          <Button className="touch-target" size="sm" variant="ghost" onClick={() => setShowMonth(false)}>
+            返回{dayLabel}
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="touch-target gap-0.5 px-2"
+              aria-label={`从${dayLabel}查看 3 日`}
+              onClick={() => onGotoDay(date)}
+            >
+              3 日 <ChevronRight className="size-3.5" />
+            </Button>
+            <Button
+              size="sm"
+              className="touch-target gap-1"
+              aria-label={`为${dayLabel}添加事项`}
+              aria-haspopup="dialog"
+              onClick={() => onCreateOnDay(date)}
+            >
+              <Plus className="size-4" />添加
+            </Button>
+          </>
+        )}
+      </div>
+      <div key={showMonth ? "month" : "day"} className="min-h-0 sm:overflow-y-auto p-0.5">
+        {tasks.length > 0 ? (
+          <CalendarTaskList tasks={tasks} selId={selId} listOf={listOf} onSelect={onSelect} showDate={showMonth} />
+        ) : (
+          <p className="py-4 text-center text-[14px] text-muted-foreground">
+            {showMonth ? "本月还没有日程" : "这一天还没有日程"}
+          </p>
+        )}
+        {!showMonth && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="touch-target mt-2 w-full"
+            onClick={() => setShowMonth(true)}
+          >
+            查看本月日程（{monthTasks.length}）
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -533,6 +648,7 @@ function MonthGrid({
   selId,
   listOf,
   onSelect,
+  onPickDay,
   onGotoDay,
   onCreateOnDay,
 }: {
@@ -542,6 +658,7 @@ function MonthGrid({
   selId: string | null;
   listOf: (id: string) => { emoji: string; name: string; pastel: string };
   onSelect: (id: string) => void;
+  onPickDay: (ds: string) => void;
   onGotoDay: (ds: string) => void;
   onCreateOnDay: (ds: string) => void;
 }) {
@@ -571,16 +688,31 @@ function MonthGrid({
     });
   }, [rows, start, datedTasks]);
 
+  const focusRequest = usePlannerStore((s) => s.calendarFocusRequest);
+  const selectedDate = iso(anchor);
+  // A task spanning several days gets a marker on each day but only one month list entry.
+  const monthTasks = cells.flatMap(({ day, ds, dayTasks }) =>
+    day.getMonth() === first.getMonth()
+      ? dayTasks.filter((task) => task.date === ds || day.getDate() === 1)
+      : []
+  );
+  const agenda = (
+    <MonthAgenda
+      key={focusRequest}
+      date={selectedDate}
+      dayTasks={cells.find((cell) => cell.ds === selectedDate)?.dayTasks ?? []}
+      monthTasks={monthTasks}
+      selId={selId}
+      listOf={listOf}
+      onSelect={onSelect}
+      onGotoDay={onGotoDay}
+      onCreateOnDay={onCreateOnDay}
+    />
+  );
+
   if (compact) {
-    // A task spanning several days gets a marker on each day but only one list entry.
-    const selectedDate = iso(anchor);
-    const monthTasks = cells.flatMap(({ day, ds, dayTasks }) =>
-      day.getMonth() === first.getMonth()
-        ? dayTasks.filter((task) => task.date === ds || day.getDate() === 1)
-        : []
-    );
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4 space-y-3">
         <Card className="px-1 pt-2 pb-1.5">
           <div className="grid grid-cols-7 text-center text-[12.5px] font-medium text-muted-foreground">
             {WEEK_MON_FIRST.map((w) => <span key={w}>周{w}</span>)}
@@ -590,16 +722,17 @@ function MonthGrid({
               const other = day.getMonth() !== first.getMonth();
               const today = ds === td;
               return (
-                <button
+                <CalendarDayButton
                   key={ds}
-                  type="button"
-                  onClick={() => onGotoDay(ds)}
-                  aria-current={today ? "date" : undefined}
-                  aria-label={`${mdLabel(ds)}，${dayTasks.length} 项任务，查看 3 日`}
+                  date={ds}
+                  count={dayTasks.length}
+                  selected={ds === selectedDate}
+                  onPick={onPickDay}
+                  onAdd={onCreateOnDay}
                   className={cn(
                     "flex min-w-0 flex-col items-center justify-center gap-0.5 h-[56px] rounded-[6px] active:bg-muted",
-                    today && "bg-accent ring-1 ring-inset ring-primary",
-                    !today && ds === selectedDate && "ic-selected",
+                    today && "bg-accent",
+                    ds === selectedDate && "ic-selected bg-[var(--pastel-mint)]",
                     other && "opacity-50"
                   )}
                 >
@@ -623,58 +756,52 @@ function MonthGrid({
                     ))}
                     {dayTasks.length > 3 && <Plus className="size-2.5" strokeWidth={3} />}
                   </span>
-                </button>
+                </CalendarDayButton>
               );
             })}
           </div>
         </Card>
-        <section aria-label="本月日程" className="mt-4">
-          <h2 className="mb-2 flex items-baseline gap-2 px-1 font-semibold text-[16px]">
-            本月日程
-            <span className="text-[13px] font-normal text-muted-foreground">{monthTasks.length} 项</span>
-          </h2>
-          {monthTasks.length ? (
-            <CalendarTaskList tasks={monthTasks} selId={selId} listOf={listOf} onSelect={onSelect} showDate />
-          ) : (
-            <p className="py-4 text-center text-muted-foreground">本月还没有安排</p>
-          )}
-        </section>
+        {agenda}
       </div>
     );
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pb-4">
-      <Card className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div className="grid grid-cols-7 border-b border-border py-2 text-[12px] font-medium text-muted-foreground">
-          {WEEK_MON_FIRST.map((w) => (
-            <span key={w} className="px-2.5">
-              周{w}
-            </span>
-          ))}
-        </div>
-        <div
-          className="flex-1 min-h-0 grid grid-cols-7 overflow-y-auto"
-          style={{ gridTemplateRows: `repeat(${rows}, minmax(88px, 1fr))` }}
-        >
-          {cells.map(({ day, ds, lu, dayTasks }) => (
-            <DroppableMonthCell
-              key={ds}
-              day={day}
-              ds={ds}
-              lu={lu}
-              dayTasks={dayTasks}
-              isOther={day.getMonth() !== anchor.getMonth()}
-              isToday={ds === td}
-              selId={selId}
-              listOf={listOf}
-              onSelect={onSelect}
-              onGotoDay={onGotoDay}
-              onCreateOnDay={onCreateOnDay}
-            />
-          ))}
-        </div>
-      </Card>
+    <div className="@container flex-1 min-h-0 px-6 pb-4">
+      <div className="flex h-full flex-col gap-4 @min-[920px]:flex-row">
+        <Card className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-border py-2 text-[12px] font-medium text-muted-foreground">
+            {WEEK_MON_FIRST.map((w) => (
+              <span key={w} className="px-2.5">
+                周{w}
+              </span>
+            ))}
+          </div>
+          <div
+            className="flex-1 min-h-0 grid grid-cols-7 overflow-y-auto"
+            style={{ gridTemplateRows: `repeat(${rows}, minmax(max-content, 1fr))` }}
+          >
+            {cells.map(({ day, ds, lu, dayTasks }) => (
+              <DroppableMonthCell
+                key={ds}
+                day={day}
+                ds={ds}
+                lu={lu}
+                dayTasks={dayTasks}
+                isOther={day.getMonth() !== anchor.getMonth()}
+                isToday={ds === td}
+                selected={ds === selectedDate}
+                selId={selId}
+                listOf={listOf}
+                onSelect={onSelect}
+                onPickDay={onPickDay}
+                onCreateOnDay={onCreateOnDay}
+              />
+            ))}
+          </div>
+        </Card>
+        {agenda}
+      </div>
     </div>
   );
 }
@@ -705,7 +832,9 @@ function DroppableAllDayCell({
   return (
     <div
       ref={setNodeRef}
-      onDoubleClick={() => onCreateSlot(ds, null)}
+      onDoubleClick={(e) => {
+        if (!(e.target as HTMLElement).closest("button")) onCreateSlot(ds, null);
+      }}
       className={cn(
         "flex flex-col gap-1 p-1 max-h-[82px] overflow-y-auto border-r border-border/60 last:border-r-0 transition-colors",
         isOver && "drop-highlight"
@@ -719,7 +848,7 @@ function DroppableAllDayCell({
             type="button"
             onClick={() => onSelect(t.id)}
             className={cn(
-              "h-[20px] px-1.5 rounded-[4px] text-[11.5px] text-left truncate text-foreground cursor-pointer",
+              "h-[20px] shrink-0 px-1.5 rounded-[4px] text-[11.5px] text-left truncate text-foreground cursor-pointer",
               `pastel-${list.pastel}`,
               selId === t.id && "ic-selected font-semibold",
               t.done && "opacity-45 line-through"
@@ -1009,10 +1138,14 @@ function WeekTimeGrid({
             const dd = parseISO(ds);
             const isToday = ds === td;
             return (
-              <div
+              <button
                 key={ds}
+                type="button"
+                aria-label={`为${mdLabel(ds)}添加事项`}
+                aria-haspopup="dialog"
+                onClick={() => onCreateSlot(ds, null)}
                 className={cn(
-                  "flex items-center gap-1.5 px-2.5 py-2 border-r border-border/60 last:border-r-0",
+                  "@container flex min-h-11 items-center justify-center gap-1 px-1 border-r border-border/60 last:border-r-0 cursor-pointer hover:bg-muted",
                   isToday && "bg-[var(--pastel-mint)]/45"
                 )}
               >
@@ -1036,10 +1169,11 @@ function WeekTimeGrid({
                 >
                   {dd.getDate()}
                 </span>
-                <span className="hidden lg:inline text-[11px] text-[var(--ic-tertiary)]">
+                <span className="hidden @min-[120px]:inline text-[11px] text-[var(--ic-tertiary)]">
                   {lunarShort(dd)}
                 </span>
-              </div>
+                <Plus className="hidden @min-[68px]:block size-3.5 text-muted-foreground" />
+              </button>
             );
           })}
         </div>
@@ -1152,7 +1286,7 @@ function AgendaList({
   onSelect,
 }: {
   range: [string, string];
-  onCreate: () => void;
+  onCreate: (ds: string) => void;
   tasks: Task[];
   selId: string | null;
   listOf: (id: string) => { emoji: string; name: string; pastel: string };
@@ -1180,7 +1314,7 @@ function AgendaList({
         <Card className="mx-auto max-w-[780px] flex flex-col items-center gap-2 px-4 py-10 text-center">
           <h2 className="font-semibold text-foreground">这段时间没有日程</h2>
           <p className="text-sm text-muted-foreground">{rangeLabel(range)}</p>
-          <Button variant="outline" className="mt-3 touch-target" onClick={onCreate}>
+          <Button variant="outline" className="mt-3 touch-target" onClick={() => onCreate(range[0])}>
             <Plus className="size-4" />
             为{mdLabel(range[0])}添加任务
           </Button>
@@ -1199,7 +1333,7 @@ function AgendaList({
           const relative = offset >= -1 && offset <= 2;
           return (
             <section key={ds} className="space-y-2">
-              <div className="flex items-baseline gap-2 px-1">
+              <div className="flex items-center gap-2 px-1">
                 <h2
                   className={cn(
                     "text-[15px] font-semibold",
@@ -1212,6 +1346,16 @@ function AgendaList({
                   {relative && `${mdLabel(ds)} · `}{WEEK_CN[d.getDay()]}
                   {lu ? ` · ${lu.month}${lu.day}` : ""}
                 </span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="touch-target ml-auto"
+                  aria-label={`为${mdLabel(ds)}添加事项`}
+                  aria-haspopup="dialog"
+                  onClick={() => onCreate(ds)}
+                >
+                  <Plus className="size-4" />
+                </Button>
               </div>
               {ts.length === 0 ? (
                 <Card className="p-4 text-[13.5px] text-muted-foreground">
@@ -1280,8 +1424,9 @@ function CalendarTaskList({
                 className={cn("flex min-w-0 flex-1 flex-col gap-0.5", showDate && "border-l-[3px] pl-3")}
                 style={showDate ? { borderColor: markerColor(list.pastel) } : undefined}
               >
-                <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", task.done && "line-through")}>
-                  {task.title || "未命名任务"}
+                <span className="text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">
+                  {task.done && <CircleCheck aria-label="已完成" className="mr-1 inline size-4 text-primary align-text-bottom" />}
+                  <span>{task.title || "未命名任务"}</span>
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums">
                   {list.name}{task.section && ` · ${task.section}`}

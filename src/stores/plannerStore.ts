@@ -10,9 +10,11 @@ import {
   diffDays,
   effectiveEndDate,
   isLate,
+  isValidDay,
   iso,
   parseISO,
   parseQuick,
+  spanDays,
   startOfWeek,
   todayISO,
   uid,
@@ -21,6 +23,7 @@ import {
 } from "@/lib/dates";
 import {
   INBOX_LIST,
+  MAX_HABIT_COUNT,
   PASTEL_ORDER,
   type CalendarView,
   type Habit,
@@ -120,7 +123,21 @@ export function computeVisibleCalRange(
   return [calDate, iso(addDays(d, 13))];
 }
 
-export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset";
+export type CalendarEntryMode = "todo" | "record";
+export interface CalendarEntryDialogState {
+  kind: "calendar-entry";
+  date: string;
+  time?: string | null;
+  mode?: CalendarEntryMode;
+}
+
+export function defaultCalendarEntryMode(date: string, today = todayISO()): CalendarEntryMode {
+  return date < today ? "record" : "todo";
+}
+
+export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset"
+  | CalendarEntryDialogState
+  | { kind: "habit-count"; id: string; day: string };
 
 export interface PlannerStoreState {
   initialized: boolean;
@@ -159,6 +176,13 @@ export interface PlannerStoreState {
   // Task actions
   startTask: (defaults: Pick<Partial<Task>, "date" | "endDate" | "time" | "list" | "section">) => void;
   startCalendarTask: () => void;
+  addCalendarEntry: (entry: {
+    title: string;
+    date: string;
+    time?: string | null;
+    notes?: string;
+    mode: CalendarEntryMode;
+  }) => Task | null;
   createTask: (partial: Partial<Task> & { title: string }) => Task;
   addTaskFromQuick: (raw: string, ctx?: QuickContext) => Task | null;
   updateTask: (
@@ -167,6 +191,7 @@ export interface PlannerStoreState {
     options?: { toastMsg?: string; withUndo?: boolean }
   ) => void;
   toggleTask: (id: string) => void;
+  rescheduleTask: (id: string, date: string | null) => void;
   deleteTask: (id: string) => void;
   duplicateTask: (id: string) => Task | null;
   moveLateToToday: () => number;
@@ -178,6 +203,7 @@ export interface PlannerStoreState {
   addHabit: (habit: Omit<Habit, "id" | "log">) => Habit;
   toggleHabitCheck: (habitId: string, ds: string) => void;
   toggleHabitHeatmapDay: (habitId: string, ds: string) => void;
+  setHabitCount: (id: string, day: string, count: number, expectedCount: number) => boolean;
   deleteHabit: (habitId: string) => void;
   // Undo & demo
   undoLast: () => boolean;
@@ -365,31 +391,35 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     return () => undo(action);
   };
 
-  const changeHabitDay = (id: string, day: string, heatmap: boolean) => {
-    const habit = get().habitOf(id);
-    if (!habit || day > todayISO()) return;
+  const saveHabitDay = (habit: Habit, change: HabitDayChange, count: number) => {
+    const { day, action } = change;
     const log = { ...habit.log };
     const beforeFill = { ...habit.beforeFill };
-    const count = log[day] ?? 0;
+    if ((action === "fill" || action === "set") && count === habit.target && log[day] && log[day] < count) {
+      beforeFill[day] = log[day];
+    } else delete beforeFill[day];
+    if (count) log[day] = count;
+    else delete log[day];
+    const updated = { ...habit, log, beforeFill, updatedAt: new Date().toISOString() };
+    set({ habits: get().habits.map((h) => h.id === habit.id ? updated : h) });
+    persistPlannerCache(get());
+    if (isAuthed()) void apiRepository.changeHabitDay(habit.id, change);
+  };
+
+  const changeHabitDay = (id: string, day: string, heatmap: boolean) => {
+    const habit = get().habitOf(id);
+    if (!habit || !isValidDay(day) || day > todayISO()) return;
+    const count = habit.log[day] ?? 0;
     const done = count >= habit.target;
+    if (!heatmap && done && habit.target > 1) return;
     // Send the user's intent, never a toggle that could invert a newer value.
     const action: HabitDayChange["action"] = heatmap
       ? (done ? "undoFill" : "fill")
       : (done ? "clear" : "increment");
-    if (done) {
-      if (heatmap && beforeFill[day]) log[day] = beforeFill[day];
-      else delete log[day];
-      delete beforeFill[day];
-    } else if (heatmap) {
-      if (count) beforeFill[day] = count;
-      log[day] = habit.target;
-    } else {
-      log[day] = count + 1;
-    }
-    const updated = { ...habit, log, beforeFill, updatedAt: new Date().toISOString() };
-    set({ habits: get().habits.map((h) => h.id === id ? updated : h) });
-    persistPlannerCache(get());
-    if (isAuthed()) void apiRepository.changeHabitDay(id, { day, action, operationId: uid() });
+    const next = heatmap
+      ? (done ? habit.beforeFill?.[day] ?? 0 : habit.target)
+      : (done ? 0 : count + 1);
+    saveHabitDay(habit, { day, action, operationId: uid() }, next);
   };
 
   return {
@@ -534,6 +564,36 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       });
     },
 
+    addCalendarEntry: ({ title, date, time = null, notes = "", mode }) => {
+      const done = mode === "record";
+      if (
+        !title.trim() ||
+        !isValidDay(date) ||
+        (done && date > todayISO())
+      ) return null;
+
+      const { ui, listOf, createTask, setUI } = get();
+      const timeline = ui.calView === "timeline";
+      const entry = createTask({
+        title: title.trim(),
+        notes: notes.trim(),
+        list: timeline ? listOf(ui.tlScope).id : "inbox",
+        date,
+        time,
+        done,
+        doneAt: done ? date : null,
+      });
+      // Keep the current time grid in place when adding to its second or third day.
+      const [start, end] = computeVisibleCalRange(ui.calDate, ui.calView, ui.tlSpan);
+      const focusDay = ui.calView === "month" || timeline || date < start || date > end;
+      setUI({
+        sel: null,
+        ...(focusDay && { calDate: date }),
+        ...(timeline && { tlOnlyMulti: false }),
+      });
+      return entry;
+    },
+
     createTask: (partial) => {
       const task = makeTask(partial);
       const nextTasks = [...get().tasks, task];
@@ -606,6 +666,18 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
           onUndo,
         });
       }
+    },
+
+    rescheduleTask: (id, date) => {
+      const task = get().taskOf(id);
+      if (!task || task.done || task.date === date || (date !== null && !isValidDay(date))) return;
+      const span = spanDays(task);
+      const endDate = date && span > 1 ? addDaysISO(date, span - 1) : null;
+      if (endDate && !isValidDay(endDate)) return;
+      get().updateTask(id, { date, endDate }, {
+        withUndo: true,
+        toastMsg: date ? `已改到 ${dateText(date, endDate, task.time, task.dur)}` : "已清除日期和时间",
+      });
     },
 
     toggleTask: (id) => {
@@ -813,6 +885,16 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
 
     toggleHabitCheck: (habitId, ds) => changeHabitDay(habitId, ds, false),
     toggleHabitHeatmapDay: (habitId, ds) => changeHabitDay(habitId, ds, true),
+    setHabitCount: (id, day, count, expectedCount) => {
+      const habit = get().habitOf(id);
+      if (!habit || habit.target <= 1 || !isValidDay(day) || day > todayISO() ||
+          !Number.isInteger(count) || count < 0 || count > MAX_HABIT_COUNT ||
+          (habit.log[day] ?? 0) !== expectedCount) return false;
+      if (count !== expectedCount) {
+        saveHabitDay(habit, { day, action: "set", count, expectedCount, operationId: uid() }, count);
+      }
+      return true;
+    },
 
     deleteHabit: (habitId) => {
       const target = get().habits.find((h) => h.id === habitId);

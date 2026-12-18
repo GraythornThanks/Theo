@@ -523,7 +523,22 @@ def update_habit_day(
     logs = dict(habit.logs)
     before = dict(habit.before_fill or {})
     count = logs.get(day, 0)
-    if body.action == "increment" and count < habit.target:
+    if body.action == "set":
+        if body.expectedCount != count:
+            return JSONResponse(status_code=409, content={
+                "ok": False, "code": "HABIT_CHANGED", "habit": serialize_habit(habit),
+                "message": "当天的打卡次数已变更，请核对后重新修改",
+            })
+        if habit.target == 1 and body.count not in (0, 1):
+            return JSONResponse(status_code=422, content={"ok": False, "message": "单次习惯只能记录 0 或 1 次"})
+        before.pop(day, None)
+        if 0 < count < habit.target and body.count == habit.target:
+            before[day] = count
+        if body.count:
+            logs[day] = body.count
+        else:
+            logs.pop(day, None)
+    elif body.action == "increment" and count < habit.target:
         logs[day] = count + 1
     elif body.action == "fill" and count < habit.target:
         if count:

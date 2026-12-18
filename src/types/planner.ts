@@ -67,11 +67,15 @@ export interface Habit {
   updatedAt?: string;
 }
 
-export interface HabitDayChange {
+export const MAX_HABIT_COUNT = 2_147_483_647;
+
+export type HabitDayChange = {
   day: string;
-  action: "increment" | "clear" | "fill" | "undoFill";
   operationId: string;
-}
+} & (
+  | { action: "increment" | "clear" | "fill" | "undoFill" }
+  | { action: "set"; count: number; expectedCount: number }
+);
 
 export type ModuleKey = "tasks" | "calendar" | "matrix" | "habits";
 export type CalendarView = "month" | "week" | "days3" | "timeline" | "agenda";

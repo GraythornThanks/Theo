@@ -32,10 +32,9 @@ import {
   mdLabel,
   pad,
   spanDays,
-  startOfWeek,
+  taskDatePresets,
   todayISO,
   uid,
-  weekendRange,
 } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { TaskCheckbox } from "@/components/ui/checkbox";
@@ -124,23 +123,12 @@ function TaskDetailContent({ task }: { task: Task }) {
     }
   }, []);
 
-  const setQuickDate = (
-    kind: "today" | "tomorrow" | "weekend" | "nextmon" | "none"
-  ) => {
-    const now = new Date();
-    if (kind === "none") {
+  const setQuickDate = (nextDate: string | null) => {
+    if (!nextDate) {
       updateTask(task.id, { date: null, endDate: null, time: null });
       setDateOpen(false);
       return;
     }
-    const nextDate =
-      kind === "today"
-        ? iso(now)
-        : kind === "tomorrow"
-          ? iso(addDays(now, 1))
-          : kind === "weekend"
-            ? weekendRange(now)[0]
-            : iso(addDays(startOfWeek(now), 7));
     const nextEnd = span > 1 ? addDaysISO(nextDate, span - 1) : null;
     updateTask(task.id, { date: nextDate, endDate: nextEnd });
   };
@@ -209,18 +197,11 @@ function TaskDetailContent({ task }: { task: Task }) {
           <PopoverContent align="start" className="w-80 space-y-3">
             {/* Quick Date Presets */}
             <div className="grid grid-cols-2 gap-1.5">
-              {(
-                [
-                  ["today", "今天"],
-                  ["tomorrow", "明天"],
-                  ["weekend", "这个周末"],
-                  ["nextmon", "下周一"],
-                ] as const
-              ).map(([k, label]) => (
+              {taskDatePresets().map(([label, date]) => (
                 <button
-                  key={k}
+                  key={label}
                   type="button"
-                  onClick={() => setQuickDate(k)}
+                  onClick={() => setQuickDate(date)}
                   className="h-8 rounded-[6px] bg-muted/60 px-2.5 text-left text-[13px] font-medium text-foreground hover:bg-[var(--ic-hover)] cursor-pointer"
                 >
                   {label}
@@ -344,7 +325,7 @@ function TaskDetailContent({ task }: { task: Task }) {
                 {task.date && (
                   <button
                     type="button"
-                    onClick={() => setQuickDate("none")}
+                    onClick={() => setQuickDate(null)}
                     className="flex items-center gap-2 h-8 px-2 rounded-[6px] text-[13px] text-destructive hover:bg-[var(--pastel-blush)]/60 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -633,6 +614,7 @@ function TaskDetailContent({ task }: { task: Task }) {
 
 function HabitDetailContent({ habit }: { habit: Habit }) {
   const ui = usePlannerStore((s) => s.ui);
+  const setDialog = usePlannerStore((s) => s.setDialog);
   const setUI = usePlannerStore((s) => s.setUI);
   const toggleHabitHeatmapDay = usePlannerStore((s) => s.toggleHabitHeatmapDay);
   const deleteHabit = usePlannerStore((s) => s.deleteHabit);
@@ -808,7 +790,9 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
                 style={c.frac > 0 && c.frac < 1 ? {
                   backgroundColor: `color-mix(in srgb, var(--primary) ${12 + 48 * c.frac}%, var(--muted))`,
                 } : undefined}
-                onClick={() => toggleHabitHeatmapDay(habit.id, c.ds)}
+                onClick={() => habit.target > 1
+                  ? setDialog({ kind: "habit-count", id: habit.id, day: c.ds })
+                  : toggleHabitHeatmapDay(habit.id, c.ds)}
                 className={cn(
                   "aspect-square rounded-[5px] text-[12px] tabular-nums transition-all cursor-pointer",
                   c.frac >= 1
@@ -826,7 +810,7 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
           </div>
           <p className="text-[12px] text-muted-foreground">
             {habit.target > 1
-              ? "点日期补满当天目标，再点可恢复补卡前的次数。"
+              ? "点日期查看或修改当天的实际次数。"
               : "点日期补打卡，再点取消。"}
           </p>
         </div>

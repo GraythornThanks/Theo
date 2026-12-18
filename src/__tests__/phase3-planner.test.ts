@@ -6,10 +6,10 @@ import { apiRepository } from "@/adapters/apiRepository";
 import * as device from "@/adapters/device";
 import { storage } from "@/adapters/storage";
 import { AppRoutes } from "@/App";
-import { addDaysISO, parseQuick, todayISO, whenLabel } from "@/lib/dates";
+import { addDaysISO, calendarMonthDate, parseISO, parseQuick, taskDatePresets, todayISO, whenLabel } from "@/lib/dates";
 import * as media from "@/lib/useMediaQuery";
 import { useAuthStore } from "@/stores/authStore";
-import { usePlannerStore } from "@/stores/plannerStore";
+import { defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
 import { useToastStore } from "@/stores/toastStore";
 import type { Habit, Task, TaskList } from "@/types/planner";
 
@@ -151,6 +151,67 @@ afterEach(() => {
 });
 
 describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
+  it("keeps the selected day across months and clamps to leap and non-leap month ends", () => {
+    const anchor = parseISO("2026-01-31");
+    expect(calendarMonthDate(anchor, 2026, 1)).toBe("2026-02-28");
+    expect(calendarMonthDate(anchor, 2028, 1)).toBe("2028-02-29");
+    expect(calendarMonthDate(anchor, 2026, -1)).toBe("2025-12-31");
+    expect(calendarMonthDate(anchor, 2026, 12)).toBe("2027-01-31");
+  });
+
+  it("reschedules timed and multi-day tasks without changing completed items or losing undo", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const next = addDaysISO(td, 1);
+    store.rescheduleTask("t-today", next);
+    expect(store.taskOf("t-today")).toMatchObject({ date: next, time: "14:00", dur: 60 });
+    store.rescheduleTask("t-today", null);
+    expect(store.taskOf("t-today")).toMatchObject({ date: null, time: null });
+    useToastStore.getState().toasts.at(-1)!.onUndo!();
+    expect(store.taskOf("t-today")).toMatchObject({ date: next, time: "14:00" });
+    store.rescheduleTask("t-multi", "2026-02-30");
+    expect(store.taskOf("t-multi")?.date).toBe(td);
+    store.rescheduleTask("t-multi", next);
+    expect(store.taskOf("t-multi")).toMatchObject({ date: next, endDate: addDaysISO(next, 2) });
+    store.toggleTask("t-multi");
+    store.rescheduleTask("t-multi", null);
+    expect(store.taskOf("t-multi")?.date).toBe(next);
+  });
+
+  it("uses the upcoming Saturday for weekend scheduling, even across a Sunday year boundary", () => {
+    expect(taskDatePresets(parseISO("2026-12-26"))[2]).toEqual(["周末", "2026-12-26"]);
+    expect(taskDatePresets(parseISO("2026-12-27"))[2]).toEqual(["下周六", "2027-01-02"]);
+  });
+
+  it("queues exact per-day counts after increments and reconciles a stale change with the server", async () => {
+    const { td, habits } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    store.toggleHabitCheck("h-water", td);
+    expect(store.setHabitCount("h-water", td, 10, 4)).toBe(true);
+    expect(store.setHabitCount("h-water", td, 1, 4)).toBe(false);
+    expect(store.setHabitCount("h-water", td, -1, 10)).toBe(false);
+    expect(store.setHabitCount("h-water", td, 1.5, 10)).toBe(false);
+    expect(store.setHabitCount("h-water", addDaysISO(td, 1), 3, 0)).toBe(false);
+    expect(store.setHabitCount("h-sleep", td, 4, 1)).toBe(false);
+    await apiRepository.flushQueue();
+    expect((await storage.getSyncQueue()).map((item) => item.body)).toEqual([
+      { day: td, action: "increment", operationId: expect.any(String) },
+      { day: td, action: "set", count: 10, expectedCount: 4, operationId: expect.any(String) },
+    ]);
+    store.resetStore();
+    await store.loadCached();
+    expect(store.habitOf("h-water")?.log[td]).toBe(10);
+    const habit = { ...habits[1], log: { [td]: 6 } };
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ habit }))
+      .mockResolvedValueOnce(Response.json({ code: "HABIT_CHANGED", habit, message: "次数已变更" }, { status: 409 }));
+    await apiRepository.flushQueue();
+    expect(store.habitOf("h-water")?.log[td]).toBe(6);
+    expect(await storage.getSyncQueue()).toEqual([]);
+  });
+
   it("keeps individual offline habit actions and applies the final server counts", async () => {
     const { td, habits } = seedHydratedPlanner();
     const yesterday = addDaysISO(td, -1);
@@ -224,6 +285,8 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     expect(store.habitOf("h-water")?.log[td]).toBe(3);
     store.toggleHabitHeatmapDay("h-water", td);
     store.toggleHabitCheck("h-water", td);
+    expect(store.habitOf("h-water")?.log[td]).toBe(8);
+    expect(store.setHabitCount("h-water", td, 0, 8)).toBe(true);
     store.toggleHabitHeatmapDay("h-water", td);
     store.toggleHabitHeatmapDay("h-water", td);
     store.toggleHabitCheck("h-water", addDaysISO(td, 1));
@@ -249,7 +312,12 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     expect(usePlannerStore.getState().ui.hmMonth).toBe("2025-12");
     store.setUI({ habitDate: td });
     expect(usePlannerStore.getState().ui.hmMonth).toBe(td.slice(0, 7));
-    expect(renderTasks("/habits")).toContain("未完成，3/8杯");
+    const html = renderTasks("/habits");
+    expect(html).toContain("未完成，3/8杯");
+    expect(html).toContain("点击加一，长按修改次数");
+    expect(html).toContain("修改喝水次数");
+    store.setHabitCount("h-water", td, 8, 3);
+    expect(renderTasks("/habits")).toContain("已达标，修改次数");
   });
 
   it("enqueues cloud mutations for multi-day update, moveLateToToday, habit checks, list delete, and habit undo", async () => {
@@ -579,6 +647,68 @@ describe("Today's tasks and quick add", () => {
 });
 
 describe("Calendar task creation and navigation", () => {
+  it("defaults only past days to records across a year boundary", () => {
+    const today = "2027-01-01";
+    expect(defaultCalendarEntryMode("2026-12-31", today)).toBe("record");
+    expect(defaultCalendarEntryMode(today, today)).toBe("todo");
+    expect(defaultCalendarEntryMode("2027-01-02", today)).toBe("todo");
+  });
+
+  it("records a past day as completed in one write without affecting today's tasks", async () => {
+    const store = usePlannerStore.getState;
+    const td = todayISO();
+    const date = addDaysISO(td, -1);
+    storage.setAuthToken("test-calendar");
+    const write = vi.spyOn(apiRepository, "upsertPlannerTask").mockResolvedValue();
+    const entry = store().addCalendarEntry({ mode: "record", date, title: " 逛书展 ", notes: " 买了两本书 " })!;
+    expect(entry).toMatchObject({
+      title: "逛书展", notes: "买了两本书", date, done: true, doneAt: date, created: td,
+      list: "inbox", endDate: null, time: null,
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith(entry);
+    expect(store().ui.calDate).toBe(date);
+    expect(renderTasks("/calendar?view=days3")).toContain("逛书展");
+    expect(renderTasks("/tasks?view=today")).toContain("今天还没有安排");
+    expect(renderTasks("/tasks?view=today")).not.toContain("逛书展");
+    const completed = renderTasks("/tasks?view=done");
+    expect(completed).toContain("昨天");
+    expect(completed).toContain("逛书展");
+    store().resetStore();
+    await store().loadCached();
+    expect(store().taskOf(entry.id)).toEqual(entry);
+  });
+
+  it("rejects empty, impossible or future records and keeps timeline entries visible", () => {
+    const { td, tasks } = seedHydratedPlanner();
+    const store = usePlannerStore.getState;
+    store().setUI({ calView: "timeline", tlScope: "proj", tlOnlyMulti: true });
+    const record = { mode: "record", title: "确认选题", date: td, notes: "" } as const;
+    for (const date of ["", "2024-02-30", addDaysISO(td, 1)]) {
+      expect(store().addCalendarEntry({ ...record, date })).toBeNull();
+    }
+    expect(store().addCalendarEntry({ ...record, title: " " })).toBeNull();
+    expect(store().tasks).toEqual(tasks);
+    expect(store().ui.tlOnlyMulti).toBe(true);
+    const entry = store().addCalendarEntry(record);
+    expect(entry).toMatchObject({ list: "proj", date: td, doneAt: td, endDate: null });
+    expect(renderTasks("/calendar?view=timeline&scope=proj")).toContain("确认选题");
+  });
+
+  it("keeps the clicked slot and the visible range for both kinds of entry", () => {
+    const store = usePlannerStore.getState;
+    const date = todayISO();
+    const start = addDaysISO(date, -1);
+    const tomorrow = addDaysISO(date, 1);
+    store().setUI({ calView: "days3", calDate: start });
+    expect(store().addCalendarEntry({ mode: "todo", title: "出发", date: tomorrow, time: "08:30" }))
+      .toMatchObject({ done: false, doneAt: null, date: tomorrow, time: "08:30" });
+    expect(store().addCalendarEntry({ mode: "record", title: "订票", date, time: "14:00" }))
+      .toMatchObject({ done: true, doneAt: date, date, time: "14:00" });
+    expect(store().ui.calDate).toBe(start);
+    expect(store().addCalendarEntry({ mode: "todo", title: "未完成的事", date: start }))
+      .toMatchObject({ done: false, doneAt: null, date: start });
+  });
+
   it("discards only untouched drafts without syncing or deleting a task on focus changes", async () => {
     const { td, tasks } = seedHydratedPlanner();
     const store = usePlannerStore.getState;
@@ -676,12 +806,13 @@ describe("Calendar task creation and navigation", () => {
     expect(html).toContain('aria-label="上一段"');
     expect(html).toContain('aria-label="下一段"');
     expect(html).toContain("回到今天");
+    expect(html).toContain("补记");
     expect(html).toContain('aria-label="新建任务"');
     usePlannerStore.getState().setUI({ calDate: "2026-12-31" });
     expect(renderTasks("/calendar?view=agenda")).toContain('aria-label="12/31–1/13，切换日历视图');
   });
 
-  it("marks each covered day and lists a cross-month task just once on mobile", () => {
+  it("shows only the selected day's tasks on mobile, including cross-month spans", () => {
     vi.spyOn(media, "useMediaQuery").mockReturnValue(true);
     const { tasks, lists } = seedHydratedPlanner();
     usePlannerStore.getState().hydrateFromSnapshot({
@@ -696,12 +827,18 @@ describe("Calendar task creation and navigation", () => {
     });
     usePlannerStore.getState().setUI({ calDate: "2027-01-01" });
     const html = renderTasks("/calendar?view=month");
-    expect(html).toContain("1月1日，1 项任务，查看 3 日");
-    expect(html).toContain("1月2日，2 项任务，查看 3 日");
+    expect(html).toContain('title="跳转到指定年月"');
+    expect(html).toContain('aria-label="打开迷你日历与待安排"');
+    expect(html).toContain('aria-label="1月1日，1 项日程" aria-pressed="true"');
+    expect(html).toContain("1月2日，2 项日程");
+    expect(html).toContain("为1月1日添加事项");
+    expect(html).toContain("从1月1日查看 3 日");
     expect(html).toContain("本月日程");
     expect(html.match(/UI 设计/g)).toHaveLength(1);
-    expect(html).toContain("接口联调评审");
+    expect(html).not.toContain("接口联调评审");
     expect(html).not.toContain("过期未处理事项");
+    usePlannerStore.getState().setUI({ calDate: "2027-01-02" });
+    expect(renderTasks("/calendar?view=month")).toContain("接口联调评审");
   });
 
   it("requests a fresh scroll on repeated date selection but not on unrelated changes", () => {
@@ -764,6 +901,7 @@ describe("Phase 3 routed Planner pages & URL deep-link sync", () => {
     expect(html.match(/<form /g)).toHaveLength(4);
     expect(html.match(/enterKeyHint="done"/gi)).toHaveLength(4);
     expect(html).toContain('aria-label="完成任务：接口联调评审"');
+    expect(html).toContain('aria-label="改期：接口联调评审');
     expect(html).toContain("接口联调评审");
   });
 
@@ -783,6 +921,7 @@ describe("Phase 3 routed Planner pages & URL deep-link sync", () => {
     expect(html).toContain("过期未处理事项");
     expect(html).toContain("下月复盘");
     expect(html).toContain("未定日期的计划");
+    expect(html).toContain('aria-label="安排日期：未定日期的计划"');
     expect(html).not.toContain("已完成的计划");
 
     store.setUI({ module: "matrix" });

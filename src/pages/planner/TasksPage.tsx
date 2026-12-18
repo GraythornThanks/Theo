@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TaskDateButton } from "@/components/planner/TaskDateButton";
 import { BUILTIN_FILTERS, usePlannerStore } from "@/stores/plannerStore";
 import {
   TaskDragHandleButton,
@@ -44,7 +45,6 @@ import {
   mdLabel,
   parseISO,
   parseQuick,
-  spanDays,
   todayISO,
   whenLabel,
   type QuickContext,
@@ -98,7 +98,6 @@ function DraggableTaskRow({
   selected,
   when,
   list,
-  span,
   showList,
   onToggle,
   onSelect,
@@ -107,7 +106,6 @@ function DraggableTaskRow({
   selected: boolean;
   when: { text: string; late: boolean };
   list: TaskList;
-  span: number;
   showList: boolean;
   onToggle: () => void;
   onSelect: () => void;
@@ -184,20 +182,7 @@ function DraggableTaskRow({
           </div>
         )}
       </button>
-      {when.text && (
-        <span
-          className={cn(
-            "shrink-0 rounded-[6px] px-2 py-0.5 text-[12px] font-medium tabular-nums",
-            when.late
-              ? "bg-[var(--pastel-blush)] text-destructive"
-              : span > 1
-                ? "bg-[var(--pastel-mint)] text-foreground"
-                : "text-muted-foreground"
-          )}
-        >
-          {when.text}
-        </span>
-      )}
+      <TaskDateButton task={task} when={when} />
     </li>
   );
 }
@@ -311,25 +296,16 @@ function DraggableKanbanCard({
         className="touch-target mt-0.5 pointer-coarse:mt-0"
         onCheckedChange={onToggle}
       />
-      <button
-        type="button"
-        onClick={onSelect}
-        className="min-w-0 flex-1 text-left cursor-pointer space-y-1 pointer-coarse:min-h-11"
-      >
-        <div className="text-[14px] font-medium text-foreground leading-snug">
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="w-full text-left cursor-pointer text-[14px] font-medium text-foreground leading-snug break-words pointer-coarse:min-h-11"
+        >
           {task.title || "未命名任务"}
-        </div>
-        {when.text && (
-          <div
-            className={cn(
-              "text-[12px] tabular-nums",
-              when.late ? "text-destructive" : "text-muted-foreground"
-            )}
-          >
-            {when.text}
-          </div>
-        )}
-      </button>
+        </button>
+        <TaskDateButton task={task} when={when} />
+      </div>
       <TaskDragHandleButton
         title={task.title}
         attributes={attributes}
@@ -1061,7 +1037,6 @@ export function TasksPage() {
                                 selected={ui.sel === t.id}
                                 when={w}
                                 list={listOf(t.list)}
-                                span={spanDays(t)}
                                 showList={viewInfo.showList}
                                 onToggle={() => toggleTask(t.id)}
                                 onSelect={() => setUI({ sel: t.id })}

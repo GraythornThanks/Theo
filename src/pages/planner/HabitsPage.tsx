@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { Check, ChevronLeft, ChevronRight, Flame, Plus, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLongPress } from "@/lib/useLongPress";
 import { usePlannerStore } from "@/stores/plannerStore";
 import type { Habit } from "@/types/domain";
 import {
@@ -86,6 +87,36 @@ function ProgressRing({
         />
       )}
     </svg>
+  );
+}
+
+function HabitCounter({ habit, day }: { habit: Habit; day: string }) {
+  const setDialog = usePlannerStore((s) => s.setDialog);
+  const toggleHabitCheck = usePlannerStore((s) => s.toggleHabitCheck);
+  const count = habit.log[day] ?? 0;
+  const done = count >= habit.target;
+  const progress = `${count}/${habit.target} ${habit.unit || "次"}`;
+  const edit = () => setDialog({ kind: "habit-count", id: habit.id, day });
+  const press = useLongPress({
+    id: habit.id + day,
+    onClick: done ? edit : () => toggleHabitCheck(habit.id, day),
+    onHold: edit,
+  });
+
+  return (
+    <div className="flex max-w-[46%] shrink-0 items-center gap-1">
+      <button type="button" className="touch-target min-w-0 truncate px-1 text-[12.5px] text-muted-foreground tabular-nums underline decoration-dotted underline-offset-4 hover:text-foreground cursor-pointer"
+        aria-label={`修改${habit.name}次数，${progress}`} title="修改次数" onClick={edit}>
+        {progress}
+      </button>
+      <button type="button" {...press}
+        aria-label={`${habit.name}：${progress}，${done ? "已达标，修改次数" : "点击加一，长按修改次数"}`}
+        className="relative grid place-items-center size-10 pointer-coarse:size-11 shrink-0 cursor-pointer active:scale-90 transition-transform select-none touch-manipulation [-webkit-touch-callout:none]"
+      >
+        <ProgressRing fraction={count / habit.target} size={40} />
+        {!done && <span className="absolute text-[12px] font-semibold tabular-nums">{count}</span>}
+      </button>
+    </div>
   );
 }
 
@@ -267,11 +298,6 @@ export function HabitsPage() {
                       <span className="text-[15.5px] leading-snug font-semibold text-foreground text-balance [overflow-wrap:anywhere]">
                         {h.name}
                       </span>
-                      {h.target > 1 && (
-                        <span className="text-[12.5px] text-muted-foreground tabular-nums shrink-0">
-                          {val}/{h.target} {h.unit || "次"}
-                        </span>
-                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
                       <span className="inline-flex items-center gap-1">
@@ -301,21 +327,7 @@ export function HabitsPage() {
 
                 {/* Check / Multi-Count Button */}
                 {h.target > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={`${h.name}：${val}/${h.target}${h.unit}，${
-                      done ? "点击清零" : "点击加一"
-                    }`}
-                    onClick={() => toggleHabitCheck(h.id, selDate)}
-                    className="relative grid place-items-center size-10 pointer-coarse:size-11 shrink-0 cursor-pointer active:scale-90 transition-transform"
-                  >
-                    <ProgressRing fraction={val / h.target} size={40} />
-                    {!done && (
-                      <span className="absolute text-[12px] font-semibold text-foreground tabular-nums">
-                        {val}
-                      </span>
-                    )}
-                  </button>
+                  <HabitCounter habit={h} day={selDate} />
                 ) : (
                   <button
                     type="button"

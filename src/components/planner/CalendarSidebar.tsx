@@ -13,6 +13,7 @@ import type { Task, TaskList } from "@/types/domain";
 import {
   WEEK_MON_FIRST,
   addDays,
+  calendarMonthDate,
   coversDate,
   iso,
   mdLabel,
@@ -164,7 +165,7 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   }, [openTasks, ui.calView, td]);
 
   const shiftMonth = (dir: -1 | 1) => {
-    setUI({ calDate: iso(new Date(year, month + dir, 1)) });
+    setUI({ calDate: calendarMonthDate(curDate, year, month + dir) });
   };
 
   return (

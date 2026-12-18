@@ -156,6 +156,34 @@ def test_habit_day_writes_are_atomic_and_retry_safe(tmp_path: Path):
         assert apply(phone, "two").json()["habit"]["log"] == {yesterday: 4}
 
 
+def test_habit_exact_count_checks_only_the_edited_day_and_rejects_stale_writes(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/habits/water"
+        day, other = "2026-12-15", "2026-12-16"
+        client.put(path, headers=headers, json={"name": "喝水", "target": 4, "log": {day: 1, other: 2}})
+
+        def change(operation, **values):
+            return client.patch(path, headers=headers, json={
+                "day": day, "action": "set", "operationId": operation, **values,
+            })
+
+        assert change("no-count", expectedCount=1).status_code == 422
+        assert change("no-expected", count=1).status_code == 422
+        for invalid in (-1, 2.5, True, 2147483648):
+            assert change("invalid", expectedCount=1, count=invalid).status_code == 422
+        assert change("fill", expectedCount=1, count=4).json()["habit"]["beforeFill"] == {day: 1}
+        saved = change("actual", expectedCount=4, count=6).json()["habit"]
+        assert saved["log"] == {day: 6, other: 2}
+        assert not saved.get("beforeFill")
+        assert change("fill", expectedCount=1, count=4).json()["habit"] == saved
+        conflict = change("stale", expectedCount=4, count=0)
+        assert conflict.status_code == 409
+        assert conflict.json()["code"] == "HABIT_CHANGED"
+        assert conflict.json()["habit"] == saved
+        assert change("clear", expectedCount=6, count=0).json()["habit"]["log"] == {other: 2}
+
+
 def test_habit_fill_restores_partial_count_and_stale_clients_cannot_revive_deletions(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, _ = bootstrap_owner(client)

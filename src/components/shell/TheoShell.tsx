@@ -4,7 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePlannerStore } from "@/stores/plannerStore";
-import { addDays, iso, parseISO, todayISO } from "@/lib/dates";
+import { addDays, calendarMonthDate, iso, parseISO, todayISO } from "@/lib/dates";
 import type { ModuleKey } from "@/types/domain";
 import {
   Sheet,
@@ -75,7 +75,7 @@ export function TheoShell() {
   // Global keyboard shortcuts (1-8 cross-domain + Planner shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (dialog) return;
+      if (dialog || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return;
       if (e.key === "Escape") {
         if (detailOpen) {
           e.preventDefault();
@@ -143,7 +143,7 @@ export function TheoShell() {
           const v = ui.calView;
           const next =
             v === "month"
-              ? iso(new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1))
+              ? calendarMonthDate(anchor, anchor.getFullYear(), anchor.getMonth() + dir)
               : v === "week"
                 ? iso(addDays(anchor, dir * 7))
                 : v === "days3"

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { cn } from "@/lib/utils";
+import { TaskDateButton } from "@/components/planner/TaskDateButton";
 import { usePlannerStore } from "@/stores/plannerStore";
 import {
   TaskDragHandleButton,
@@ -86,7 +87,7 @@ function DraggableMatrixRow({
       <button
         type="button"
         onClick={onSelect}
-        className="touch-target flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-left cursor-pointer pointer-coarse:px-1 @sm:grid @sm:grid-cols-[minmax(0,1fr)_auto]"
+        className="touch-target flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-left cursor-pointer pointer-coarse:px-1"
       >
         <span className="w-full line-clamp-2 text-[14px] font-medium text-foreground break-all @sm:truncate @sm:block">
           {task.title || "未命名任务"}
@@ -94,15 +95,8 @@ function DraggableMatrixRow({
         <span className="max-w-full truncate text-[11.5px] text-muted-foreground @sm:col-start-1">
           {list.emoji} {list.name}
         </span>
-        {when.text && (
-          <span className={cn(
-            "text-[12px] tabular-nums @sm:col-start-2 @sm:row-start-1 @sm:row-span-2",
-            when.late ? "text-destructive font-medium" : "text-muted-foreground"
-          )}>
-            {when.text}
-          </span>
-        )}
       </button>
+      <TaskDateButton task={task} when={when} />
     </li>
   );
 }

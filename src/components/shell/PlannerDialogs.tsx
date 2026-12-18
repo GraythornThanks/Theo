@@ -1,7 +1,14 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { usePlannerStore } from "@/stores/plannerStore";
+import { mdLabel, todayISO } from "@/lib/dates";
+import {
+  defaultCalendarEntryMode,
+  usePlannerStore,
+  type CalendarEntryDialogState,
+  type CalendarEntryMode,
+} from "@/stores/plannerStore";
+import { toast } from "@/stores/toastStore";
 import {
   PASTEL_LABELS,
   PASTEL_ORDER,
@@ -16,6 +23,124 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented";
+import { HabitCountDialog } from "@/components/planner/HabitCountDialog";
+
+function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState }) {
+  const setDialog = usePlannerStore((s) => s.setDialog);
+  const addCalendarEntry = usePlannerStore((s) => s.addCalendarEntry);
+  const today = todayISO();
+  const [date, setDate] = useState(initial.date);
+  const [time, setTime] = useState(initial.time ?? "");
+  const [mode, setMode] = useState(initial.mode ?? defaultCalendarEntryMode(date, today));
+  const recording = mode === "record";
+  const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const titleInput = useRef<HTMLInputElement>(null);
+  const field = "min-w-0 w-full rounded-[6px] border border-border bg-background px-3 text-[15px] text-foreground focus:outline-none focus:border-[var(--ic-ink)]";
+
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addCalendarEntry({ title, date, time: time || null, notes, mode })) {
+      toast("请检查事项内容和日期", "error");
+      return;
+    }
+    setDialog(null);
+    toast(`${recording ? "已补记到" : "已添加到"}${mdLabel(date)}`, "success");
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && setDialog(null)}>
+      <DialogContent
+        className="max-sm:p-5"
+        onOpenAutoFocus={(event) => {
+          if (window.matchMedia("(pointer: fine)").matches) {
+            event.preventDefault();
+            titleInput.current?.focus();
+          }
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>添加事项</DialogTitle>
+          <DialogDescription>
+            {recording
+              ? "按所选日期存入日历和「已完成」。"
+              : date > today
+                ? "未来的日期只能添加待办。"
+                : date && date < today
+                  ? "这条待办会显示为逾期。"
+                  : "将要做的事加入日历和待办。"}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="min-w-0 space-y-4 text-[13px] font-medium text-muted-foreground">
+          <SegmentedControl<CalendarEntryMode>
+            ariaLabel="事项类型"
+            value={mode}
+            onChange={setMode}
+            className="grid grid-cols-2"
+            options={[
+              { value: "todo", label: "待办" },
+              { value: "record", label: "补记", disabled: date > today },
+            ]}
+          />
+          <label className="grid gap-1.5">
+            {recording ? "做了什么" : "要做什么"}
+            <input
+              ref={titleInput}
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={recording ? "写下做过的事" : "写下要做的事"}
+              className={cn(field, "h-11")}
+            />
+          </label>
+          <div className="grid grid-cols-[1.3fr_1fr] gap-2 max-[370px]:grid-cols-1">
+            <label className="grid min-w-0 gap-1.5">
+              日期
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDate(next);
+                  if (next) setMode(defaultCalendarEntryMode(next, today));
+                }}
+                className={cn(field, "h-11 px-2 tabular-nums")}
+              />
+            </label>
+            <label className="grid min-w-0 gap-1.5">
+              时间（选填）
+              <input
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className={cn(field, "h-11 px-2 tabular-nums")}
+              />
+            </label>
+          </div>
+          <label className="grid gap-1.5">
+            备注（选填）
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={cn(field, "resize-y py-2")}
+            />
+          </label>
+          <DialogFooter className="flex-row justify-end">
+            <Button type="button" variant="ghost" className="touch-target" onClick={() => setDialog(null)}>
+              取消
+            </Button>
+            <Button type="submit" className="touch-target" disabled={!title.trim() || !date}>
+              {recording ? "保存记录" : "添加待办"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function PlannerDialogs() {
   const navigate = useNavigate();
@@ -82,6 +207,11 @@ export function PlannerDialogs() {
 
   return (
     <>
+      {dialog && typeof dialog === "object" && dialog.kind === "calendar-entry" && <CalendarEntryDialog initial={dialog} />}
+      {dialog && typeof dialog === "object" && dialog.kind === "habit-count" && (
+        <HabitCountDialog key={dialog.id + dialog.day} id={dialog.id} day={dialog.day} />
+      )}
+
       {/* New List Dialog */}
       <Dialog open={dialog === "list"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent>

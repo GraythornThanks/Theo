@@ -11,6 +11,7 @@ export interface SegmentOption<T extends string> {
   value: T;
   label: string;
   icon?: React.ReactNode;
+  disabled?: boolean;
   className?: string;
 }
 
@@ -43,10 +44,11 @@ export function SegmentedControl<T extends string>({
           <button
             key={opt.value}
             type="button"
+            disabled={opt.disabled}
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "touch-target inline-flex items-center justify-center gap-1.5 rounded-[6px] bg-card transition-all duration-150 cursor-pointer whitespace-nowrap",
+              "touch-target inline-flex items-center justify-center gap-1.5 rounded-[6px] bg-card transition-all duration-150 cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40",
               size === "sm" ? "h-8 px-2.5 text-[12.5px]" : "h-9 px-3 text-[13.5px]",
               active
                 ? "ic-selected font-semibold text-foreground"
