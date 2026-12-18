@@ -21,5 +21,19 @@ trap 'rm -f "$temp/aligned.apk" "$temp/theo.apk" && rmdir "$temp"' EXIT
     --out "$temp/theo.apk" "$temp/aligned.apk"
 "$tools/apksigner" verify --verbose --print-certs "$temp/theo.apk"
 "$tools/zipalign" -c -P 16 4 "$temp/theo.apk"
+# JS can read a fallback version even when the native updater is missing.
+# Check the packaged activity and manifest before replacing the release artifact.
+analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+"$tools/aapt" dump permissions "$temp/theo.apk" | grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' || {
+    echo "Missing APK installation permission" >&2
+    exit 1
+}
+"$analyzer" dex code --class com.graythorn.theo.MainActivity "$temp/theo.apk" |
+    awk '/Lcom\/graythorn\/theo\/AppUpdaterPlugin;/ { found=1 }
+         found && /->registerPlugin\(/ { registered=1 }
+         END { exit !registered }' || {
+    echo "Cannot verify AppUpdater registration in the packaged MainActivity" >&2
+    exit 1
+}
 mv "$temp/theo.apk" dist-release/theo.apk
 sha256sum dist-release/theo.apk

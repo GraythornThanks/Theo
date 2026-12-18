@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle state) {
         registerPlugin(SystemBarsPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(state);
 
         // Edge-to-edge is enforced on Android 15+. Capacitor 7's automatic

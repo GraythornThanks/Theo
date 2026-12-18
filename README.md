@@ -127,7 +127,9 @@ VITE_DEFAULT_SERVER_ORIGIN=https://theo.example.org \
 VITE_PUBLIC_WEB_ORIGIN=https://theo.example.org ./deploy/build-apk.sh
 ```
 
-脚本将静态资源单独输出至 `dist-android/`，签名并验证 `dist-release/theo.apk`。推送源码后，将唯一的 `theo.apk` 附加到对应的 `v主版本.次版本.修订号` 正式 Release。发布工作流下载最新版，验证 SHA-256、签名、包名与版本，再清理较旧正式版本的 Theo APK。仅包含旧安装包的 Release 会被移除，Git 标签及其他附件保留。
+脚本将静态资源单独输出至 `dist-android/`，签名并验证 `dist-release/theo.apk`。请安装 Android SDK Command-line Tools（latest），脚本会用其中的 `apkanalyzer` 核对 APK 里注册的更新插件，并检查安装权限。推送源码后，将唯一的 `theo.apk` 附加到对应的 `v主版本.次版本.修订号` 正式 Release。发布工作流下载最新版，验证 SHA-256、签名、包名与版本，再清理较旧正式版本的 Theo APK。仅包含旧安装包的 Release 会被移除，Git 标签及其他附件保留。
+
+应用内更新从当前 API 服务器的 `/downloads/version.json` 读取版本信息。同步发布同源 `/downloads/theo.apk` 和包含 `version`、`versionCode`、`sha256`、`apkUrl` 的版本文件。更新插件会核对文件摘要、包名、签名和版本，再请求系统安装。v0.2.3 及更早版本需要[手动覆盖安装一次](./docs/USER_GUIDE.md#更新-android-客户端)。
 
 ## 测试与构建
 

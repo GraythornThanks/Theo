@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
-import { apiRepository } from "@/adapters/apiRepository";
+import { apiRepository, resolveApiBaseUrl } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 
 declare const __APP_VERSION__: string | undefined;
@@ -11,6 +11,7 @@ export const APP_VERSION_CODE =
   typeof __APP_VERSION_CODE__ !== "undefined" ? __APP_VERSION_CODE__ : 1;
 
 export const GITHUB_REPO = "GraythornThanks/Theo";
+export const MANUAL_APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/theo.apk`;
 
 export interface InstalledAppInfo {
   versionName: string;
@@ -29,10 +30,10 @@ interface AppUpdaterNativePlugin {
   downloadAndInstall(options: {
     url: string;
     authToken: string;
-    fileName?: string;
-    sha256?: string;
+    sha256: string;
+    versionCode: number;
   }): Promise<{ status: "installer_launched" | "needs_install_permission"; message?: string }>;
-  installPending(): Promise<{
+  installPending(options: { sha256: string; versionCode: number }): Promise<{
     status: "installer_launched" | "needs_install_permission";
     message?: string;
   }>;
@@ -44,6 +45,27 @@ interface AppUpdaterNativePlugin {
 }
 
 const AppUpdater = registerPlugin<AppUpdaterNativePlugin>("AppUpdater");
+
+// A release manifest must never be able to redirect session credentials to another origin.
+function updateOrigin(): string {
+  const base = resolveApiBaseUrl();
+  return new URL(base, typeof window !== "undefined" ? window.location.origin : undefined).origin;
+}
+
+export function checkedApkUrl(value: string, origin = updateOrigin()): string {
+  const url = new URL(value, origin);
+  if (!["http:", "https:"].includes(url.protocol) || url.origin !== origin ||
+      url.username || url.password || url.hash || !/^\/downloads\/[\w.-]+\.apk$/.test(url.pathname)) {
+    throw new Error("安装包地址与当前服务器不匹配");
+  }
+  return url.href;
+}
+
+function verifiedRelease(release: Pick<RemoteReleaseInfo, "sha256" | "versionCode">) {
+  const sha256 = release.sha256?.toLowerCase();
+  if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("缺少有效的安装包校验值");
+  return { sha256, versionCode: release.versionCode };
+}
 
 export interface RemoteReleaseInfo {
   version: string;
@@ -143,14 +165,12 @@ export async function fetchLatestRelease(): Promise<RemoteReleaseInfo | null> {
     return null;
   }
 
-  const origin = resolvePublicOrigin();
-  if (!origin) return null;
-
-  const cloudManifestUrl = `${origin}/downloads/version.json?t=${Date.now()}`;
-
   try {
+    const origin = updateOrigin();
+    const cloudManifestUrl = `${origin}/downloads/version.json?t=${Date.now()}`;
     const res = await fetch(cloudManifestUrl, {
       cache: "no-store",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${authToken}`,
       },
@@ -196,11 +216,12 @@ export async function downloadApkViaAuthenticatedBrowser(apkUrl: string): Promis
   if (!apiRepository.hasCachedSession() || !apiRepository.getAuthToken()) {
     throw new Error("请先登录账号后再下载客户端安装包");
   }
+  const url = checkedApkUrl(apkUrl);
   const ticketRes = await apiRepository.issueDownloadTicket();
   if (!ticketRes.ok || !ticketRes.ticket) {
     throw new Error(ticketRes.message || "登录状态已失效，请重新登录后再下载");
   }
-  const authedUrl = appendTicketParam(apkUrl, ticketRes.ticket);
+  const authedUrl = appendTicketParam(url, ticketRes.ticket);
   if (Capacitor.isNativePlatform()) {
     await AppUpdater.openExternalUrl({ url: authedUrl });
     return;
@@ -216,7 +237,7 @@ export async function downloadApkViaAuthenticatedBrowser(apkUrl: string): Promis
 }
 
 export async function downloadAndInstallApk(
-  release: Pick<RemoteReleaseInfo, "apkUrl" | "fileName" | "sha256">,
+  release: Pick<RemoteReleaseInfo, "apkUrl" | "versionCode" | "sha256">,
   onProgress?: (event: DownloadProgressEvent) => void,
 ): Promise<{ status: "installer_launched" | "needs_install_permission"; message?: string }> {
   const authToken = apiRepository.getAuthToken();
@@ -229,41 +250,45 @@ export async function downloadAndInstallApk(
     return { status: "installer_launched" };
   }
 
+  if (!Capacitor.isPluginAvailable("AppUpdater")) {
+    throw new Error("此版本缺少安装组件，请点「从 GitHub 手动下载」覆盖安装");
+  }
+  const url = checkedApkUrl(release.apkUrl);
+  const metadata = verifiedRelease(release);
   let handle: PluginListenerHandle | null = null;
   if (onProgress) {
     handle = await AppUpdater.addListener("downloadProgress", onProgress);
   }
   try {
     return await AppUpdater.downloadAndInstall({
-      url: release.apkUrl,
+      url,
       authToken,
-      fileName: release.fileName,
-      sha256: release.sha256 || "",
+      ...metadata,
     });
   } finally {
     await handle?.remove();
   }
 }
 
-export async function installPendingApk(): Promise<{
+export async function installPendingApk(release: Pick<RemoteReleaseInfo, "sha256" | "versionCode">): Promise<{
   status: "installer_launched" | "needs_install_permission";
   message?: string;
 }> {
   if (!apiRepository.hasCachedSession() || !apiRepository.getAuthToken()) {
     throw new Error("请先登录账号后再安装客户端");
   }
-  return AppUpdater.installPending();
+  return AppUpdater.installPending(verifiedRelease(release));
 }
 
 export async function openExternalDownload(url: string): Promise<void> {
   if (!apiRepository.hasCachedSession() || !apiRepository.getAuthToken()) {
     throw new Error("请先登录账号");
   }
-  if (Capacitor.isNativePlatform()) {
+  if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("AppUpdater")) {
     await AppUpdater.openExternalUrl({ url });
     return;
   }
   if (typeof window !== "undefined") {
-    window.open(url, "_blank", "noopener,noreferrer");
+    window.open(url, "_system", "noopener,noreferrer");
   }
 }

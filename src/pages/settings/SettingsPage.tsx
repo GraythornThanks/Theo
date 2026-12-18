@@ -32,7 +32,7 @@ import {
   fetchLatestRelease,
   formatBytes,
   getInstalledAppInfo,
-  GITHUB_REPO,
+  MANUAL_APK_URL,
   installPendingApk,
   isRemoteNewer,
   openExternalDownload,
@@ -360,6 +360,7 @@ export function SettingsPage() {
     try {
       const info = await fetchLatestRelease();
       setRemoteRelease(info);
+      setNeedsInstallPermission(false);
       if (!info) {
         toast("未检测到云端发行版或当前服务器未托管安装包");
       } else if (isRemoteNewer(info, installedInfo)) {
@@ -372,8 +373,8 @@ export function SettingsPage() {
     }
   };
 
-  const handleInstallUpdate = async () => {
-    if (!remoteRelease) return;
+  const handleInstallUpdate = async (resume = false) => {
+    if (!remoteRelease || downloadingUpdate) return;
     setDownloadingUpdate(true);
     setDownloadProgress(null);
     setNeedsInstallPermission(false);
@@ -383,7 +384,9 @@ export function SettingsPage() {
         toast("已开始下载 Android 安装包", "success");
         return;
       }
-      const res = await downloadAndInstallApk(remoteRelease, setDownloadProgress);
+      const res = resume
+        ? await installPendingApk(remoteRelease)
+        : await downloadAndInstallApk(remoteRelease, setDownloadProgress);
       if (res.status === "needs_install_permission") {
         setNeedsInstallPermission(true);
         toast("请在系统设置允许安装未知应用后，点击继续安装");
@@ -641,7 +644,7 @@ export function SettingsPage() {
               type="button"
               variant="secondary"
               size="sm"
-              disabled={checkingUpdate}
+              disabled={checkingUpdate || downloadingUpdate}
               onClick={() => void handleCheckUpdate()}
             >
               <RefreshCw
@@ -684,32 +687,28 @@ export function SettingsPage() {
                 <Button
                   type="button"
                   size="sm"
-                  disabled={downloadingUpdate}
-                  onClick={() => void handleInstallUpdate()}
+                  disabled={checkingUpdate || downloadingUpdate || (Capacitor.isNativePlatform() && !hasNewRelease)}
+                  onClick={() => void handleInstallUpdate(needsInstallPermission)}
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  {Capacitor.isNativePlatform() ? "下载并安装 APK" : "下载 Android APK"}
+                  {downloadingUpdate ? "正在处理…" : needsInstallPermission ? "继续安装"
+                    : Capacitor.isNativePlatform() ? "下载并安装 APK" : "下载 Android APK"}
                 </Button>
-                {needsInstallPermission && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void installPendingApk()}
-                  >
-                    继续安装
-                  </Button>
-                )}
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => void openExternalDownload(remoteRelease.githubPageUrl)}
+                  onClick={() => void openExternalDownload(MANUAL_APK_URL).catch(() => toast("无法打开浏览器", "error"))}
                 >
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                  {GITHUB_REPO}
+                  从 GitHub 手动下载
                 </Button>
               </div>
+              {needsInstallPermission && (
+                <p className="m-0 text-[12.5px] text-muted-foreground">
+                  请在系统设置中允许 Theo 安装应用，返回后点「继续安装」。
+                </p>
+              )}
             </div>
           )}
         </section>
