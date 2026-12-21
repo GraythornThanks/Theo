@@ -8,6 +8,7 @@ import { mdLabel } from "@/lib/dates";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { toast } from "@/stores/toastStore";
 import { MAX_HABIT_COUNT } from "@/types/planner";
+import { HabitInput } from "./HabitControls";
 
 export function HabitCountDialog({ id, day }: { id: string; day: string }) {
   const habit = usePlannerStore((s) => s.habitOf(id));
@@ -49,14 +50,14 @@ export function HabitCountDialog({ id, day }: { id: string; day: string }) {
           });
         }}>
           <div className="flex items-center justify-center gap-4">
-            <Button type="button" variant="outline" size="icon" className="size-11"
+            <Button type="button" variant="outline" size="icon" className="size-11 pointer-coarse:size-12"
               aria-label="减一次" disabled={!valid || count === 0} onClick={() => setValue(String(count - 1))}>
               <Minus className="size-4" />
             </Button>
-            <input aria-label="实际次数" inputMode="numeric" value={value}
+            <HabitInput aria-label="实际次数" inputMode="numeric" value={value} aria-invalid={!valid}
               onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)}
-              className="h-12 min-w-0 flex-1 rounded-[6px] border border-border bg-background text-center text-xl font-semibold tabular-nums" />
-            <Button type="button" variant="outline" size="icon" className="size-11"
+              className="h-11 flex-1 px-1 text-center text-xl pointer-coarse:text-xl font-semibold tabular-nums" />
+            <Button type="button" variant="outline" size="icon" className="size-11 pointer-coarse:size-12"
               aria-label="加一次" disabled={!valid || count >= MAX_HABIT_COUNT} onClick={() => setValue(String(count + 1))}>
               <Plus className="size-4" />
             </Button>

@@ -1,4 +1,5 @@
 export type PastelKey = "lavender" | "cream" | "ice" | "blush" | "mint";
+export type HabitColor = PastelKey | `#${string}`;
 
 export const PASTEL_ORDER: PastelKey[] = [
   "lavender",
@@ -65,7 +66,7 @@ export interface Habit {
   id: string;
   name: string;
   emoji: string;
-  pastel: PastelKey;
+  pastel: HabitColor;
   target: number;
   unit: string;
   note: string;
@@ -76,6 +77,14 @@ export interface Habit {
 }
 
 export const MAX_HABIT_COUNT = 2_147_483_647;
+
+export type HabitSettings = Pick<Habit, "name" | "emoji" | "pastel" | "target" | "unit" | "note">;
+
+export type HabitEditChange = Partial<HabitSettings> & {
+  action: "edit";
+  operationId: string;
+  ifCurrent: Partial<HabitSettings>;
+};
 
 export type HabitDayChange = {
   day: string;

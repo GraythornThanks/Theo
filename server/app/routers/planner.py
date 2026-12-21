@@ -13,6 +13,7 @@ from ..schemas import (
     BulkHabitsRequest,
     BulkTasksRequest,
     HabitDayRequest,
+    HabitEditRequest,
     HabitPayload,
     SaveListsRequest,
     TaskListPayload,
@@ -527,13 +528,13 @@ def _missing_habit() -> JSONResponse:
 
 
 @router.patch("/habits/{habit_id}")
-def update_habit_day(
+def update_habit(
     habit_id: str,
-    body: HabitDayRequest,
+    body: HabitDayRequest | HabitEditRequest,
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> JSONResponse:
-    # Serialize the read, the day change and the retry receipt in one SQLite transaction.
+    # Serialize settings edits, day changes and retry receipts in one transaction.
     session.execute(text("BEGIN IMMEDIATE"))
     hid = habit_id.strip()
     habit = session.get(PlannerHabit, (auth.user_id, hid))
@@ -543,6 +544,31 @@ def update_habit_day(
     if session.get(PlannerHabitOperation, key):
         return JSONResponse(content={"ok": True, "habit": serialize_habit(habit)})
 
+    if isinstance(body, HabitEditRequest):
+        changes = body.changes()
+        if any(getattr(habit, field) != body.ifCurrent[field] for field in changes):
+            return JSONResponse(status_code=409, content={
+                "ok": False, "code": "HABIT_CHANGED", "habit": serialize_habit(habit),
+                "message": "习惯设置已变更，请核对后重新修改",
+            })
+        if "target" in changes and changes["target"] != habit.target:
+            # The shortcut to undo a fill is tied to the old daily target.
+            habit.before_fill = {}
+        for field, value in changes.items():
+            setattr(habit, field, value)
+    else:
+        error = _apply_habit_day(habit, body)
+        if error is not None:
+            return error
+
+    habit.updated_at = iso_now()
+    session.add(PlannerHabitOperation(user_id=auth.user_id, habit_id=hid, operation_id=body.operationId))
+    result = serialize_habit(habit)
+    session.commit()
+    return JSONResponse(content={"ok": True, "habit": result})
+
+
+def _apply_habit_day(habit: PlannerHabit, body: HabitDayRequest) -> JSONResponse | None:
     day = body.day.isoformat()
     logs = dict(habit.logs)
     before = dict(habit.before_fill or {})
@@ -577,11 +603,7 @@ def update_habit_day(
 
     habit.logs = logs
     habit.before_fill = before
-    habit.updated_at = iso_now()
-    session.add(PlannerHabitOperation(user_id=auth.user_id, habit_id=hid, operation_id=body.operationId))
-    result = serialize_habit(habit)
-    session.commit()
-    return JSONResponse(content={"ok": True, "habit": result})
+    return None
 
 
 @router.post("/habits/bulk")

@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { Check, ChevronLeft, ChevronRight, Flame, Plus, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { habitColorStyle } from "@/lib/habitColor";
 import { useLongPress } from "@/lib/useLongPress";
 import { usePlannerStore } from "@/stores/plannerStore";
 import type { Habit } from "@/types/domain";
@@ -284,12 +285,9 @@ export function HabitsPage() {
                   }
                   className="flex flex-1 min-w-0 items-center gap-3.5 text-left cursor-pointer max-[360px]:gap-2"
                 >
-                  {/* 44x44pt Pastel Icon Tile */}
                   <span
-                    className={cn(
-                      "grid place-items-center h-11 w-11 rounded-[5px] border-[1.2px] border-[var(--ic-ink)] text-[21px] shrink-0",
-                      `pastel-${h.pastel}`
-                    )}
+                    style={habitColorStyle(h.pastel)}
+                    className="ic-icon-tile grid place-items-center size-11 text-[21px] shrink-0"
                   >
                     {h.emoji}
                   </span>

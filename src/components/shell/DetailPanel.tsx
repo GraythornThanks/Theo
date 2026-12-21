@@ -9,6 +9,7 @@ import {
   Copy,
   Flag,
   MoreHorizontal,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -703,13 +704,25 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
       {/* Mint Hero Band */}
       <div className="relative bg-[var(--ic-band)] pt-3 pb-4 px-4">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[13px] font-medium text-foreground">
+          <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
             {habit.emoji} 习惯记录
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className="touch-target mr-1 gap-1.5 px-2.5"
+              aria-label="编辑习惯"
+              aria-haspopup="dialog"
+              onClick={() => setDialog({ kind: "habit-edit", id: habit.id })}
+            >
+              <Pencil className="size-3.5" />
+              编辑
+            </Button>
             <Button
               variant="ghost"
               size="icon-sm"
+              className="touch-target"
               aria-label="删除这个习惯"
               title="删除"
               onClick={() => deleteHabit(habit.id)}
@@ -719,6 +732,7 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
             <Button
               variant="ghost"
               size="icon-sm"
+              className="touch-target"
               aria-label="关闭"
               onClick={() => setUI({ habitSel: null })}
             >

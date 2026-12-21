@@ -122,6 +122,56 @@ def test_undo_only_updates_unchanged_fields_across_sessions(tmp_path: Path):
         assert [t["id"] for t in client.get("/api/planner/tasks", headers=desktop).json()["tasks"]] == ["new"]
 
 
+def test_habit_edits_preserve_check_ins_and_reject_stale_or_invalid_changes(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/habits/water"
+        day, other = "2026-12-16", "2026-12-17"
+        client.put(path, headers=headers, json={
+            "name": "喝水", "target": 4, "order": 3, "log": {day: 4}, "beforeFill": {day: 2},
+        })
+        edit = {"action": "edit", "operationId": "rename", "ifCurrent": {"name": "喝水"}, "name": "饮水"}
+        assert client.patch(path, json=edit).status_code == 401
+        for field, value in [("target", 0), ("target", 1.5), ("name", " "), ("log", {}), ("pastel", "bad")]:
+            invalid = {"action": "edit", "operationId": "bad", field: value, "ifCurrent": {field: 4}}
+            assert client.patch(path, headers=headers, json=invalid).status_code == 422
+        client.patch(path, headers=headers, json={"action": "increment", "day": other, "operationId": "other"})
+        saved = client.patch(path, headers=headers, json=edit).json()["habit"]
+        assert saved["name"] == "饮水" and saved["beforeFill"] == {day: 2}
+        assert saved["log"] == {day: 4, other: 1} and saved["order"] == 3
+        assert client.patch(path, headers=headers, json=edit).json()["habit"] == saved
+        stale = client.patch(path, headers=headers, json={**edit, "name": "旧修改", "operationId": "old"})
+        assert stale.status_code == 409 and stale.json()["habit"] == saved
+        updated = client.patch(path, headers=headers, json={
+            "action": "edit", "operationId": "target", "target": 6, "unit": "杯",
+            "ifCurrent": {"target": 4, "unit": ""},
+        }).json()["habit"]
+        assert updated["target"] == 6 and updated["name"] == "饮水" and updated["unit"] == "杯"
+        assert updated["log"] == saved["log"] and updated["beforeFill"] == {}
+        client.delete(path, headers=headers)
+        assert client.patch(path, headers=headers, json=edit).json()["code"] == "HABIT_DELETED"
+
+
+def test_habit_custom_colors_round_trip(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/habits/tint"
+        habit = {"name": "游泳", "pastel": "#96aBcD"}
+        assert client.put(path, headers=headers, json=habit).json()["habit"]["pastel"] == "#96aBcD"
+        edit = {
+            "action": "edit", "operationId": "new-color", "pastel": "#012345",
+            "ifCurrent": {"pastel": "#96aBcD"},
+        }
+        for color in ("#abc", "#112233ff", "#xyzxyz", "var(--color)"):
+            assert client.put(path, headers=headers, json={**habit, "pastel": color}).status_code == 422
+            assert client.patch(path, headers=headers, json={**edit, "pastel": color}).status_code == 422
+        assert client.patch(path, headers=headers, json=edit).json()["habit"]["pastel"] == "#012345"
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerHabits"][0]
+        assert saved["pastel"] == "#012345"
+        preset = {**edit, "operationId": "preset", "pastel": "mint", "ifCurrent": {"pastel": "#012345"}}
+        assert client.patch(path, headers=headers, json=preset).json()["habit"]["pastel"] == "mint"
+
+
 def test_habit_day_writes_are_atomic_and_retry_safe(tmp_path: Path):
     from concurrent.futures import ThreadPoolExecutor
 

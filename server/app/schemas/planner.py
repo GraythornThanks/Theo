@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Literal
+from typing import Annotated, Any, Dict, List, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -160,13 +160,39 @@ class HabitDayRequest(BaseModel):
         return self
 
 
+HabitColor = Annotated[str, Field(pattern=r"^(lavender|cream|ice|blush|mint|#[0-9a-fA-F]{6})$")]
+
+
+class HabitEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["edit"]
+    operationId: str = Field(min_length=1, max_length=100)
+    ifCurrent: dict[str, str | int]
+    name: str | None = Field(default=None, min_length=1, max_length=16, pattern=r"\S")
+    emoji: str | None = Field(default=None, min_length=1, max_length=4, pattern=r"\S")
+    pastel: HabitColor | None = None
+    target: int | None = Field(default=None, strict=True, ge=1, le=20)
+    unit: str | None = Field(default=None, max_length=4)
+    note: str | None = Field(default=None, max_length=40)
+
+    def changes(self) -> dict[str, str | int]:
+        return self.model_dump(exclude={"action", "operationId", "ifCurrent"}, exclude_none=True)
+
+    @model_validator(mode="after")
+    def validate_edit(self) -> HabitEditRequest:
+        if not self.ifCurrent or self.ifCurrent.keys() != self.changes().keys():
+            raise ValueError("请提供所修改习惯字段的原值")
+        return self
+
+
 class HabitPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
     name: str = ""
     emoji: str = "✨"
-    pastel: str = "mint"
+    pastel: HabitColor = "mint"
     target: int = 1
     unit: str = ""
     note: str = ""

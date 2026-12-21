@@ -19,7 +19,7 @@ import type {
   ShoppingItem,
   SpaceSnapshotPayload,
 } from "@/types/kitchen";
-import type { Habit, HabitDayChange, Task, TaskList } from "@/types/planner";
+import type { Habit, HabitDayChange, HabitEditChange, Task, TaskList } from "@/types/planner";
 
 export class ApiError extends Error {
   status: number;
@@ -626,7 +626,7 @@ export const apiRepository = {
     });
   },
 
-  changeHabitDay(habitId: string, change: HabitDayChange): Promise<void> {
+  patchPlannerHabit(habitId: string, change: HabitDayChange | HabitEditChange): Promise<void> {
     return enqueueMutation({
       key: `planner:habit:${habitId}`,
       method: "PATCH",

@@ -30,6 +30,7 @@ import {
   type CalendarView,
   type Habit,
   type HabitDayChange,
+  type HabitSettings,
   type PastelKey,
   type PlannerSnapshotCache,
   type Task,
@@ -142,6 +143,7 @@ export function defaultCalendarEntryMode(date: string, today = todayISO()): Cale
 
 export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset"
   | CalendarEntryDialogState
+  | { kind: "habit-edit"; id: string }
   | { kind: "habit-count"; id: string; day: string };
 
 export interface PlannerStoreState {
@@ -207,6 +209,7 @@ export interface PlannerStoreState {
   deleteList: (listId: string) => void;
   // Habit actions
   addHabit: (habit: Omit<Habit, "id" | "log">) => Habit;
+  updateHabit: (original: Habit, values: HabitSettings) => boolean;
   toggleHabitCheck: (habitId: string, ds: string) => void;
   toggleHabitHeatmapDay: (habitId: string, ds: string) => void;
   setHabitCount: (id: string, day: string, count: number, expectedCount: number) => boolean;
@@ -411,7 +414,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     const updated = { ...habit, log, beforeFill, updatedAt: new Date().toISOString() };
     set({ habits: get().habits.map((h) => h.id === habit.id ? updated : h) });
     persistPlannerCache(get());
-    if (isAuthed()) void apiRepository.changeHabitDay(habit.id, change);
+    if (isAuthed()) void apiRepository.patchPlannerHabit(habit.id, change);
   };
 
   const changeHabitDay = (id: string, day: string, heatmap: boolean) => {
@@ -901,6 +904,35 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       return created;
     },
 
+    updateHabit: (original, values) => {
+      const habit = get().habitOf(original.id);
+      if (!habit || !values.name.trim() || !Number.isInteger(values.target) ||
+          values.target < 1 || (values.target > 20 && values.target !== original.target)) return false;
+      const fields = (["name", "emoji", "pastel", "target", "unit", "note"] as const)
+        .filter((key) => values[key] !== original[key]);
+      if (!fields.length) return true;
+      if (fields.some((key) => habit[key] !== original[key])) {
+        toast("习惯设置已在其他设备修改，请重新打开编辑。", "error");
+        return false;
+      }
+      // Only send fields the user touched. A check-in on another device must survive.
+      const pick = (source: HabitSettings) => Object.fromEntries(fields.map((key) => [key, source[key]]));
+      const changes = pick(values);
+      const updated = {
+        ...habit, ...changes, updatedAt: new Date().toISOString(),
+        ...(fields.includes("target") && { beforeFill: {} }),
+      };
+      set({ habits: get().habits.map((h) => h.id === habit.id ? updated : h) });
+      persistPlannerCache(get());
+      if (isAuthed()) {
+        void apiRepository.patchPlannerHabit(habit.id, {
+          action: "edit", operationId: uid(), ...changes, ifCurrent: pick(original),
+        });
+      }
+      toast(`已更新习惯「${updated.name}」`, "success");
+      return true;
+    },
+
     toggleHabitCheck: (habitId, ds) => changeHabitDay(habitId, ds, false),
     toggleHabitHeatmapDay: (habitId, ds) => changeHabitDay(habitId, ds, true),
     setHabitCount: (id, day, count, expectedCount) => {
@@ -967,7 +999,7 @@ apiRepository.setHabitSyncHandler((id, current, conflict) => {
   plannerStoreApi.setState({ habits, ui });
   persistPlannerCache(plannerStoreApi.getState());
   if (conflict) {
-    const message = current ? "打卡记录已变更，已同步最新进度" : "这项习惯已在其他设备删除，未保存本次打卡";
+    const message = current ? "习惯已在其他设备修改，已同步最新内容" : "这项习惯已在其他设备删除，未保存本次修改";
     state.announce(message);
     toast(message, "error");
   }

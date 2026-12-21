@@ -6,7 +6,9 @@ import { apiRepository } from "@/adapters/apiRepository";
 import * as device from "@/adapters/device";
 import { storage } from "@/adapters/storage";
 import { AppRoutes } from "@/App";
+import { HabitEmojiPicker, habitEmojiSuggestions } from "@/components/planner/HabitEmojiPicker";
 import { addDaysISO, calendarMonthDate, parseISO, parseQuick, taskDatePresets, todayISO, whenLabel } from "@/lib/dates";
+import { habitColorStyle, isHexColor } from "@/lib/habitColor";
 import * as media from "@/lib/useMediaQuery";
 import { useAuthStore } from "@/stores/authStore";
 import { countOpenToday, defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
@@ -153,6 +155,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("Habit emoji candidates", () => {
+  it.each([
+    ["每天喝水", "💧"], ["早睡", "🌙"], ["早起", "☀️"], ["跑步", "🏃"],
+    ["吃早餐", "🍳"], ["锻炼", "🏋️"], ["workbuddy打卡", "💼"], ["阅读", "📚"],
+  ])("prioritizes a matching emoji for %s without duplicating defaults", (name, emoji) => {
+    const icons = habitEmojiSuggestions(name, "✨").map(([icon]) => icon);
+    expect(icons[0]).toBe(emoji);
+    expect(icons).toHaveLength(5);
+    expect(new Set(icons).size).toBe(5);
+  });
+
+  it("keeps the chosen emoji available after renaming, without selecting over a custom icon", () => {
+    const render = (value: string) => renderToStaticMarkup(React.createElement(HabitEmojiPicker, {
+      name: "晨跑", value, onChange: () => {},
+    }));
+    expect(render("🏋️")).toContain('aria-label="力量训练 🏋️" aria-pressed="true"');
+    expect(render("🐳")).not.toContain('aria-pressed="true"');
+    expect(render("🐳")).toContain('aria-label="更多表情"');
+  });
+});
+
+describe("Habit card colors", () => {
+  it("keeps presets theme-aware and picks a legible foreground for custom colors", () => {
+    expect(habitColorStyle("ice")).toEqual({
+      backgroundColor: "var(--pastel-ice)", borderColor: "var(--pastel-ice-edge)",
+    });
+    expect(habitColorStyle("#102030")).toMatchObject({ backgroundColor: "#102030", color: "#fff" });
+    expect(habitColorStyle("#ffBB77")).toMatchObject({ backgroundColor: "#ffBB77", color: "#000" });
+    expect(habitColorStyle("#xyz")).toEqual(habitColorStyle("mint"));
+    expect(isHexColor("#11223344")).toBe(false);
+  });
+
+  it("displays the custom color after a cached reload and can switch back to a preset", async () => {
+    seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const water = store.habitOf("h-water")!;
+    expect(store.updateHabit(water, { ...water, pastel: "#102030" })).toBe(true);
+    store.resetStore();
+    await store.loadCached();
+    expect(renderTasks("/habits")).toContain("background-color:#102030");
+    const edited = store.habitOf(water.id)!;
+    expect(store.updateHabit(edited, { ...edited, pastel: "ice" })).toBe(true);
+    expect(renderTasks("/habits")).toContain("background-color:var(--pastel-ice)");
+  });
+});
+
 describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
   it("keeps the selected day across months and clamps to leap and non-leap month ends", () => {
     const anchor = parseISO("2026-01-31");
@@ -184,6 +232,35 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
   it("uses the upcoming Saturday for weekend scheduling, even across a Sunday year boundary", () => {
     expect(taskDatePresets(parseISO("2026-12-26"))[2]).toEqual(["周末", "2026-12-26"]);
     expect(taskDatePresets(parseISO("2026-12-27"))[2]).toEqual(["下周六", "2027-01-02"]);
+  });
+
+  it("edits only changed habit settings and retains check-ins and order across reloads", async () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const water = store.habitOf("h-water")!;
+    store.setUI({ habitSel: water.id });
+    expect(renderTasks("/habits")).toContain('aria-label="编辑习惯"');
+    storage.setAuthToken("test");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    store.toggleHabitHeatmapDay(water.id, td);
+    expect(store.updateHabit(water, { ...water, name: "饮水" })).toBe(true);
+    const renamed = store.habitOf(water.id)!;
+    expect(renamed).toMatchObject({ name: "饮水", log: { [td]: 8 }, beforeFill: { [td]: 3 } });
+    expect(store.updateHabit(water, { ...water, name: "旧编辑" })).toBe(false);
+    expect(store.updateHabit(renamed, { ...renamed, target: 0 })).toBe(false);
+    expect(store.updateHabit(renamed, { ...renamed, target: 10, unit: "次" })).toBe(true);
+    await apiRepository.flushQueue();
+    expect((await storage.getSyncQueue()).map(({ method, body }) => [method, body])).toEqual([
+      ["PATCH", { action: "fill", day: td, operationId: expect.any(String) }],
+      ["PATCH", { action: "edit", name: "饮水", ifCurrent: { name: "喝水" }, operationId: expect.any(String) }],
+      ["PATCH", { action: "edit", target: 10, unit: "次", ifCurrent: { target: 8, unit: "杯" }, operationId: expect.any(String) }],
+    ]);
+    store.resetStore();
+    await store.loadCached();
+    expect(store.habitOf(water.id)).toMatchObject({
+      name: "饮水", target: 10, unit: "次", order: water.order, log: { [td]: 8 },
+    });
+    expect(store.habitOf(water.id)?.beforeFill).toEqual({});
   });
 
   it("queues exact per-day counts after increments and reconciles a stale change with the server", async () => {
