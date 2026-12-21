@@ -22,7 +22,7 @@ export function TaskDateButton({ task, when, className }: {
     when.late ? "bg-[var(--pastel-blush)] text-destructive"
       : span > 1 ? "bg-[var(--pastel-mint)] text-foreground" : "text-muted-foreground"
   );
-  if (task.done) return when.text ? <span className={label}>{when.text}</span> : null;
+  if (task.done || task.anniversary) return when.text ? <span className={label}>{when.text}</span> : null;
 
   const apply = (day: string | null) => {
     setOpen(false);

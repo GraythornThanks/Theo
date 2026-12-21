@@ -1,6 +1,7 @@
 import { LocalNotifications, type LocalNotificationSchema } from "@capacitor/local-notifications";
 import { isNativePlatform } from "@/adapters/device";
-import { ALL_DAY_NOTICE_TIME, noticeAt } from "@/lib/dates";
+import { addDaysISO, ALL_DAY_NOTICE_TIME, noticeAt, todayISO } from "@/lib/dates";
+import { nextAnniversary } from "@/lib/anniversaries";
 import { toast } from "@/stores/toastStore";
 import type { Task } from "@/types/planner";
 
@@ -29,9 +30,20 @@ export async function plannerNoticesEnabled() {
   return (await LocalNotifications.checkPermissions()).display === "granted";
 }
 
-export function plannerNotices(tasks: Task[]) {
+export function plannerNotices(tasks: Task[], today = todayISO()) {
   return tasks.flatMap((task) => {
     if (task.kind !== "event" || !task.date) return [];
+    if (task.anniversary) {
+      if (!task.time) return [];
+      const next = nextAnniversary(task.date, task.anniversary, today);
+      if (!next) return [];
+      const following = nextAnniversary(task.date, task.anniversary, addDaysISO(next.date, 1));
+      return [next, following].flatMap((day) => day ? [{
+        id: `${task.id}:${day.date}`, at: noticeAt(day.date, task.time),
+        title: day.years ? `${task.title} · ${day.years} 周年` : task.title,
+        body: `纪念日 · ${day.date} ${task.time}`,
+      }] : []);
+    }
     const at = noticeAt(task.date, task.time);
     return Number.isFinite(at) ? [{ id: task.id, at, title: task.title.trim() || "事件",
       body: `${task.date} ${task.time || ALL_DAY_NOTICE_TIME}` }] : [];

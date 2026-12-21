@@ -189,7 +189,7 @@ export function noticeAt(day: string, time?: string | null): number {
 }
 
 export function whenLabel(
-  t: Pick<Task, "kind" | "date" | "endDate" | "time" | "done">,
+  t: Pick<Task, "kind" | "anniversary" | "date" | "endDate" | "time" | "done">,
   refToday = todayISO()
 ): { text: string; late: boolean } {
   if (!t.date) return { text: "", late: false };
@@ -202,7 +202,7 @@ export function whenLabel(
     return { text: `${sLabel}–${eLabel} · ${span}天`, late };
   }
   const d = diffDays(t.date, refToday);
-  const time = t.time || (t.kind === "event" && d >= 0 ? ALL_DAY_NOTICE_TIME : "");
+  const time = t.time || (t.kind === "event" && !t.anniversary && d >= 0 ? ALL_DAY_NOTICE_TIME : "");
   if (isLate(t, refToday)) return { text: d === -1 ? "昨天" : `${-d} 天前`, late: true };
   if (d === 0) return { text: time || "今天", late: false };
   if (d === 1) return { text: "明天" + (time ? " " + time : ""), late: false };

@@ -39,6 +39,7 @@ class TaskPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     kind: Literal["todo", "event"] = "todo"
+    anniversary: Literal["solar", "lunar"] | None = None
     id: str | None = None
     title: str = ""
     list: str | None = None
@@ -115,6 +116,7 @@ class TaskPatchRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     kind: Literal["todo", "event"] | None = None
+    anniversary: Literal["solar", "lunar"] | None = None
     ifCurrent: dict[str, Any] | None = None
     title: str | None = None
     list: str | None = None

@@ -23,6 +23,64 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/planner/tasks/*", route => route.fulfill({ json: { ok: true } }));
 });
 
+test("an anniversary keeps one original date through navigation, editing, deletion and undo", async ({ page }) => {
+  await page.goto("/calendar?view=month");
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "纪念日", exact: true }).click();
+  await dialog.getByRole("button", { name: "新建纪念日" }).click();
+  await dialog.getByLabel("纪念日名称").fill("相识");
+  await dialog.getByLabel("起始日期").fill("2020-12-21");
+  await expect(dialog).toContainText("6 周年");
+  const write = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/planner/tasks/"));
+  await dialog.getByRole("button", { name: "添加纪念日" }).click();
+  const saved = (await write).postDataJSON();
+  expect(saved).toMatchObject({ title: "相识", kind: "event", date: "2020-12-21", time: null, anniversary: "solar" });
+  await dialog.getByRole("button", { name: "在日历查看相识" }).click();
+  const day = page.getByRole("region", { name: "12月21日的日程" });
+  const item = day.getByText("相识 · 6 周年");
+  await expect(item).toBeVisible();
+  await expect(day.getByRole("checkbox")).toHaveCount(1);
+  await page.getByRole("button", { name: "时间线", exact: true }).click();
+  const bar = page.locator("[data-tl-bar]").filter({ hasText: "相识" });
+  await expect(bar).toContainText("6 周年");
+  await expect(bar.locator("[data-tl-resize]")).toHaveCount(0);
+  await bar.click();
+  await expect(dialog.getByLabel("起始日期")).toHaveValue("2020-12-21");
+  await dialog.getByLabel("纪念日名称").fill("初见");
+  const patch = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith(saved.id));
+  await dialog.getByRole("button", { name: "保存" }).click();
+  expect((await patch).postDataJSON()).toEqual({ title: "初见" });
+  await page.getByRole("button", { name: "月", exact: true }).click();
+  await day.getByText("初见 · 6 周年").click();
+  await dialog.getByRole("button", { name: "删除纪念日" }).click();
+  await expect(day.getByText(/初见/)).toHaveCount(0);
+  await page.getByRole("status").filter({ hasText: "删除" }).getByRole("button", { name: "撤销" }).click();
+  await expect(day.getByText("初见 · 6 周年")).toBeVisible();
+});
+
+test("a lunar anniversary can be created from a mobile date and opens its next occurrence", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 735 });
+  await page.goto("/calendar?view=month");
+  await page.getByRole("button", { name: "为12月21日添加事项" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("要做什么").fill("生日");
+  await dialog.getByLabel("时间（选填）").fill("10:30");
+  await dialog.getByLabel("备注（选填）").fill("订蛋糕");
+  await dialog.getByRole("button", { name: "纪念日" }).click();
+  await expect(dialog.getByLabel("纪念日名称")).toHaveValue("生日");
+  await expect(dialog.getByLabel("当天提醒")).toHaveValue("10:30");
+  await expect(dialog.getByLabel("备注（选填）")).toHaveValue("订蛋糕");
+  await dialog.getByLabel("起始日期").fill("2025-01-29");
+  await dialog.getByRole("button", { name: "每年农历" }).click();
+  await expect(dialog).toContainText("每年农历正月初一");
+  await expect(dialog).toContainText("2027-02-06");
+  await dialog.getByRole("button", { name: "添加纪念日" }).click();
+  await page.getByRole("button", { name: "纪念日", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "在日历查看生日" })).toContainText("农历正月初一");
+  await dialog.getByRole("button", { name: "在日历查看生日" }).click();
+  await expect(page.getByRole("region", { name: "2月6日的日程" })).toContainText("生日 · 2 周年");
+});
+
 test("calendar shows a lunar date without adding an agenda item or changing the selected civil date", async ({ page }) => {
   await page.goto("/calendar?view=month");
   const winter = page.locator('[data-calendar-day="2026-12-22"]');

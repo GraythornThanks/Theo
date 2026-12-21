@@ -57,6 +57,7 @@ def _normalize_task(
         task.carryover_ignored = False
 
     if task.kind != "event":
+        task.anniversary = None
         return
     try:
         day = task.start_date or ""
@@ -66,6 +67,11 @@ def _normalize_task(
             raise ValueError
     except ValueError:
         raise HTTPException(status_code=422, detail="事件需要有效的日期和提醒时间") from None
+    if task.anniversary:
+        if not task.title.strip() or task.end_date:
+            raise HTTPException(status_code=422, detail="纪念日需要名称和单个日期")
+        if task.anniversary == "lunar" and not "1901-01-01" <= day <= "2100-12-31":
+            raise HTTPException(status_code=422, detail="农历纪念日支持 1901 至 2100 年")
     task.done = False
     task.done_at = None
 
@@ -83,6 +89,8 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         previous_dates = (existing.start_date, existing.end_date)
         if "kind" in body.model_fields_set:
             existing.kind = body.kind
+        if "anniversary" in body.model_fields_set:
+            existing.anniversary = body.anniversary
         existing.title = body.title
         existing.list_id = body.resolved_list_id()
         existing.section = body.section
@@ -106,6 +114,7 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
     rec = PlannerTask(
         user_id=user_id,
         kind=body.kind,
+        anniversary=body.anniversary,
         id=task_id,
         list_id=body.resolved_list_id(),
         section=body.section,
@@ -390,6 +399,8 @@ def patch_task(
     fields = body.model_fields_set
     if body.kind is not None:
         rec.kind = body.kind
+    if "anniversary" in fields:
+        rec.anniversary = body.anniversary
     if "title" in fields and body.title is not None:
         rec.title = body.title
     if "list" in fields or "listId" in fields:

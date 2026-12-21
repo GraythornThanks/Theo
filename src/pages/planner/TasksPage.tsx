@@ -11,6 +11,7 @@ import {
   FileText,
   Flag,
   GanttChart,
+  Heart,
   Kanban,
   List as ListIcon,
   ListChecks,
@@ -21,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { projectAnniversaries } from "@/lib/anniversaries";
 import { TaskDateButton } from "@/components/planner/TaskDateButton";
 import { useNoticeStatus } from "@/components/planner/PlannerNotices";
 import { enablePlannerNotices } from "@/adapters/plannerNotices";
@@ -89,7 +91,7 @@ interface TaskGroup {
 
 function sortTasks(arr: Task[], sortMode: SortMode): Task[] {
   const a = [...arr];
-  const time = (task: Task) => task.time || (task.kind === "event" ? ALL_DAY_NOTICE_TIME : "99");
+  const time = (task: Task) => task.time || (task.kind === "event" && !task.anniversary ? ALL_DAY_NOTICE_TIME : "99");
   const byTime = (x: Task, y: Task) =>
     (x.date || "9999").localeCompare(y.date || "9999") ||
     time(x).localeCompare(time(y)) ||
@@ -133,7 +135,8 @@ function DraggableTaskRow({
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
     `list-task:${task.id}`,
-    task.id
+    task.id,
+    Boolean(task.anniversary)
   );
   const wrapDate = onIgnore && spanDays(task) > 1;
 
@@ -147,13 +150,14 @@ function DraggableTaskRow({
         isDragging && "opacity-40"
       )}
     >
-      <TaskDragHandleButton
+      {!task.anniversary && <TaskDragHandleButton
         title={task.title}
         attributes={attributes}
         listeners={listeners}
         className="touch-target opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
-      />
-      {task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
+      />}
+      {task.anniversary ? <Heart aria-label="纪念日" className="mx-1 size-5 shrink-0 text-[var(--pri-3)]" />
+        : task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         className="touch-target"
         checked={task.done}
         priority={task.pri}
@@ -326,7 +330,8 @@ function DraggableKanbanCard({
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
     `kanban-task:${task.id}`,
-    task.id
+    task.id,
+    Boolean(task.anniversary)
   );
 
   return (
@@ -338,7 +343,8 @@ function DraggableKanbanCard({
         isDragging && "opacity-40"
       )}
     >
-      {task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
+      {task.anniversary ? <Heart aria-label="纪念日" className="size-4 shrink-0 text-[var(--pri-3)]" />
+        : task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         size="sm"
         checked={task.done}
         priority={task.pri}
@@ -356,12 +362,12 @@ function DraggableKanbanCard({
         </button>
         <TaskDateButton task={task} when={when} />
       </div>
-      <TaskDragHandleButton
+      {!task.anniversary && <TaskDragHandleButton
         title={task.title}
         attributes={attributes}
         listeners={listeners}
         className="touch-target mt-0.5 pointer-coarse:mt-0"
-      />
+      />}
     </li>
   );
 }
@@ -491,7 +497,8 @@ export function TasksPage() {
   const td = todayISO();
   const openTasks = useMemo(() => tasks.filter(isOpenTodo), [tasks]);
   const doneTasks = useMemo(() => tasks.filter((t) => t.kind !== "event" && t.done), [tasks]);
-  const events = useMemo(() => tasks.filter((t) => t.kind === "event"), [tasks]);
+  const openTask = usePlannerStore((s) => s.openTask);
+  const events = useMemo(() => projectAnniversaries(tasks.filter((t) => t.kind === "event"), td, "tasks"), [tasks, td]);
 
   const viewInfo = useMemo(() => {
     const v = effectiveView;
@@ -1137,7 +1144,7 @@ export function TasksPage() {
                                 showList={viewInfo.showList}
                                 onIgnore={g.late ? () => setCarryoverIgnored([t.id], true) : undefined}
                                 onToggle={() => toggleTask(t.id)}
-                                onSelect={() => setUI({ sel: t.id })}
+                                onSelect={() => openTask(t.id)}
                               />
                             );
                           })}
@@ -1202,7 +1209,7 @@ export function TasksPage() {
                     setColDrafts((prev) => ({ ...prev, [colKey]: "" }));
                   }}
                   onToggleTask={(id) => toggleTask(id)}
-                  onSelectTask={(id) => setUI({ sel: id })}
+                  onSelectTask={openTask}
                 />
               );
             })}

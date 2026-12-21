@@ -146,6 +146,7 @@ export function quickEntryEndDate(date: string, quick?: ParsedQuick): string | n
 
 export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset"
   | CalendarEntryDialogState
+  | { kind: "anniversaries"; date: string; editId?: string; draft?: Pick<Task, "title" | "notes" | "time"> }
   | { kind: "habit-edit"; id: string }
   | { kind: "habit-count"; id: string; day: string };
 
@@ -186,6 +187,7 @@ export interface PlannerStoreState {
   // Task actions
   startTask: (defaults: Pick<Partial<Task>, "date" | "endDate" | "time" | "list" | "section">) => void;
   startCalendarTask: () => void;
+  openTask: (id: string) => void;
   addCalendarEntry: (entry: {
     title: string;
     date: string;
@@ -320,6 +322,7 @@ function makeTask(partial: Partial<Task> & { title: string }): Task {
   return {
     id: partial.id || uid(),
     kind: isEvent ? "event" : "todo",
+    ...(isEvent && partial.anniversary && { anniversary: partial.anniversary }),
     title: partial.title,
     list: partial.list ?? "inbox",
     section: partial.section ?? null,
@@ -616,6 +619,15 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       set(({ ui }) => ({ taskDraft, ui: { ...ui, sel: taskDraft.id } }));
     },
 
+    openTask: (id) => {
+      const task = get().taskOf(id);
+      if (task?.anniversary && task.date) {
+        get().setDialog({ kind: "anniversaries", date: task.date, editId: id });
+      } else {
+        get().setUI({ sel: id });
+      }
+    },
+
     startCalendarTask: () => {
       const { ui, listOf, startTask } = get();
       const timeline = ui.calView === "timeline";
@@ -701,6 +713,9 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         if (!next.date || !isValidDay(next.date)) return;
         next.done = false;
         next.doneAt = null;
+        if (next.anniversary) next.endDate = null;
+      } else if (next.anniversary) {
+        next.anniversary = null;
       }
       if (!next.date) {
         next.endDate = null;
@@ -745,7 +760,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
 
     rescheduleTask: (id, date) => {
       const task = get().taskOf(id);
-      if (!task || task.done || task.date === date || (date !== null && !isValidDay(date)) ||
+      if (!task || task.anniversary || task.done || task.date === date || (date !== null && !isValidDay(date)) ||
           (task.kind === "event" && date === null)) return;
       const span = spanDays(task);
       const endDate = date && span > 1 ? addDaysISO(date, span - 1) : null;

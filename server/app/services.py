@@ -185,6 +185,7 @@ def serialize_task(task: PlannerTask) -> dict[str, Any]:
     return {
         "id": task.id,
         "kind": task.kind,
+        "anniversary": task.anniversary,
         "title": task.title,
         "list": task.list_id,
         "section": task.section,

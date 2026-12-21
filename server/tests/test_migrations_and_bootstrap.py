@@ -160,6 +160,8 @@ def test_upgrade_preserves_existing_todos_and_completed_records(tmp_path: Path):
         )
     command.upgrade(config, "head")
     with sqlite3.connect(path) as db:
-        assert db.execute("SELECT kind,done,done_at,carryover_ignored FROM planner_tasks ORDER BY id").fetchall() == [
-            ("todo", 0, None, 0), ("todo", 1, "2026-01-02", 0),
+        assert db.execute(
+            "SELECT kind,done,done_at,carryover_ignored,anniversary FROM planner_tasks ORDER BY id"
+        ).fetchall() == [
+            ("todo", 0, None, 0, None), ("todo", 1, "2026-01-02", 0, None),
         ]

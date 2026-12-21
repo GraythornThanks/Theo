@@ -122,6 +122,25 @@ def test_undo_only_updates_unchanged_fields_across_sessions(tmp_path: Path):
         assert [t["id"] for t in client.get("/api/planner/tasks", headers=desktop).json()["tasks"]] == ["new"]
 
 
+def test_anniversary_roundtrip_and_legacy_updates(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/tasks/birthday"
+        event = {"title": "生日", "kind": "event", "date": "2025-01-29", "time": "09:30"}
+        annual = {**event, "anniversary": "lunar"}
+        for bad in ({"anniversary": "weekly"}, {"endDate": "2025-01-30"}, {"date": "1800-01-01"}, {"title": " "}):
+            assert client.put(path, headers=headers, json={**annual, **bad}).status_code == 422
+        assert client.put(path, headers=headers, json=annual).json()["task"]["anniversary"] == "lunar"
+        assert client.put(path, headers=headers, json=event).json()["task"]["anniversary"] == "lunar"
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerTasks"]
+        assert len(saved) == 1 and saved[0]["date"] == event["date"] and saved[0]["anniversary"] == "lunar"
+        imported = client.post("/api/planner/tasks/bulk", headers=headers, json={"mode": "replace", "tasks": saved})
+        assert imported.json()["tasks"][0]["anniversary"] == "lunar"
+        updated = client.patch(path, headers=headers, json={"anniversary": "solar", "time": None}).json()["task"]
+        assert updated["anniversary"] == "solar" and updated["time"] is None
+        assert client.patch(path, headers=headers, json={"kind": "todo"}).json()["task"]["anniversary"] is None
+
+
 def test_carryover_ignore_applies_only_to_the_original_todo_schedule(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, _ = bootstrap_owner(client)

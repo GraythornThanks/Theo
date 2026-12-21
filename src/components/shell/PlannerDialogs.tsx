@@ -1,5 +1,7 @@
 import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Heart } from "lucide-react";
+import { AnniversaryDialog } from "@/components/planner/AnniversaryDialog";
 import { cn } from "@/lib/utils";
 import { ALL_DAY_NOTICE_TIME, mdLabel, noticeAt, suggestNoticeTime, todayISO } from "@/lib/dates";
 import { enablePlannerNotices } from "@/adapters/plannerNotices";
@@ -161,7 +163,13 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
               className={cn(field, "resize-y py-2")}
             />
           </label>
-          <DialogFooter className="flex-row justify-end">
+          <DialogFooter className="flex-row flex-wrap justify-end">
+            {!initial.quick && (
+              <Button type="button" variant="ghost" size="sm" className="touch-target mr-auto gap-1 self-center px-1"
+                onClick={() => setDialog({ kind: "anniversaries", date: date || today, draft: { title, notes, time: chosenTime || null } })}>
+                <Heart className="size-4" />纪念日
+              </Button>
+            )}
             <Button type="button" variant="ghost" className="touch-target" onClick={() => setDialog(null)}>
               取消
             </Button>
@@ -218,6 +226,7 @@ export function PlannerDialogs() {
   return (
     <>
       {dialog && typeof dialog === "object" && dialog.kind === "calendar-entry" && <CalendarEntryDialog initial={dialog} />}
+      {dialog && typeof dialog === "object" && dialog.kind === "anniversaries" && <AnniversaryDialog initial={dialog} />}
       {dialog && typeof dialog === "object" && dialog.kind === "habit-count" && (
         <HabitCountDialog key={dialog.id + dialog.day} id={dialog.id} day={dialog.day} />
       )}

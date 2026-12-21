@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { Bell, ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
+import { Bell, ChevronDown, ExternalLink, Filter, Heart, Plus } from "lucide-react";
+import { projectAnniversaries } from "@/lib/anniversaries";
 import { cn } from "@/lib/utils";
 import { usePlannerStore } from "@/stores/plannerStore";
 import {
@@ -369,10 +370,11 @@ function DroppableTimelineLane({
                 aria-current={selected ? "true" : undefined}
                 aria-label={`${t.title || "未命名任务"}，${mdLabel(t.date!)}${
                   bounds.liveSpan > 1 ? ` 起共 ${bounds.liveSpan} 天` : ""
-                }，按 Alt+左右方向键移动日期`}
-                onPointerDown={(e) => onStartBarPointerDown(e, "move", t)}
+                }${t.anniversary ? "，纪念日" : "，按 Alt+左右方向键移动日期"}`}
+                onPointerDown={t.anniversary ? undefined : (e) => onStartBarPointerDown(e, "move", t)}
+                onClick={t.anniversary ? () => onSelectTask(t.id) : undefined}
                 onKeyDown={(e) => {
-                  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+                  if (!t.anniversary && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
                     onKeyboardShiftBar(e, t);
                     return;
                   }
@@ -384,7 +386,7 @@ function DroppableTimelineLane({
                 className={cn(
                   "group absolute z-[6] flex items-center h-[calc(var(--tl-row)-6px)] border text-foreground transition-shadow cursor-grab active:cursor-grabbing touch-pan-y",
                   "max-sm:overflow-clip sm:px-2.5",
-                  `pastel-${lane.pastel}`,
+                  t.anniversary ? "pastel-blush cursor-pointer active:cursor-pointer" : `pastel-${lane.pastel}`,
                   bar.clippedLeft ? "rounded-l-[2px]" : "rounded-l-[6px]",
                   bar.clippedRight ? "rounded-r-[2px]" : "rounded-r-[6px]",
                   selected &&
@@ -401,7 +403,7 @@ function DroppableTimelineLane({
                 }}
               >
                 {/* Left Resize Handle (handle-scoped touch-action: none) */}
-                {!bar.clippedLeft && (
+                {!t.anniversary && !bar.clippedLeft && (
                   <span
                     data-tl-resize="start"
                     title="拖动调整开始日期"
@@ -419,7 +421,8 @@ function DroppableTimelineLane({
                     "--tl-end": bounds.startCol + bounds.colSpan,
                   } as React.CSSProperties}
                 >
-                  {t.kind === "event" ? <Bell aria-label="事件" className="size-3.5 shrink-0" /> : <TaskCheckbox
+                  {t.anniversary ? <Heart className="size-3.5 shrink-0" />
+                    : t.kind === "event" ? <Bell aria-label="事件" className="size-3.5 shrink-0" /> : <TaskCheckbox
                     size="sm"
                     checked={t.done}
                     priority={t.pri}
@@ -449,7 +452,7 @@ function DroppableTimelineLane({
                 </div>
 
                 {/* Right Resize Handle (handle-scoped touch-action: none) */}
-                {!bar.clippedRight && (
+                {!t.anniversary && !bar.clippedRight && (
                   <span
                     data-tl-resize="end"
                     title="拖动调整结束日期"
@@ -482,7 +485,8 @@ export function TimelineView({
   onScopeChange?: (scope: string) => void;
 }) {
   const navigate = useNavigate();
-  const tasks = usePlannerStore((s) => s.tasks);
+  const storedTasks = usePlannerStore((s) => s.tasks);
+  const openTask = usePlannerStore((s) => s.openTask);
   const lists = usePlannerStore((s) => s.lists);
   const ui = usePlannerStore((s) => s.ui);
   const listOf = usePlannerStore((s) => s.listOf);
@@ -493,6 +497,7 @@ export function TimelineView({
 
   const effectiveScope = scopeOverride || ui.tlScope;
   const [rangeStart, rangeEnd] = range;
+  const tasks = useMemo(() => projectAnniversaries(storedTasks, rangeStart), [storedTasks, rangeStart]);
   const totalDays = diffDays(rangeEnd, rangeStart) + 1;
   const td = todayISO();
 
@@ -1135,7 +1140,7 @@ export function TimelineView({
                     onStartBarPointerDown={(e, mode, task) =>
                       startBarPointerDown(e, mode, task, lane.id)
                     }
-                    onSelectTask={(id) => setUI({ sel: id })}
+                    onSelectTask={openTask}
                     onToggleTask={(id) => toggleTask(id)}
                     onKeyboardShiftBar={handleKeyboardShiftBar}
                     getBarVisualBounds={getBarVisualBounds}

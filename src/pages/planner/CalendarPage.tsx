@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Heart, Menu, Plus } from "lucide-react";
+import { projectAnniversaries } from "@/lib/anniversaries";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
@@ -129,7 +130,8 @@ function layoutDay(tasks: Task[]): TimedPlacement[] {
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const lists = usePlannerStore((s) => s.lists);
-  const tasks = usePlannerStore((s) => s.tasks);
+  const storedTasks = usePlannerStore((s) => s.tasks);
+  const openTask = usePlannerStore((s) => s.openTask);
   const ui = usePlannerStore((s) => s.ui);
   const listOf = usePlannerStore((s) => s.listOf);
   const setUI = usePlannerStore((s) => s.setUI);
@@ -192,6 +194,8 @@ export function CalendarPage() {
   );
 
   const anchor = useMemo(() => parseISO(ui.calDate), [ui.calDate]);
+  const from = view === "month" ? iso(startOfWeek(parseISO(visibleCalRange[0]))) : visibleCalRange[0];
+  const tasks = useMemo(() => projectAnniversaries(storedTasks, from), [storedTasks, from]);
   const td = todayISO();
   const addOnDay = (date: string, time: string | null = null) =>
     setDialog({ kind: "calendar-entry", date, time });
@@ -307,6 +311,15 @@ export function CalendarPage() {
           <Button
             variant="outline"
             size="sm"
+            aria-haspopup="dialog"
+            className="touch-target hidden md:inline-flex"
+            onClick={() => setDialog({ kind: "anniversaries", date: ui.calDate })}
+          >
+            <Heart className="size-4" />纪念日
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setDialog({
               kind: "calendar-entry",
               date: ui.calDate,
@@ -351,7 +364,7 @@ export function CalendarPage() {
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
-          onSelect={(id) => setUI({ sel: id })}
+          onSelect={openTask}
           onPickDay={(ds) => setUI({ calDate: ds, sel: null })}
           onGotoDay={(ds) => updateCalView("days3", ds)}
           onCreateOnDay={addOnDay}
@@ -364,7 +377,7 @@ export function CalendarPage() {
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
-          onSelect={(id) => setUI({ sel: id })}
+          onSelect={openTask}
           onCreateSlot={addOnDay}
           onUpdateTask={updateTask}
         />
@@ -377,7 +390,7 @@ export function CalendarPage() {
           tasks={tasks}
           selId={ui.sel}
           listOf={listOf}
-          onSelect={(id) => setUI({ sel: id })}
+          onSelect={openTask}
         />
       )}
     </div>
@@ -407,20 +420,21 @@ function DraggableMonthChip({
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
     `cal-month:${ds}:${task.id}`,
-    task.id
+    task.id,
+    Boolean(task.anniversary)
   );
   const mark = calendarTaskMark(task, attributes["aria-describedby"]);
   return (
     <button
       ref={setNodeRef}
       type="button"
-      {...attributes}
-      {...listeners}
+      {...(!task.anniversary && attributes)}
+      {...(!task.anniversary && listeners)}
       {...mark.hint}
       onClick={onSelect}
       className={cn(
-        "drag-handle relative flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
-        `pastel-${listPastel}`,
+        "relative flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
+        task.anniversary ? "pastel-blush cursor-pointer" : `drag-handle pastel-${listPastel}`,
         multi
           ? cn(
               isStart && "rounded-l-[4px]",
@@ -434,7 +448,8 @@ function DraggableMonthChip({
         isDragging && "opacity-35"
       )}
     >
-      {task.kind === "event" && <Bell aria-label="事件" className="size-3 shrink-0" />}
+      {task.anniversary ? <Heart aria-label="纪念日" className="size-3 shrink-0" />
+        : task.kind === "event" && <Bell aria-label="事件" className="size-3 shrink-0" />}
       {task.time && (
         <span className="hidden sm:inline opacity-70 tabular-nums shrink-0">
           {task.time}
@@ -559,10 +574,11 @@ function MonthAgenda({
   onCreateOnDay: (ds: string) => void;
 }) {
   const [showMonth, setShowMonth] = useState(false);
+  const setDialog = usePlannerStore((s) => s.setDialog);
   const heading = useRef<HTMLHeadingElement>(null);
   const tasks = showMonth ? monthTasks : dayTasks;
   const dayLabel = mdLabel(date);
-  const selectedLunar = !showMonth && lunar(parseISO(date));
+  const selectedLunar = showMonth ? null : lunar(parseISO(date));
 
   useEffect(() => {
     if (showMonth) heading.current?.scrollIntoView({ block: "nearest" });
@@ -607,10 +623,14 @@ function MonthAgenda({
           </>
         )}
       </div>
-      {selectedLunar && (
-        <p className="mt-0.5 text-[13px] text-muted-foreground" aria-live="polite">
-          {selectedLunar.full}
-        </p>
+      {!showMonth && (
+        <div className="mt-0.5 flex items-center justify-between gap-1">
+          <p className="text-[13px] text-muted-foreground" aria-live="polite">{selectedLunar?.full}</p>
+          <Button type="button" size="sm" variant="ghost" className="touch-target shrink-0 gap-1 px-2 md:hidden"
+            aria-haspopup="dialog" onClick={() => setDialog({ kind: "anniversaries", date })}>
+            <Heart className="size-4" />纪念日
+          </Button>
+        </div>
       )}
       <div key={showMonth ? "month" : "day"} className="mt-2 min-h-0 sm:overflow-y-auto p-0.5">
         {tasks.length > 0 ? (
@@ -737,7 +757,9 @@ function MonthGrid({
                   )}>{day.getDate()}</span>
                   <LunarLabel value={lu} className="text-[11.5px] leading-[15px] max-[350px]:text-[10.5px]" />
                   <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
-                    {dayTasks.slice(0, 3).map((task) => isIgnoredTask(task) ? (
+                    {dayTasks.slice(0, 3).map((task) => task.anniversary ? (
+                      <Heart key={task.id} className="size-2 fill-current text-[var(--pri-3)]" />
+                    ) : isIgnoredTask(task) ? (
                       <span key={task.id} className="h-0.5 w-1.5 rounded-full bg-[var(--pri-2)]" />
                     ) : (
                       <span
@@ -843,13 +865,14 @@ function DroppableAllDayCell({
             onClick={() => onSelect(t.id)}
             className={cn(
               "h-[20px] shrink-0 px-1.5 rounded-[4px] text-[11.5px] text-left truncate text-foreground cursor-pointer",
-              `pastel-${list.pastel}`,
+              t.anniversary ? "pastel-blush" : `pastel-${list.pastel}`,
               selId === t.id && "ic-selected font-semibold",
               t.done && "opacity-45",
               mark.decoration
             )}
           >
-            {t.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
+            {t.anniversary ? <Heart aria-label="纪念日" className="mr-1 inline size-3" />
+              : t.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
             {t.title || "未命名任务"}
           </button>
         );
@@ -1429,7 +1452,8 @@ function CalendarTaskList({
                 task.done && "text-muted-foreground"
               )}
             >
-              {isEvent && <Bell className="ml-3 mr-1 size-5 shrink-0 text-primary" />}
+              {task.anniversary ? <Heart className="ml-3 mr-1 size-5 shrink-0 text-[var(--pri-3)]" />
+                : isEvent && <Bell className="ml-3 mr-1 size-5 shrink-0 text-primary" />}
               {showDate ? (
                 <span className="flex w-[64px] shrink-0 flex-col items-center text-[13px] font-semibold tabular-nums">
                   {mdLabel(task.date!)}
@@ -1437,7 +1461,7 @@ function CalendarTaskList({
                     {multi ? `${spanDays(task)} 天` : when}
                   </span>
                 </span>
-              ) : (
+              ) : task.anniversary ? null : (
                 <span className={cn("grid size-7 shrink-0 place-items-center rounded-[5px] border", `pastel-${list.pastel}`)}>
                   {list.emoji}
                 </span>
@@ -1450,7 +1474,8 @@ function CalendarTaskList({
                   {title}
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-                  {isEvent && "事件 · "}{list.name}{task.section && ` · ${task.section}`}
+                  {task.anniversary ? `纪念日 · 每年${task.anniversary === "lunar" ? "农历" : "公历"}`
+                    : <>{isEvent && "事件 · "}{list.name}{task.section && ` · ${task.section}`}</>}
                   {!isEvent && !showDate && !multi && ` · ${when}`}
                   {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}
                 </span>

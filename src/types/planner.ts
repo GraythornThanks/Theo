@@ -24,11 +24,14 @@ export interface ChecklistItem {
 }
 
 export type TaskKind = "todo" | "event";
+export type AnniversaryCalendar = "solar" | "lunar";
 
 export interface Task {
   id: string;
   /** Snapshots and exports from before the event feature omit this field. */
   kind?: TaskKind;
+  /** An annual event. The stored date is always its original civil date. */
+  anniversary?: AnniversaryCalendar | null;
   title: string;
   list: string; // 'inbox' or TaskList.id
   section: string | null;

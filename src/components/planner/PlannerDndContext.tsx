@@ -71,9 +71,10 @@ const plannerCollisionDetection: CollisionDetection = (args) => {
   return rectIntersection(args);
 };
 
-export function useTaskDraggable(dragId: string, taskId: string) {
+export function useTaskDraggable(dragId: string, taskId: string, disabled = false) {
   return useDraggable({
     id: dragId,
+    disabled,
     data: { taskId },
   });
 }
@@ -188,7 +189,7 @@ export function PlannerDndProvider({ children }: { children: React.ReactNode }) 
 
     if (!taskId || !overData) return;
     const existing = taskOf(taskId);
-    if (!existing) return;
+    if (!existing || existing.anniversary) return;
 
     switch (overData.kind) {
       case "task-group-date": {

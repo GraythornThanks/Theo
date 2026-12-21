@@ -10,6 +10,7 @@ import {
   spanDays,
 } from "@/lib/dates";
 import { packTimelineLane } from "@/lib/timeline-layout";
+import { nextAnniversary, projectAnniversaries } from "@/lib/anniversaries";
 import type { Task } from "@/types/domain";
 
 function makeTask(partial: Partial<Task>): Task {
@@ -61,6 +62,34 @@ describe("Chinese lunar calendar", () => {
       if (term) terms.add(term);
     }
     expect(terms.size).toBe(24);
+  });
+});
+
+describe("Annual events", () => {
+  it("counts the original date once, includes today and keeps leap days in leap years", () => {
+    const next = (from: string) => nextAnniversary("2024-02-29", "solar", from);
+    expect(next("2019-03-01")).toEqual({ date: "2024-02-29", years: 0 });
+    expect(next("2025-02-28")).toEqual({ date: "2025-02-28", years: 1 });
+    expect(next("2027-03-01")).toEqual({ date: "2028-02-29", years: 4 });
+    expect(nextAnniversary("2026-02-30", "solar", "2026-02-01")).toBeNull();
+  });
+
+  it("uses lunar years and falls back to the regular month or last day", () => {
+    expect(nextAnniversary("2025-01-29", "lunar", "2026-02-17")).toEqual({ date: "2026-02-17", years: 1 });
+    expect(nextAnniversary("2025-01-29", "lunar", "2026-12-21")).toEqual({ date: "2027-02-06", years: 2 });
+    expect(nextAnniversary("2025-07-25", "lunar", "2026-01-01")).toEqual({ date: "2026-07-14", years: 1 });
+    expect(nextAnniversary("2024-02-09", "lunar", "2026-01-01")).toEqual({ date: "2026-02-16", years: 2 });
+    expect(nextAnniversary("2024-02-09", "lunar", "2101-01-01")).toBeNull();
+  });
+
+  it("renders an all-day copy without changing the stored event, reminder or ordinary tasks", () => {
+    const base = makeTask({ date: "2020-12-21", title: "初见" });
+    const record: Task = { ...base, kind: "event", anniversary: "solar", time: "11:00" };
+    const [annual, todo] = projectAnniversaries([record, base], "2026-12-01");
+    expect(annual).toMatchObject({ id: record.id, date: "2026-12-21", title: "初见 · 6 周年", time: null });
+    expect(record).toMatchObject({ date: "2020-12-21", title: "初见", time: "11:00" });
+    expect(todo).toBe(base);
+    expect(projectAnniversaries([record], "2026-12-22", "tasks")[0]).toMatchObject({ date: "2027-12-21", time: "11:00" });
   });
 });
 

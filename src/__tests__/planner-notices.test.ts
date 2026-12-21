@@ -31,6 +31,16 @@ afterEach(() => {
 });
 
 describe("Planner notices", () => {
+  it("only schedules opted-in anniversary reminders and uses the correct annual dates", () => {
+    const record: Task = { ...flight, title: "生日", anniversary: "lunar", date: "2025-01-29" };
+    expect(plannerNotices([{ ...record, time: null }])).toEqual([]);
+    const notices = plannerNotices([record]);
+    expect(notices[0]).toMatchObject({
+      id: "flight:2027-02-06", title: "生日 · 2 周年", at: new Date("2027-02-06T09:30:00").getTime(),
+    });
+    expect(notices[1].id).toBe("flight:2028-01-26");
+  });
+
   it("orders notices by local time, fires once and stops on page cleanup", () => {
     const notices = plannerNotices([
       flight, { ...flight, id: "todo", kind: "todo" },

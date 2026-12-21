@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart, X } from "lucide-react";
+import { projectAnniversaries } from "@/lib/anniversaries";
 import { cn } from "@/lib/utils";
 import {
   computeVisibleCalRange,
@@ -117,6 +118,7 @@ function PendingPoolRow({
 }
 
 export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
+  const setDialog = usePlannerStore((s) => s.setDialog);
   const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
   const tasks = usePlannerStore((s) => s.tasks);
   const ui = usePlannerStore((s) => s.ui);
@@ -139,7 +141,8 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   const td = todayISO();
   const [rangeStart, rangeEnd] = visibleCalRange;
 
-  const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
+  const from = iso(gridStart);
+  const openTasks = useMemo(() => projectAnniversaries(tasks.filter((t) => !t.done), from), [tasks, from]);
 
   const cells = useMemo(() => {
     return Array.from({ length: rows * 7 }, (_, i) => {
@@ -245,6 +248,12 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         </div>
       </Card>
 
+      {inDrawer && (
+        <Button type="button" variant="outline" className="touch-target mt-3" onClick={() => {
+          setMobileDrawerOpen(false);
+          setDialog({ kind: "anniversaries", date: ui.calDate });
+        }}><Heart className="size-4" />纪念日</Button>
+      )}
       {/* Pending / Unscheduled Draggable Pool */}
       <div className="flex items-center justify-between pt-5 pb-1 px-1">
         <h2 className="text-[13px] font-semibold text-foreground">待安排</h2>
