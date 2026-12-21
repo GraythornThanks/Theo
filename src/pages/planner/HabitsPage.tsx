@@ -41,9 +41,11 @@ function calcTotal(h: Habit): number {
 function ProgressRing({
   fraction,
   size = 30,
+  showCheck = true,
 }: {
   fraction: number;
   size?: number;
+  showCheck?: boolean;
 }) {
   const r = 11;
   const c = 2 * Math.PI * r;
@@ -54,7 +56,7 @@ function ProgressRing({
       height={size}
       viewBox="0 0 28 28"
       aria-hidden="true"
-      className="shrink-0 -rotate-90"
+      className="h-auto max-w-full shrink-0 -rotate-90"
     >
       <circle
         cx="14"
@@ -76,7 +78,7 @@ function ProgressRing({
           strokeDasharray={`${(fraction * c).toFixed(1)} ${c.toFixed(1)}`}
         />
       )}
-      {full && (
+      {full && showCheck && (
         <path
           transform="rotate(90 14 14)"
           d="m9.6 14.3 3 3 5.9-6.3"
@@ -161,8 +163,8 @@ export function HabitsPage() {
         </header>
 
         {/* 7-Day Week Progress Strip */}
-        <Card className="p-3 max-[360px]:px-1 sm:p-4">
-          <div className="flex items-center gap-1 max-[360px]:gap-0 sm:gap-2">
+        <Card className="p-3 max-[380px]:px-1 sm:p-4">
+          <div className="flex items-center gap-1 max-[380px]:gap-0 sm:gap-2">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -171,7 +173,7 @@ export function HabitsPage() {
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <div className="min-w-0 flex-1 grid grid-cols-7 gap-1 max-[360px]:gap-0 sm:gap-2">
+            <div className="min-w-0 flex-1 grid grid-cols-7 sm:gap-2">
               {weekDays.map((ds) => {
                 const dd = parseISO(ds);
                 const future = ds > td;
@@ -209,17 +211,16 @@ export function HabitsPage() {
                     >
                       <span className="hidden min-[380px]:inline">周</span>{WEEK_SHORT[dd.getDay()]}
                     </span>
-                    <span
-                      className={cn(
-                        "text-[14px] tabular-nums",
-                        isToday || isSelected
-                          ? "font-bold text-foreground"
-                          : "font-medium text-foreground"
-                      )}
-                    >
-                      {dd.getDate()}
+                    <span className="relative grid w-full place-items-center px-px" aria-hidden="true">
+                      <ProgressRing fraction={frac} size={36} showCheck={false} />
+                      <span className={cn(
+                        "absolute text-[13px] leading-none tabular-nums sm:text-[14px]",
+                        isToday || isSelected || frac === 1 ? "font-bold" : "font-medium",
+                        frac === 1 ? "text-[var(--ic-ink)] dark:text-primary-foreground" : "text-foreground"
+                      )}>
+                        {dd.getDate()}
+                      </span>
                     </span>
-                    <ProgressRing fraction={frac} size={28} />
                   </button>
                 );
               })}
