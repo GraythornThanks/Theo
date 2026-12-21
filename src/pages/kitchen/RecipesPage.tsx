@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { BowlGlyphs } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -161,12 +162,8 @@ export function RecipesPage() {
             )}
           </div>
 
-          <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2 bg-background/95 backdrop-blur-xs">
-            <div
-              role="group"
-              aria-label="按分类筛选，可多选"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap"
-            >
+          <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-1 bg-background/95 backdrop-blur-xs">
+            <RecipeCategoryBar label="按分类筛选，可多选">
               <button
                 type="button"
                 aria-pressed={noFilter}
@@ -227,7 +224,7 @@ export function RecipesPage() {
                 <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>管理分类</span>
               </button>
-            </div>
+            </RecipeCategoryBar>
           </div>
         </search>
 

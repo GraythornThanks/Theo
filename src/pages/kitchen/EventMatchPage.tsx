@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, Plus, Search, X } from "lucide-react";
 import { MenuDishMeta } from "@/components/kitchen/MenuDishMeta";
+import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { cn } from "@/lib/utils";
@@ -91,11 +92,7 @@ export function EventMatchPage() {
             )}
           </div>
 
-          <div
-            role="group"
-            aria-label="按分类筛选"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap py-1"
-          >
+          <RecipeCategoryBar>
             <button
               type="button"
               aria-pressed={!selectedTag}
@@ -128,7 +125,7 @@ export function EventMatchPage() {
                 </button>
               );
             })}
-          </div>
+          </RecipeCategoryBar>
         </search>
 
         {filtered.length === 0 ? (

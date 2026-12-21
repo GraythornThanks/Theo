@@ -5,6 +5,7 @@ import { apiRepository, ApiError } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
 import { MenuDishMeta } from "@/components/kitchen/MenuDishMeta";
 import { OrderedDishList, OrderReview } from "@/components/kitchen/OrderReview";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -316,11 +317,7 @@ export function InvitePage() {
                     </Button>
                   </div>
 
-                  <div
-                    role="group"
-                    aria-label="按分类筛选"
-                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap py-1"
-                  >
+                  <RecipeCategoryBar>
                     <button
                       type="button"
                       aria-pressed={!selectedTag}
@@ -353,7 +350,7 @@ export function InvitePage() {
                         </button>
                       );
                     })}
-                  </div>
+                  </RecipeCategoryBar>
                 </search>
 
                 {/* Dish Grid */}
