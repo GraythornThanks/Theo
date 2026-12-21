@@ -862,6 +862,23 @@ describe("Calendar task creation and navigation", () => {
     expect(renderTasks("/calendar?view=timeline&scope=proj")).toContain("确认选题");
   });
 
+  it.each(["todo", "event"] as const)("validates and saves optional end dates for %s entries", async (mode) => {
+    const store = usePlannerStore.getState();
+    const entry = { mode, title: "跨年旅行", date: "2026-12-31", time: "10:15" };
+    for (const endDate of ["2026-12-30", "2027-02-29"]) {
+      expect(store.addCalendarEntry({ ...entry, endDate })).toBeNull();
+    }
+    expect(usePlannerStore.getState().tasks).toHaveLength(0);
+    expect(store.addCalendarEntry(entry)?.endDate).toBeNull();
+    expect(store.addCalendarEntry({ ...entry, endDate: entry.date })?.endDate).toBeNull();
+    const saved = store.addCalendarEntry({ ...entry, endDate: "2027-01-02" })!;
+    store.resetStore();
+    await store.loadCached();
+    expect(store.taskOf(saved.id)).toMatchObject({
+      kind: mode, date: entry.date, endDate: "2027-01-02", time: entry.time,
+    });
+  });
+
   it("keeps the clicked slot and the visible range for both kinds of entry", () => {
     const store = usePlannerStore.getState;
     const date = todayISO();

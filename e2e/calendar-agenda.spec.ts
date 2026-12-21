@@ -3,7 +3,7 @@ import type { Task } from "../src/types/planner";
 
 test.use({ timezoneId: "Asia/Singapore" });
 
-test("calendar checkboxes toggle only the selected todo without opening details", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   const session = { authenticated: true, role: "owner", user: { id: "test", role: "owner" } };
   const todo: Task = {
     id: "today", kind: "todo", title: "领取游戏", list: "inbox", date: "2026-12-21",
@@ -20,6 +20,9 @@ test("calendar checkboxes toggle only the selected todo without opening details"
   await page.route("**/api/auth/session", route => route.fulfill({ json: session }));
   await page.route("**/api/space/snapshot", route => route.fulfill({ json: { ...session, plannerTasks } }));
   await page.route("**/api/planner/tasks/*", route => route.fulfill({ json: { ok: true } }));
+});
+
+test("calendar checkboxes toggle only the selected todo without opening details", async ({ page }) => {
   await page.goto("/calendar?view=month");
 
   const day = page.getByRole("region", { name: "12月21日的日程" });
@@ -49,4 +52,56 @@ test("calendar checkboxes toggle only the selected todo without opening details"
   await expect(check).not.toBeChecked();
   await day.getByText("领取游戏").click();
   await expect(page.getByRole("textbox", { name: "任务标题" })).toHaveValue("领取游戏");
+});
+
+test("the entry dialog keeps its size and date range when switching between todos and events", async ({ page }) => {
+  await page.goto("/calendar?view=month");
+  await page.getByRole("button", { name: "为12月21日添加事项" }).click();
+  const dialog = page.getByRole("dialog", { name: "添加事项" });
+  const start = dialog.getByLabel("开始日期");
+  const end = dialog.getByLabel("结束日期（选填）");
+  await expect(start).toHaveValue("2026-12-21");
+  await expect(end).toHaveValue("");
+  await dialog.getByLabel("要做什么").fill("跨年旅行");
+  await end.fill("2026-12-23");
+  await start.fill("2026-12-31");
+  await expect(dialog.getByText("结束日期不能早于开始日期。")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "添加待办" })).toBeDisabled();
+  await end.fill("2027-01-02");
+
+  const toggle = async (name: string) => {
+    const before = await dialog.boundingBox();
+    await dialog.getByRole("button", { name, exact: true }).click();
+    expect(await dialog.boundingBox()).toEqual(before);
+    await expect(end).toHaveValue("2027-01-02");
+  };
+  await toggle("事件");
+  await expect(dialog).not.toContainText("网页版仅在页面打开时显示提醒");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await toggle("待办");
+  await toggle("事件");
+  await dialog.getByLabel("提醒时间").fill("10:15");
+  const write = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/planner/tasks/"));
+  await dialog.getByRole("button", { name: "添加事件" }).click();
+  expect((await write).postDataJSON()).toMatchObject({
+    kind: "event", title: "跨年旅行", date: "2026-12-31", endDate: "2027-01-02", time: "10:15",
+  });
+});
+
+test("a quick entry retains its duration until the end date is edited or cleared", async ({ page }) => {
+  await page.goto("/tasks?view=today");
+  await page.getByLabel("快速添加任务").fill("明天 出差 持续3天");
+  await page.getByRole("button", { name: "添加事件" }).click();
+  const dialog = page.getByRole("dialog", { name: "添加事项" });
+  const end = dialog.getByLabel("结束日期（选填）");
+  await expect(end).toHaveValue("2026-12-24");
+  await dialog.getByLabel("开始日期").fill("2026-12-31");
+  await expect(end).toHaveValue("2027-01-02");
+  await end.clear();
+  await dialog.getByRole("button", { name: "待办", exact: true }).click();
+  const write = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/planner/tasks/"));
+  await dialog.getByRole("button", { name: "添加待办" }).click();
+  expect((await write).postDataJSON()).toMatchObject({
+    kind: "todo", title: "出差", date: "2026-12-31", endDate: null,
+  });
 });

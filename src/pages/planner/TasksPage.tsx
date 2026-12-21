@@ -1001,8 +1001,7 @@ export function TasksPage() {
         {effectiveView === "events" && (
           <div className="mb-5 space-y-3">
             <p className="text-[13px] text-muted-foreground">
-              事件无需勾选完成。{noticeStatus === "web" ? "网页版在页面打开时显示提醒。"
-                : noticeStatus === "enabled" ? "本机已开启系统通知。"
+              事件无需勾选完成。{noticeStatus === "enabled" ? "本机已开启系统通知。"
                 : noticeStatus === "disabled" ? "本机尚未开启系统通知。" : ""}
             </p>
             <div className="flex flex-wrap gap-2">

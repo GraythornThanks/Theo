@@ -6,6 +6,7 @@ import { enablePlannerNotices } from "@/adapters/plannerNotices";
 import { useNoticeStatus } from "@/components/planner/PlannerNotices";
 import {
   defaultCalendarEntryMode,
+  quickEntryEndDate,
   usePlannerStore,
   type CalendarEntryDialogState,
   type CalendarEntryMode,
@@ -34,6 +35,9 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
   const addCalendarEntry = usePlannerStore((s) => s.addCalendarEntry);
   const today = todayISO();
   const [date, setDate] = useState(initial.date);
+  const [chosenEndDate, setEndDate] = useState<string>();
+  const endDate = chosenEndDate ?? quickEntryEndDate(date, initial.quick) ?? "";
+  const invalidRange = Boolean(date && endDate && endDate < date);
   const [chosenTime, setTime] = useState(initial.time);
   const [selectedMode, setMode] = useState(initial.mode);
   const mode = selectedMode ?? defaultCalendarEntryMode(date || today, today);
@@ -46,10 +50,28 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
   const [notes, setNotes] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
   const field = "min-w-0 w-full rounded-[6px] border border-border bg-background px-3 text-[15px] text-foreground focus:outline-none focus:border-[var(--ic-ink)]";
+  const dateLabel = "grid min-w-0 gap-1.5 max-[380px]:grid-cols-[8.25em_minmax(0,1fr)] max-[380px]:items-center";
+  const dateField = cn(field, "h-11 px-2 tabular-nums aria-invalid:border-destructive");
+
+  const description = () => {
+    if (invalidRange) return "结束日期不能早于开始日期。";
+    if (!isEvent) {
+      const lastDay = endDate || date;
+      return lastDay && lastDay < today ? "这条待办会显示为逾期。" : "将要做的事加入日历和待办。";
+    }
+    if (pastDay) return "记录已发生的事，无需勾选完成。";
+    if (past) return "时间已过，保存后不会补发提醒。";
+    if (noticeStatus === "disabled") return "保存时请允许 Theo 发送通知。";
+    if (!time) return `全天事件在 ${ALL_DAY_NOTICE_TIME} 提醒一次。`;
+    return "开始时提醒一次，无需勾选完成。";
+  };
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addCalendarEntry({ title, date, time: time || null, notes, mode, quick: initial.quick })) {
+    const entry = addCalendarEntry({
+      title, date, endDate: endDate || null, time: time || null, notes, mode, quick: initial.quick,
+    });
+    if (!entry) {
       toast("请检查事项内容和日期", "error");
       return;
     }
@@ -62,7 +84,7 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
   return (
     <Dialog open onOpenChange={(open) => !open && setDialog(null)}>
       <DialogContent
-        className="max-sm:p-5"
+        className="grid-cols-1 p-4 min-[380px]:p-5 sm:p-6 max-sm:max-h-[calc(100dvh-32px)]"
         onOpenAutoFocus={(event) => {
           if (window.matchMedia("(pointer: fine)").matches) {
             event.preventDefault();
@@ -70,15 +92,13 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
           }
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="pr-0">
           <DialogTitle>添加事项</DialogTitle>
-          <DialogDescription>
-            {isEvent
-              ? past ? "记录已经发生的事，无需勾选完成。" : "开始时提醒一次，无需勾选完成。"
-              : pastDay ? "这条待办会显示为逾期。" : "将要做的事加入日历和待办。"}
+          <DialogDescription aria-live="polite" className={cn(invalidRange && "text-destructive")}>
+            {description()}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={save} className="min-w-0 space-y-4 text-[13px] font-medium text-muted-foreground">
+        <form onSubmit={save} className="min-w-0 space-y-3 sm:space-y-4 text-[13px] font-medium text-muted-foreground">
           <SegmentedControl<CalendarEntryMode>
             ariaLabel="事项类型"
             value={mode}
@@ -100,35 +120,38 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
               className={cn(field, "h-11")}
             />
           </label>
-          <div className="grid grid-cols-[1.3fr_1fr] gap-2 max-[370px]:grid-cols-1">
-            <label className="grid min-w-0 gap-1.5">
-              日期
+          <div className="grid grid-cols-2 gap-2 max-[380px]:grid-cols-1">
+            <label className={dateLabel}>
+              开始日期
               <input
                 type="date"
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className={cn(field, "h-11 px-2 tabular-nums")}
+                className={dateField}
               />
             </label>
-            <label className="grid min-w-0 gap-1.5">
-              {isEvent && !pastDay ? "提醒时间" : "时间（选填）"}
+            <label className={dateLabel}>
+              结束日期（选填）
               <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className={cn(field, "h-11 px-2 tabular-nums")}
+                type="date"
+                min={date || undefined}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                aria-invalid={invalidRange}
+                className={dateField}
               />
             </label>
           </div>
-          {isEvent && date && !pastDay && (
-            <p className="text-[12.5px] leading-relaxed" role="status">
-              {!time && `全天事件默认在 ${ALL_DAY_NOTICE_TIME} 提醒。`}
-              {past ? "时间已过，只保留日历记录，不会补发提醒。"
-                : noticeStatus === "web" ? "网页版仅在页面打开时显示提醒。"
-                : noticeStatus === "disabled" ? "保存时请允许 Theo 发送系统通知。" : "将在本机显示系统通知。"}
-            </p>
-          )}
+          <label className={dateLabel}>
+            {isEvent && !pastDay ? "提醒时间" : "时间（选填）"}
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className={dateField}
+            />
+          </label>
           <label className="grid gap-1.5">
             备注（选填）
             <textarea
@@ -142,7 +165,7 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
             <Button type="button" variant="ghost" className="touch-target" onClick={() => setDialog(null)}>
               取消
             </Button>
-            <Button type="submit" className="touch-target" disabled={!title.trim() || !date}>
+            <Button type="submit" className="touch-target" disabled={!title.trim() || !date || invalidRange}>
               {isEvent ? "添加事件" : "添加待办"}
             </Button>
           </DialogFooter>

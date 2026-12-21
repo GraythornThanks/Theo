@@ -137,6 +137,12 @@ export function defaultCalendarEntryMode(date: string, today = todayISO()): Cale
   return date < today ? "event" : "todo";
 }
 
+/** Keep the parsed duration when moving the start until the user edits the end. */
+export function quickEntryEndDate(date: string, quick?: ParsedQuick): string | null {
+  if (!date || !quick?.date || !quick.endDate || quick.endDate <= quick.date) return null;
+  return addDaysISO(date, diffDays(quick.endDate, quick.date));
+}
+
 export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset"
   | CalendarEntryDialogState
   | { kind: "habit-edit"; id: string }
@@ -182,6 +188,7 @@ export interface PlannerStoreState {
   addCalendarEntry: (entry: {
     title: string;
     date: string;
+    endDate?: string | null;
     time?: string | null;
     notes?: string;
     mode: CalendarEntryMode;
@@ -609,10 +616,11 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       });
     },
 
-    addCalendarEntry: ({ title, date, time = null, notes = "", mode, quick }) => {
+    addCalendarEntry: ({ title, date, time = null, notes = "", mode, quick, endDate = quickEntryEndDate(date, quick) }) => {
       if (
         !title.trim() ||
         !isValidDay(date) ||
+        (endDate && (!isValidDay(endDate) || endDate < date)) ||
         (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
       ) return null;
 
@@ -626,9 +634,8 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         section: quick?.section,
         tags: quick?.tags,
         pri: quick?.pri,
-        endDate: quick?.endDate && quick.date
-          ? addDaysISO(date, diffDays(quick.endDate, quick.date)) : null,
         date,
+        endDate: endDate && endDate > date ? endDate : null,
         time,
       });
       if (quick) return entry;
