@@ -5,6 +5,7 @@ import { storage, type PlannerUiPrefs } from "@/adapters/storage";
 import {
   addDays,
   addDaysISO,
+  calendarMonthDate,
   coversDate,
   dateText,
   diffDays,
@@ -14,6 +15,7 @@ import {
   iso,
   parseISO,
   parseQuick,
+  shouldCarryOver,
   spanDays,
   startOfWeek,
   todayISO,
@@ -89,7 +91,7 @@ export const BUILTIN_FILTERS: FilterDef[] = [
 export function countOpenToday(tasks: Task[]): number {
   const td = todayISO();
   return tasks.filter(
-    (t) => isOpenTodo(t) && t.date && (coversDate(t, td) || isLate(t, td))
+    (t) => isOpenTodo(t) && t.date && (coversDate(t, td) || shouldCarryOver(t, td))
   ).length;
 }
 
@@ -101,11 +103,15 @@ export function computeAllTags(tasks: Task[]): string[] {
   return [...set].sort((a, b) => a.localeCompare(b, "zh"));
 }
 
-export function computeVisibleCalRange(
-  calDate: string,
-  calView: CalendarView,
-  tlSpan: 7 | 14
-): [string, string] {
+const CALENDAR_DAYS = { week: 7, days3: 3, timeline: 7, agenda: 14 };
+
+export function shiftCalendarDate(calDate: string, calView: CalendarView, dir: -1 | 1): string {
+  if (calView !== "month") return addDaysISO(calDate, dir * CALENDAR_DAYS[calView]);
+  const anchor = parseISO(calDate);
+  return calendarMonthDate(anchor, anchor.getFullYear(), anchor.getMonth() + dir);
+}
+
+export function computeVisibleCalRange(calDate: string, calView: CalendarView): [string, string] {
   const d = parseISO(calDate);
   if (calView === "month") {
     return [
@@ -113,18 +119,8 @@ export function computeVisibleCalRange(
       iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)),
     ];
   }
-  if (calView === "week") {
-    const s = startOfWeek(d);
-    return [iso(s), iso(addDays(s, 6))];
-  }
-  if (calView === "days3") {
-    return [calDate, iso(addDays(d, 2))];
-  }
-  if (calView === "timeline") {
-    const s = startOfWeek(d);
-    return [iso(s), iso(addDays(s, tlSpan - 1))];
-  }
-  return [calDate, iso(addDays(d, 13))];
+  const start = calView === "week" || calView === "timeline" ? startOfWeek(d) : d;
+  return [iso(start), iso(addDays(start, CALENDAR_DAYS[calView] - 1))];
 }
 
 export type CalendarEntryMode = TaskKind;
@@ -202,6 +198,7 @@ export interface PlannerStoreState {
   rescheduleTask: (id: string, date: string | null) => void;
   deleteTask: (id: string) => void;
   duplicateTask: (id: string) => Task | null;
+  setCarryoverIgnored: (ids: string[], ignored: boolean) => void;
   moveLateToToday: () => number;
   // List actions
   addList: (name: string, emoji: string, pastel: PastelKey) => TaskList;
@@ -232,7 +229,6 @@ function createInitialUI(): UIState {
     prevView: view,
     calView: prefs.calView ?? "month",
     tlScope: prefs.tlScope ?? "all",
-    tlSpan: prefs.tlSpan === 14 ? 14 : 7,
     tlOnlyMulti: Boolean(prefs.tlOnlyMulti),
     collapsed: prefs.collapsed ?? {},
     sort: prefs.sort ?? "time",
@@ -252,7 +248,6 @@ function persistPlannerUi(ui: UIState): void {
     view: ui.view === "search" ? ui.prevView || "today" : ui.view,
     calView: ui.calView,
     tlScope: ui.tlScope,
-    tlSpan: ui.tlSpan,
     tlOnlyMulti: ui.tlOnlyMulti,
     collapsed: ui.collapsed,
     sort: ui.sort,
@@ -400,6 +395,45 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     set(({ undoStack }) => ({ undoStack: [...undoStack.slice(-9), action] }));
     // Bind each notification to its own operation, even when multiple are visible.
     return () => undo(action);
+  };
+
+  const editCarryovers = (action: "move" | "ignore" | "restore", ids?: string[]) => {
+    const today = todayISO();
+    const selected = ids && new Set(ids);
+    const edits: { change: TaskChange; expected: Partial<Task> }[] = [];
+    const updatedAt = new Date().toISOString();
+    const tasks = get().tasks.map((task) => {
+      if (selected && !selected.has(task.id)) return task;
+      if (action === "restore" ? !task.carryoverIgnored || !isLate(task, today) : !shouldCarryOver(task, today)) {
+        return task;
+      }
+      // Old snapshots omit the flag. Undo must explicitly restore false.
+      const { kind = "todo", done, doneAt, date, endDate, carryoverIgnored = false } = task;
+      const before = { ...task, carryoverIgnored };
+      const span = spanDays(task);
+      const patch = action === "move"
+        ? { date: today, endDate: span > 1 ? addDaysISO(today, span - 1) : null }
+        : { carryoverIgnored: action === "ignore" };
+      const next = { ...before, ...patch, updatedAt };
+      edits.push({
+        change: taskChange(before, next),
+        expected: { kind, done, doneAt, date, endDate, carryoverIgnored },
+      });
+      return next;
+    });
+    if (!edits.length) return 0;
+    set({ tasks });
+    persistPlannerCache(get());
+    if (isAuthed()) {
+      for (const { change, expected } of edits) {
+        void apiRepository.patchPlannerTask(change.id, change.after, expected);
+      }
+    }
+    const message = action === "move" ? `${edits.length} 件顺延任务挪到了今天`
+      : action === "ignore" ? `已忽略 ${edits.length} 件顺延待办，保留原日期` : "已恢复顺延";
+    get().announce(message);
+    toast({ message, onUndo: captureUndo({ kind: "edit", changes: edits.map((edit) => edit.change) }) });
+    return edits.length;
   };
 
   const saveHabitDay = (habit: Habit, change: HabitDayChange, count: number) => {
@@ -599,7 +633,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       });
       if (quick) return entry;
       // Keep the current time grid in place when adding to its second or third day.
-      const [start, end] = computeVisibleCalRange(ui.calDate, ui.calView, ui.tlSpan);
+      const [start, end] = computeVisibleCalRange(ui.calDate, ui.calView);
       const focusDay = ui.calView === "month" || timeline || date < start || date > end;
       setUI({
         sel: null,
@@ -656,6 +690,10 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         next.time = null;
       } else if (next.endDate && next.endDate <= next.date) {
         next.endDate = null;
+      }
+      if (existing.carryoverIgnored &&
+          (!isOpenTodo(next) || next.date !== existing.date || next.endDate !== existing.endDate)) {
+        next.carryoverIgnored = false;
       }
 
       // Scheduling and priority can be set before typing. Keep an empty draft
@@ -746,6 +784,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         id: uid(),
         done: false,
         doneAt: null,
+        carryoverIgnored: false,
         created: todayISO(),
         order: Date.now(),
         items: target.items.map((it) => ({ ...it, id: uid() })),
@@ -764,47 +803,11 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       return copy;
     },
 
-    moveLateToToday: () => {
-      const td = todayISO();
-      const lateTasks = get().tasks.filter((t) => isLate(t, td));
-      if (!lateTasks.length) return 0;
-      const changes: TaskChange[] = [];
-      const nextTasks = get().tasks.map((t) => {
-        if (!isLate(t, td)) return t;
-        let next: Task;
-        if (t.endDate && t.date && t.endDate > t.date) {
-          const span = diffDays(t.endDate, t.date);
-          next = {
-            ...t,
-            date: td,
-            endDate: iso(addDays(parseISO(td), span)),
-            updatedAt: new Date().toISOString(),
-          };
-        } else {
-          next = {
-            ...t,
-            date: td,
-            endDate: null,
-            updatedAt: new Date().toISOString(),
-          };
-        }
-        changes.push(taskChange(t, next));
-        return next;
-      });
-      set({ tasks: nextTasks });
-      persistPlannerCache({ ...get(), tasks: nextTasks });
-      const onUndo = captureUndo({ kind: "edit", changes });
-      if (isAuthed()) {
-        for (const change of changes) void apiRepository.patchPlannerTask(change.id, change.after);
-      }
-      const msg = `${lateTasks.length} 件顺延任务挪到了今天`;
-      get().announce(msg);
-      toast({
-        message: msg,
-        onUndo,
-      });
-      return lateTasks.length;
+    setCarryoverIgnored: (ids, ignored) => {
+      editCarryovers(ignored ? "ignore" : "restore", ids);
     },
+
+    moveLateToToday: () => editCarryovers("move"),
 
     addList: (name, emoji, pastel) => {
       const list: TaskList = {

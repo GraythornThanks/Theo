@@ -122,6 +122,37 @@ def test_undo_only_updates_unchanged_fields_across_sessions(tmp_path: Path):
         assert [t["id"] for t in client.get("/api/planner/tasks", headers=desktop).json()["tasks"]] == ["new"]
 
 
+def test_carryover_ignore_applies_only_to_the_original_todo_schedule(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/tasks/late"
+        todo = {"title": "领取游戏", "date": "2026-01-01"}
+        assert client.put(path, headers=headers, json=todo).json()["task"]["carryoverIgnored"] is False
+        schedule = {"date": todo["date"], "endDate": None, "kind": "todo", "done": False}
+        ignore = {"carryoverIgnored": True, "ifCurrent": schedule}
+        assert client.patch(path, headers=headers, json=ignore).status_code == 200
+        stale_move = {"date": "2026-01-03", "ifCurrent": {**schedule, "carryoverIgnored": False}}
+        assert client.patch(path, headers=headers, json=stale_move).status_code == 409
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerTasks"][0]
+        assert saved["carryoverIgnored"] and saved["doneAt"] is None
+        assert all(saved[key] == value for key, value in {**todo, **schedule}.items())
+
+        bulk = client.post("/api/planner/tasks/bulk", headers=headers, json={
+            "mode": "replace", "tasks": [saved],
+        }).json()["tasks"]
+        assert bulk[0]["carryoverIgnored"]
+        # Clients predating the flag must preserve it on unrelated replacements.
+        legacy = {**todo, "title": "领取本周游戏"}
+        assert client.put(path, headers=headers, json=legacy).json()["task"]["carryoverIgnored"]
+        extended = client.patch(path, headers=headers, json={"endDate": "2026-01-02"}).json()["task"]
+        assert not extended["carryoverIgnored"]
+        assert client.patch(path, headers=headers, json=ignore).status_code == 409
+
+        for change in ({"date": "2026-01-03"}, {"date": None}, {"done": True}, {"kind": "event"}):
+            client.put(path, headers=headers, json={**todo, "carryoverIgnored": True})
+            assert not client.patch(path, headers=headers, json=change).json()["task"]["carryoverIgnored"]
+
+
 def test_habit_edits_preserve_check_ins_and_reject_stale_or_invalid_changes(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, _ = bootstrap_owner(client)

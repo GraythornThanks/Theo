@@ -59,6 +59,7 @@ class TaskPayload(BaseModel):
     subtasks: List[Dict[str, Any]] | None = None
     done: bool = False
     doneAt: str | None = None
+    carryoverIgnored: bool | None = None
     linkedEventId: str | None = None
     created: str | None = None
     createdAt: str | None = None
@@ -134,6 +135,7 @@ class TaskPatchRequest(BaseModel):
     subtasks: List[Dict[str, Any]] | None = None
     done: bool | None = None
     doneAt: str | None = None
+    carryoverIgnored: bool | None = None
     linkedEventId: str | None = None
     order: float | None = None
     sortOrder: float | None = None

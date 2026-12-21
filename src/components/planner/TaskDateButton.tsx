@@ -8,9 +8,10 @@ import { usePlannerStore } from "@/stores/plannerStore";
 import type { Task } from "@/types/planner";
 
 /** Separate from the title button so opening the date picker never opens details. */
-export function TaskDateButton({ task, when }: {
+export function TaskDateButton({ task, when, className }: {
   task: Task;
   when: { text: string; late: boolean };
+  className?: string;
 }) {
   const reschedule = usePlannerStore((s) => s.rescheduleTask);
   const [open, setOpen] = useState(false);
@@ -35,7 +36,10 @@ export function TaskDateButton({ task, when }: {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="touch-target inline-flex min-h-7 min-w-7 max-w-[45%] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-muted cursor-pointer"
+          className={cn(
+            "touch-target inline-flex min-h-7 min-w-7 max-w-[45%] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-muted cursor-pointer",
+            className
+          )}
           aria-label={`${task.date ? "改期" : "安排日期"}：${task.title || "未命名任务"}${when.text ? "，" + when.text : ""}`}
           title={task.date ? "修改日期" : "安排日期"}
         >

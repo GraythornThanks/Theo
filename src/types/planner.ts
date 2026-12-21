@@ -42,6 +42,8 @@ export interface Task {
   items: ChecklistItem[];
   done: boolean;
   doneAt: string | null;
+  /** Hide this overdue schedule from Today and Next 7 Days without completing it. */
+  carryoverIgnored?: boolean;
   linkedEventId?: string | null;
   created: string;
   order: number;
@@ -108,7 +110,6 @@ export interface UIState {
   calView: CalendarView;
   calDate: string;
   tlScope: string; // 'all' or TaskList.id
-  tlSpan: 7 | 14;
   tlOnlyMulti: boolean;
   habitDate: string;
   hmMonth: string;

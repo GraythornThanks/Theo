@@ -352,7 +352,10 @@ export function flushQueue(): Promise<void> {
               if (current.key.startsWith("planner:task:") && isGuardedPatch(current) &&
                   (err.status === 404 || err.code === "TASK_CHANGED")) {
                 const { ifCurrent, ...patch } = current.body as Partial<Task> & { ifCurrent: Partial<Task> };
-                taskConflictHandler?.(current.key.slice("planner:task:".length), err.currentTask ?? null, patch);
+                // A carryover and its dates belong together. For example, a rejected
+                // move can mean the task was already ignored on another device.
+                const attempted = "carryoverIgnored" in ifCurrent ? { ...ifCurrent, ...patch } : patch;
+                taskConflictHandler?.(current.key.slice("planner:task:".length), err.currentTask ?? null, attempted);
               }
               await storage.setSyncQueue([...queue]);
               syncStatus = "error";

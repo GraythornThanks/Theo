@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TaskDateButton } from "@/components/planner/TaskDateButton";
@@ -44,13 +45,14 @@ import {
   coversDate,
   dateText,
   dayWord,
-  isLate,
   iso,
   isoWeek,
   lunar,
   mdLabel,
   parseISO,
   parseQuick,
+  shouldCarryOver,
+  spanDays,
   todayISO,
   whenLabel,
   type QuickContext,
@@ -83,7 +85,6 @@ interface TaskGroup {
   dropDate?: string;
   dropSection?: string;
   empty?: string;
-  action?: { label: string; onClick: () => void };
 }
 
 function sortTasks(arr: Task[], sortMode: SortMode): Task[] {
@@ -119,6 +120,7 @@ function DraggableTaskRow({
   showList,
   onToggle,
   onSelect,
+  onIgnore,
 }: {
   task: Task;
   selected: boolean;
@@ -127,17 +129,20 @@ function DraggableTaskRow({
   showList: boolean;
   onToggle: () => void;
   onSelect: () => void;
+  onIgnore?: () => void;
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useTaskDraggable(
     `list-task:${task.id}`,
     task.id
   );
+  const wrapDate = onIgnore && spanDays(task) > 1;
 
   return (
     <li
       ref={setNodeRef}
       className={cn(
         "group flex items-center gap-2.5 min-h-[52px] px-3 py-2 rounded-[8px] bg-card shadow-[var(--shadow-card)] transition-all pointer-coarse:gap-0 pointer-coarse:pl-0 pointer-coarse:pr-1",
+        wrapDate && "max-sm:grid max-sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]",
         selected && "ic-selected",
         isDragging && "opacity-40"
       )}
@@ -200,8 +205,43 @@ function DraggableTaskRow({
           </div>
         )}
       </button>
-      <TaskDateButton task={task} when={when} />
+      <TaskDateButton
+        task={task}
+        when={when}
+        className={wrapDate ? "max-sm:row-start-2 max-sm:col-start-3 max-sm:col-end-5 max-sm:justify-self-start max-sm:max-w-full" : undefined}
+      />
+      {onIgnore && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="touch-target shrink-0"
+          aria-label={`忽略顺延：${task.title || "未命名任务"}，${when.text}`}
+          title="忽略这条顺延，保留原待办"
+          onClick={onIgnore}
+        >
+          <X className="size-4" />
+        </Button>
+      )}
     </li>
+  );
+}
+
+function CarryoverActions({ tasks }: { tasks: Task[] }) {
+  const setCarryoverIgnored = usePlannerStore((s) => s.setCarryoverIgnored);
+  const moveLateToToday = usePlannerStore((s) => s.moveLateToToday);
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-1">
+      <Button type="button" variant="ghost" size="sm" className="touch-target px-1.5 sm:px-2.5"
+        title="忽略这组顺延，保留原待办"
+        onClick={() => setCarryoverIgnored(tasks.map((task) => task.id), true)}>
+        忽略全部
+      </Button>
+      <Button type="button" variant="ghost" size="sm" className="touch-target px-1.5 text-foreground sm:px-2.5"
+        onClick={moveLateToToday}>
+        都挪到今天
+      </Button>
+    </div>
   );
 }
 
@@ -240,7 +280,7 @@ function DroppableListSection({
         isOver && "drop-highlight p-2 -m-2"
       )}
     >
-      <div className="flex items-center gap-2 mb-2.5 px-0.5 pointer-coarse:mb-1">
+      <div className="flex flex-wrap items-center gap-x-2 mb-2.5 px-0.5 pointer-coarse:mb-1">
         <button
           type="button"
           aria-expanded={!collapsed}
@@ -264,15 +304,7 @@ function DroppableListSection({
           </span>
         </button>
 
-        {group.action && (
-          <button
-            type="button"
-            onClick={group.action.onClick}
-            className="touch-target ml-auto rounded-[6px] px-2.5 py-1 text-[13px] font-medium text-foreground hover:bg-card cursor-pointer"
-          >
-            {group.action.label}
-          </button>
-        )}
+        {group.late && <CarryoverActions tasks={group.tasks} />}
       </div>
       {children}
     </section>
@@ -427,7 +459,7 @@ export function TasksPage() {
   const addTaskFromQuick = usePlannerStore((s) => s.addTaskFromQuick);
   const setDialog = usePlannerStore((s) => s.setDialog);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
-  const moveLateToToday = usePlannerStore((s) => s.moveLateToToday);
+  const setCarryoverIgnored = usePlannerStore((s) => s.setCarryoverIgnored);
   const addSection = usePlannerStore((s) => s.addSection);
   const deleteList = usePlannerStore((s) => s.deleteList);
   const dragging = usePlannerStore((s) => Boolean(s.activeDragTaskId));
@@ -463,15 +495,12 @@ export function TasksPage() {
 
   const viewInfo = useMemo(() => {
     const v = effectiveView;
-    const lateTasks = openTasks.filter((t) => isLate(t, td));
+    const lateTasks = openTasks.filter((t) => shouldCarryOver(t, td));
     const lateGroup: TaskGroup = {
       key: "late",
       title: "顺延过来的",
       tasks: lateTasks,
       late: true,
-      action: lateTasks.length
-        ? { label: "都挪到今天", onClick: () => void moveLateToToday() }
-        : undefined,
     };
     const doneGroup = (ts: Task[], key: string): TaskGroup => ({
       key: `done:${key}`,
@@ -742,7 +771,7 @@ export function TasksPage() {
         },
       ] as TaskGroup[],
     };
-  }, [effectiveView, activeList, ui.search, lists, openTasks, doneTasks, events, td, moveLateToToday, dragging]);
+  }, [effectiveView, activeList, ui.search, lists, openTasks, doneTasks, events, td, dragging]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -1107,6 +1136,7 @@ export function TasksPage() {
                                 when={w}
                                 list={listOf(t.list)}
                                 showList={viewInfo.showList}
+                                onIgnore={g.late ? () => setCarryoverIgnored([t.id], true) : undefined}
                                 onToggle={() => toggleTask(t.id)}
                                 onSelect={() => setUI({ sel: t.id })}
                               />

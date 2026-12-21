@@ -39,7 +39,6 @@ export interface PlannerUiPrefs {
   view?: string;
   calView?: CalendarView;
   tlScope?: string;
-  tlSpan?: 7 | 14;
   tlOnlyMulti?: boolean;
   collapsed?: Record<string, boolean>;
   sort?: SortMode;

@@ -3,8 +3,8 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { usePlannerStore } from "@/stores/plannerStore";
-import { addDays, calendarMonthDate, iso, parseISO, todayISO } from "@/lib/dates";
+import { shiftCalendarDate, usePlannerStore } from "@/stores/plannerStore";
+import { todayISO } from "@/lib/dates";
 import type { ModuleKey } from "@/types/domain";
 import {
   Sheet,
@@ -138,25 +138,13 @@ export function TheoShell() {
       }
 
       if (plannerMod === "calendar") {
-        const anchor = parseISO(ui.calDate);
         if (k === "t" || k === "T") {
           e.preventDefault();
           setUI({ calDate: todayISO() });
         } else if (k === "ArrowLeft" || k === "ArrowRight") {
           e.preventDefault();
           const dir = k === "ArrowLeft" ? -1 : 1;
-          const v = ui.calView;
-          const next =
-            v === "month"
-              ? calendarMonthDate(anchor, anchor.getFullYear(), anchor.getMonth() + dir)
-              : v === "week"
-                ? iso(addDays(anchor, dir * 7))
-                : v === "days3"
-                  ? iso(addDays(anchor, dir * 3))
-                  : v === "timeline"
-                    ? iso(addDays(anchor, dir * ui.tlSpan))
-                    : iso(addDays(anchor, dir * 14));
-          setUI({ calDate: next });
+          setUI({ calDate: shiftCalendarDate(ui.calDate, ui.calView, dir) });
         } else {
           const nextView = calendarViews.find((v) => v.shortcut === k.toLowerCase())?.value;
           if (nextView) {
@@ -174,7 +162,6 @@ export function TheoShell() {
     calendarViews,
     ui.calView,
     ui.calDate,
-    ui.tlSpan,
     detailOpen,
     dialog,
     navigate,

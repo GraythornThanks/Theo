@@ -6,6 +6,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
   computeVisibleCalRange,
+  shiftCalendarDate,
   usePlannerStore,
 } from "@/stores/plannerStore";
 import {
@@ -18,7 +19,6 @@ import {
   WEEK_CN,
   WEEK_MON_FIRST,
   addDays,
-  calendarMonthDate,
   clamp,
   coversDate,
   dateText,
@@ -183,8 +183,8 @@ export function CalendarPage() {
   };
 
   const visibleCalRange = useMemo(
-    () => computeVisibleCalRange(ui.calDate, view, ui.tlSpan),
-    [ui.calDate, view, ui.tlSpan]
+    () => computeVisibleCalRange(ui.calDate, view),
+    [ui.calDate, view]
   );
 
   const anchor = useMemo(() => parseISO(ui.calDate), [ui.calDate]);
@@ -193,19 +193,7 @@ export function CalendarPage() {
     setDialog({ kind: "calendar-entry", date, time });
 
   const shiftCal = (dir: -1 | 1) => {
-    if (view === "month") {
-      setUI({
-        calDate: calendarMonthDate(anchor, anchor.getFullYear(), anchor.getMonth() + dir),
-      });
-    } else if (view === "week") {
-      setUI({ calDate: iso(addDays(anchor, dir * 7)) });
-    } else if (view === "days3") {
-      setUI({ calDate: iso(addDays(anchor, dir * 3)) });
-    } else if (view === "timeline") {
-      setUI({ calDate: iso(addDays(anchor, dir * ui.tlSpan)) });
-    } else {
-      setUI({ calDate: iso(addDays(anchor, dir * 14)) });
-    }
+    setUI({ calDate: shiftCalendarDate(ui.calDate, view, dir) });
   };
   const monthSwipe = useMonthSwipe(shiftCal);
 
@@ -213,7 +201,7 @@ export function CalendarPage() {
     if (view === "timeline" || view === "agenda") {
       return {
         bold: view === "timeline" ? "时间线" : "日程",
-        light: ` ${rangeLabel(visibleCalRange)}`,
+        light: ` ${view === "timeline" ? shortRangeLabel(visibleCalRange) : rangeLabel(visibleCalRange)}`,
       };
     }
     if (view === "week" || view === "days3") {
@@ -345,6 +333,7 @@ export function CalendarPage() {
       {/* Active Calendar View Body */}
       {view === "timeline" && (
         <TimelineView
+          range={visibleCalRange}
           compact={compact}
           scopeOverride={effectiveTlScope}
           onScopeChange={updateTlScope}

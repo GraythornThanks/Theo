@@ -24,7 +24,11 @@ export function taskChange(before: Task, after: Task): TaskChange {
   // a time without its date. Check related fields without writing them.
   const context: Partial<Task> = {};
   if (keys.includes("done") || keys.includes("date")) context.kind = after.kind ?? "todo";
-  if (keys.includes("kind")) {
+  if (keys.includes("carryoverIgnored")) {
+    context.kind = after.kind ?? "todo";
+    context.endDate = after.endDate;
+  }
+  if (keys.includes("kind") || keys.includes("carryoverIgnored")) {
     context.done = after.done;
     context.date = after.date;
   }

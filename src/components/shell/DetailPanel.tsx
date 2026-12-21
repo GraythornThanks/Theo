@@ -110,6 +110,7 @@ function TaskDetailContent({ task }: { task: Task }) {
   const setUI = usePlannerStore((s) => s.setUI);
   const updateTask = usePlannerStore((s) => s.updateTask);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
+  const setCarryoverIgnored = usePlannerStore((s) => s.setCarryoverIgnored);
   const deleteTask = usePlannerStore((s) => s.deleteTask);
   const isDraft = usePlannerStore((s) => s.taskDraft?.id === task.id);
   const duplicateTask = usePlannerStore((s) => s.duplicateTask);
@@ -442,6 +443,15 @@ function TaskDetailContent({ task }: { task: Task }) {
                 { value: "event", label: "事件", icon: <Bell className="size-3.5" /> },
               ]}
             />
+            {late && task.carryoverIgnored && (
+              <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+                已忽略顺延
+                <Button type="button" variant="outline" size="sm" className="touch-target"
+                  onClick={() => setCarryoverIgnored([task.id], false)}>
+                  恢复顺延
+                </Button>
+              </div>
+            )}
             {isEvent && task.date && (
               <p className="text-[12.5px] text-muted-foreground">
                 {upcoming ? `${mdLabel(task.date)} ${task.time || ALL_DAY_NOTICE_TIME} 提醒一次，无需完成。`

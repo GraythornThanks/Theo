@@ -683,6 +683,92 @@ describe("Task list navigation and recovery", () => {
   });
 });
 
+describe("Overdue task carryovers", () => {
+  it("ignores one occurrence by id, keeps its original record and can restore it after reload", async () => {
+    const { td, tasks } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const late = tasks[2];
+    const other = store.createTask({ title: late.title, date: addDaysISO(td, -1) });
+    expect(renderTasks()).toContain("忽略全部");
+    store.setCarryoverIgnored([late.id], true);
+    store.resetStore();
+    await store.loadCached();
+    expect(store.taskOf(late.id)).toMatchObject({
+      date: late.date, list: "inbox", done: false, doneAt: null, carryoverIgnored: true,
+    });
+    expect(countOpenToday(usePlannerStore.getState().tasks)).toBe(3);
+    for (const view of ["today", "next7"]) {
+      const html = renderTasks(`/tasks?view=${view}`);
+      expect(html).toContain(`忽略顺延：${other.title}，昨天`);
+      expect(html).not.toContain(`忽略顺延：${late.title}，2 天前`);
+    }
+    expect(store.moveLateToToday()).toBe(1);
+    expect(store.taskOf(other.id)?.date).toBe(td);
+    expect(store.taskOf(late.id)?.date).toBe(late.date);
+    expect(renderTasks()).not.toContain("顺延过来的");
+    store.setUI({ sel: late.id });
+    const inbox = renderTasks("/tasks?view=inbox");
+    expect(inbox).toContain("恢复顺延");
+    expect(inbox).not.toContain("忽略顺延：");
+    store.setCarryoverIgnored([late.id], false);
+    expect(renderTasks()).toContain("1 件逾期待处理");
+  });
+
+  it("ignores only overdue todos and reverses the group with one guarded undo", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const date = addDaysISO(td, -3);
+    const endDate = addDaysISO(td, -1);
+    const span = store.createTask({ title: "出差", date, endDate });
+    store.createTask({ title: "提醒", kind: "event", date });
+    store.createTask({ title: "已完成", date, done: true });
+    storage.setAuthToken("test");
+    const patch = vi.spyOn(apiRepository, "patchPlannerTask").mockResolvedValue();
+    store.setCarryoverIgnored(usePlannerStore.getState().tasks.map((task) => task.id), true);
+    expect(patch).toHaveBeenCalledTimes(2);
+    const schedule = { kind: "todo", done: false, date, endDate };
+    expect(patch).toHaveBeenCalledWith(span.id, { carryoverIgnored: true }, {
+      ...schedule, doneAt: null, carryoverIgnored: false,
+    });
+    expect(countOpenToday(usePlannerStore.getState().tasks)).toBe(2);
+    expect(renderTasks()).not.toContain("忽略全部");
+    useToastStore.getState().toasts.at(-1)!.onUndo!();
+    expect(patch).toHaveBeenCalledWith(span.id, { carryoverIgnored: false }, { ...schedule, carryoverIgnored: true });
+    expect(renderTasks()).toContain("2 件逾期待处理");
+  });
+
+  it("keeps another device's ignore when a stale move conflicts", async () => {
+    const { tasks } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    storage.setAuthToken("test-sync");
+    const ignored = { ...tasks[2], carryoverIgnored: true };
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      Response.json({ code: "TASK_CHANGED", task: ignored }, { status: 409 })
+    );
+    expect(store.moveLateToToday()).toBe(1);
+    await apiRepository.flushQueue();
+    expect(store.taskOf(ignored.id)).toMatchObject({ date: ignored.date, carryoverIgnored: true });
+    expect(store.moveLateToToday()).toBe(0);
+    expect(store.undoLast()).toBe(false);
+  });
+
+  it("limits ignore to the original dates and preserves it through unrelated edits and reschedule undo", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    store.setCarryoverIgnored(["t-late"], true);
+    store.updateTask("t-late", { notes: "保留备注" });
+    expect(store.taskOf("t-late")?.carryoverIgnored).toBe(true);
+    store.rescheduleTask("t-late", addDaysISO(td, -1));
+    expect(renderTasks()).toContain("1 件逾期待处理");
+    store.undoLast();
+    expect(store.taskOf("t-late")).toMatchObject({
+      carryoverIgnored: true, date: addDaysISO(td, -2), notes: "保留备注",
+    });
+    store.toggleTask("t-late");
+    expect(store.taskOf("t-late")?.carryoverIgnored).toBe(false);
+  });
+});
+
 describe("Today's tasks and quick add", () => {
   it("only offers the first-task hint on a genuinely empty day", () => {
     const store = usePlannerStore.getState();

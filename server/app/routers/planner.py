@@ -42,7 +42,20 @@ def _sanitize_linked_event_id(session: Session, linked_event_id: str | None) -> 
     return clean if session.get(MealEventRecord, clean) is not None else None
 
 
-def _normalize_event(task: PlannerTask) -> None:
+def _normalize_task(
+    task: PlannerTask,
+    ignored: bool | None,
+    previous_dates: tuple[str | None, str | None] = (None, None),
+) -> None:
+    # Older clients omit the flag. Keep it for unrelated edits, reset it on
+    # rescheduling, and allow undo to restore a date range and its flag together.
+    if task.kind == "event" or task.done or not task.start_date:
+        task.carryover_ignored = False
+    elif ignored is not None:
+        task.carryover_ignored = ignored
+    elif previous_dates != (task.start_date, task.end_date):
+        task.carryover_ignored = False
+
     if task.kind != "event":
         return
     try:
@@ -67,6 +80,7 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         end_date = start_date
 
     if existing:
+        previous_dates = (existing.start_date, existing.end_date)
         if "kind" in body.model_fields_set:
             existing.kind = body.kind
         existing.title = body.title
@@ -85,7 +99,7 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         existing.linked_event_id = linked_id
         existing.sort_order = body.resolved_order()
         existing.updated_at = now
-        _normalize_event(existing)
+        _normalize_task(existing, body.carryoverIgnored, previous_dates)
         session.add(existing)
         return existing
 
@@ -111,7 +125,7 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         created_at=(body.created or body.createdAt or now[:10]),
         updated_at=now,
     )
-    _normalize_event(rec)
+    _normalize_task(rec, body.carryoverIgnored)
     session.add(rec)
     return rec
 
@@ -372,6 +386,7 @@ def patch_task(
                 "message": "任务已变更，已保留最新内容",
             })
 
+    previous_dates = (rec.start_date, rec.end_date)
     fields = body.model_fields_set
     if body.kind is not None:
         rec.kind = body.kind
@@ -424,7 +439,7 @@ def patch_task(
         if val is not None:
             rec.sort_order = float(val)
 
-    _normalize_event(rec)
+    _normalize_task(rec, body.carryoverIgnored, previous_dates)
     rec.updated_at = iso_now()
     session.add(rec)
     session.commit()

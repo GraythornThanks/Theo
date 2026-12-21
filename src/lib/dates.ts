@@ -146,6 +146,10 @@ export function isLate(t: Pick<Task, "kind" | "done" | "date" | "endDate">, refT
   return end < refToday;
 }
 
+export function shouldCarryOver(task: Task, today = todayISO()): boolean {
+  return !task.carryoverIgnored && isLate(task, today);
+}
+
 export function shiftTaskDays(
   t: Pick<Task, "date" | "endDate">,
   deltaDays: number

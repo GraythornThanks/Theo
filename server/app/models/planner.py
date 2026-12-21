@@ -40,6 +40,7 @@ class PlannerTask(SQLModel, table=True):
     priority: int = Field(default=0)
     done: bool = Field(default=False)
     done_at: str | None = Field(default=None)
+    carryover_ignored: bool = Field(default=False)
     linked_event_id: str | None = Field(
         default=None,
         sa_column=Column(

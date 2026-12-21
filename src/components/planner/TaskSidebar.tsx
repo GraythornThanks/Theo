@@ -18,7 +18,7 @@ import {
   usePlannerStore,
 } from "@/stores/plannerStore";
 import type { PlannerDropTargetData } from "@/components/planner/PlannerDndContext";
-import { addDays, effectiveEndDate, iso } from "@/lib/dates";
+import { addDays, effectiveEndDate, iso, todayISO } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { isOpenTodo } from "@/types/planner";
 
@@ -78,6 +78,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
   const allTags = useMemo(() => computeAllTags(tasks), [tasks]);
 
   const counts = useMemo(() => {
+    const today = todayISO();
     const listCounts: Record<string, number> = {};
     for (const l of lists) {
       listCounts[l.id] = openTasks.filter((t) => t.list === l.id).length;
@@ -90,7 +91,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
       today: countOpenToday(tasks),
       next7: openTasks.filter((t) => {
         const end = effectiveEndDate(t);
-        return Boolean(t.date && end && t.date <= wkEnd);
+        return Boolean(t.date && end && t.date <= wkEnd && (end >= today || !t.carryoverIgnored));
       }).length,
       inbox: openTasks.filter((t) => t.list === "inbox").length,
       lists: listCounts,

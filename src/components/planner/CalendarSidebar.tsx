@@ -124,8 +124,8 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   const setUI = usePlannerStore((s) => s.setUI);
 
   const visibleCalRange = useMemo(
-    () => computeVisibleCalRange(ui.calDate, ui.calView, ui.tlSpan),
-    [ui.calDate, ui.calView, ui.tlSpan]
+    () => computeVisibleCalRange(ui.calDate, ui.calView),
+    [ui.calDate, ui.calView]
   );
 
   const curDate = parseISO(ui.calDate);

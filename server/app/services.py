@@ -198,6 +198,7 @@ def serialize_task(task: PlannerTask) -> dict[str, Any]:
         "items": list(task.subtasks or []),
         "done": task.done,
         "doneAt": task.done_at,
+        "carryoverIgnored": task.carryover_ignored,
         "linkedEventId": task.linked_event_id,
         "created": task.created_at,
         "order": task.sort_order,

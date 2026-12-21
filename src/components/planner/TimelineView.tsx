@@ -3,10 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
 import { Bell, ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  computeVisibleCalRange,
-  usePlannerStore,
-} from "@/stores/plannerStore";
+import { usePlannerStore } from "@/stores/plannerStore";
 import {
   usePlannerDnd,
   type PlannerDropTargetData,
@@ -40,7 +37,6 @@ import {
 } from "@/lib/timeline-layout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { SegmentedControl } from "@/components/ui/segmented";
 import { TaskCheckbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -469,10 +465,12 @@ function DroppableTimelineLane({
 }
 
 export function TimelineView({
+  range,
   compact,
   scopeOverride,
   onScopeChange,
 }: {
+  range: [string, string];
   compact: boolean;
   scopeOverride?: string;
   onScopeChange?: (scope: string) => void;
@@ -488,12 +486,8 @@ export function TimelineView({
   const toggleTask = usePlannerStore((s) => s.toggleTask);
 
   const effectiveScope = scopeOverride || ui.tlScope;
-  const visibleCalRange = useMemo(
-    () => computeVisibleCalRange(ui.calDate, "timeline", ui.tlSpan),
-    [ui.calDate, ui.tlSpan]
-  );
-  const [rangeStart, rangeEnd] = visibleCalRange;
-  const totalDays = ui.tlSpan;
+  const [rangeStart, rangeEnd] = range;
+  const totalDays = diffDays(rangeEnd, rangeStart) + 1;
   const td = todayISO();
 
   const days = useMemo<DayColDef[]>(() => {
@@ -1005,18 +999,6 @@ export function TimelineView({
           </SelectContent>
         </Select>
 
-        <SegmentedControl<"7" | "14">
-          ariaLabel="时间线跨度"
-          className="flex-nowrap shrink-0 max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]"
-          size="sm"
-          value={String(ui.tlSpan) as "7" | "14"}
-          onChange={(v) => setUI({ tlSpan: Number(v) as 7 | 14 })}
-          options={[
-            { value: "7", label: "7 天" },
-            { value: "14", label: "14 天" },
-          ]}
-        />
-
         <button
           type="button"
           aria-pressed={ui.tlOnlyMulti}
@@ -1098,7 +1080,7 @@ export function TimelineView({
                     >
                       {compact ? `${day.d.getMonth() + 1}/${day.num}` : day.num}
                     </span>
-                    {!compact && totalDays === 7 && day.lunar && (
+                    {!compact && day.lunar && (
                       <span className="text-[10.5px] text-[var(--ic-tertiary)] mt-0.5">
                         {day.lunar}
                       </span>
