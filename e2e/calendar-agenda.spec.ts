@@ -23,6 +23,28 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/planner/tasks/*", route => route.fulfill({ json: { ok: true } }));
 });
 
+test("calendar shows a lunar date without adding an agenda item or changing the selected civil date", async ({ page }) => {
+  await page.goto("/calendar?view=month");
+  const winter = page.locator('[data-calendar-day="2026-12-22"]');
+  await expect(winter).toHaveAccessibleDescription("农历丙午马年冬月十四 · 冬至");
+  await winter.click();
+  const agenda = page.getByRole("region", { name: "12月22日的日程" });
+  await expect(agenda).toContainText("农历丙午马年冬月十四 · 冬至");
+  await expect(agenda.getByRole("listitem")).toHaveCount(1);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(winter).toContainText("冬至");
+  await page.getByRole("button", { name: "下一段" }).click();
+  await page.getByRole("button", { name: "下一段" }).click();
+  const spring = page.locator('[data-calendar-day="2027-02-06"]');
+  await expect(spring).toContainText("春节");
+  await spring.click();
+  const selected = page.getByRole("region", { name: "2月6日的日程" });
+  await expect(selected).toContainText("农历丁未羊年正月初一 · 春节");
+  await expect(selected).toContainText("这一天还没有日程");
+  await selected.getByRole("button", { name: "为2月6日添加事项" }).click();
+  await expect(page.getByLabel("开始日期")).toHaveValue("2027-02-06");
+});
+
 test("an ignored carryover has a distinct strike on its original calendar day", async ({ page }) => {
   await page.goto("/tasks?view=today");
   await page.getByRole("button", { name: "忽略顺延：昨日待办，昨天" }).click();

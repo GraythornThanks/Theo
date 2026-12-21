@@ -31,7 +31,7 @@ import {
   iso,
   isoWeek,
   lunar,
-  lunarShort,
+  type LunarDate,
   mdLabel,
   nowMin,
   pad,
@@ -48,6 +48,7 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
 import { CalendarDayButton } from "@/components/planner/CalendarDayButton";
+import { LunarLabel } from "@/components/planner/LunarLabel";
 import { calendarTaskMark, ignoredHint, isIgnoredTask } from "@/components/planner/calendarTaskMark";
 import { TaskIgnoreButton } from "@/components/planner/TaskIgnoreButton";
 import { MonthJump, useMonthSwipe } from "@/components/planner/MonthNavigation";
@@ -460,7 +461,7 @@ function DroppableMonthCell({
 }: {
   day: Date;
   ds: string;
-  lu: { month: string; day: string } | null;
+  lu: LunarDate | null;
   dayTasks: Task[];
   isOther: boolean;
   isToday: boolean;
@@ -493,6 +494,7 @@ function DroppableMonthCell({
       <div className="flex items-center gap-1.5 px-0.5">
         <CalendarDayButton
           date={ds}
+          lunarLabel={lu?.full}
           count={dayTasks.length}
           selected={selected}
           onPick={onPickDay}
@@ -508,18 +510,7 @@ function DroppableMonthCell({
         >
           {day.getDate()}
         </CalendarDayButton>
-        {lu && (
-          <span
-            className={cn(
-              "hidden sm:inline text-[11px] truncate",
-              lu.day === "初一"
-                ? "text-primary font-medium"
-                : "text-[var(--ic-tertiary)]"
-            )}
-          >
-            {lunarShort(day)}
-          </span>
-        )}
+        <LunarLabel value={lu} className="truncate" />
       </div>
 
       <div className="flex flex-col gap-0.5 min-w-0">
@@ -571,6 +562,7 @@ function MonthAgenda({
   const heading = useRef<HTMLHeadingElement>(null);
   const tasks = showMonth ? monthTasks : dayTasks;
   const dayLabel = mdLabel(date);
+  const selectedLunar = !showMonth && lunar(parseISO(date));
 
   useEffect(() => {
     if (showMonth) heading.current?.scrollIntoView({ block: "nearest" });
@@ -581,7 +573,7 @@ function MonthAgenda({
       aria-label={showMonth ? "本月日程" : `${dayLabel}的日程`}
       className="min-w-0 flex flex-col sm:min-h-0 sm:h-[30%] @min-[920px]:h-auto @min-[920px]:w-[288px]"
     >
-      <div className="mb-2 flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         <h2 ref={heading} aria-live="polite" className="mr-auto text-[16px] font-semibold tabular-nums">
           {showMonth ? "本月日程" : dayLabel}
           <span className="ml-2 text-[13px] font-normal text-muted-foreground">
@@ -615,7 +607,12 @@ function MonthAgenda({
           </>
         )}
       </div>
-      <div key={showMonth ? "month" : "day"} className="min-h-0 sm:overflow-y-auto p-0.5">
+      {selectedLunar && (
+        <p className="mt-0.5 text-[13px] text-muted-foreground" aria-live="polite">
+          {selectedLunar.full}
+        </p>
+      )}
+      <div key={showMonth ? "month" : "day"} className="mt-2 min-h-0 sm:overflow-y-auto p-0.5">
         {tasks.length > 0 ? (
           <CalendarTaskList tasks={tasks} selId={selId} listOf={listOf} onSelect={onSelect} showDate={showMonth} />
         ) : (
@@ -722,6 +719,7 @@ function MonthGrid({
                 <CalendarDayButton
                   key={ds}
                   date={ds}
+                  lunarLabel={lu?.full}
                   count={dayTasks.length}
                   selected={ds === selectedDate}
                   onPick={onPickDay}
@@ -737,12 +735,7 @@ function MonthGrid({
                     "text-[16px] tabular-nums leading-5",
                     today ? "font-bold" : "font-medium"
                   )}>{day.getDate()}</span>
-                  {lu && (
-                    <span className={cn(
-                      "text-[11.5px] leading-[15px] text-muted-foreground",
-                      lu.day === "初一" && "font-semibold text-foreground"
-                    )}>{lunarShort(day)}</span>
-                  )}
+                  <LunarLabel value={lu} className="text-[11.5px] leading-[15px] max-[350px]:text-[10.5px]" />
                   <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
                     {dayTasks.slice(0, 3).map((task) => isIgnoredTask(task) ? (
                       <span key={task.id} className="h-0.5 w-1.5 rounded-full bg-[var(--pri-2)]" />
@@ -1143,16 +1136,19 @@ function WeekTimeGrid({
           <div className="border-r border-border/60" />
           {days.map((ds) => {
             const dd = parseISO(ds);
+            const lu = lunar(dd);
             const isToday = ds === td;
             return (
               <button
                 key={ds}
                 type="button"
                 aria-label={`为${mdLabel(ds)}添加事项`}
+                aria-description={lu?.full}
+                title={lu?.full}
                 aria-haspopup="dialog"
                 onClick={() => onCreateSlot(ds, null)}
                 className={cn(
-                  "@container flex min-h-11 items-center justify-center gap-1 px-1 border-r border-border/60 last:border-r-0 cursor-pointer hover:bg-muted",
+                  "@container flex min-h-11 flex-wrap content-center items-center justify-center gap-x-1 px-1 py-1 border-r border-border/60 last:border-r-0 cursor-pointer hover:bg-muted",
                   isToday && "bg-[var(--pastel-mint)]/45"
                 )}
               >
@@ -1176,10 +1172,8 @@ function WeekTimeGrid({
                 >
                   {dd.getDate()}
                 </span>
-                <span className="hidden @min-[120px]:inline text-[11px] text-[var(--ic-tertiary)]">
-                  {lunarShort(dd)}
-                </span>
-                <Plus className="hidden @min-[68px]:block size-3.5 text-muted-foreground" />
+                <LunarLabel value={lu} className="order-last basis-full @min-[120px]:order-none @min-[120px]:basis-auto" />
+                <Plus className="hidden @min-[80px]:block size-3.5 text-muted-foreground" />
               </button>
             );
           })}
@@ -1343,20 +1337,20 @@ function AgendaList({
               <div className="flex items-center gap-2 px-1">
                 <h2
                   className={cn(
-                    "text-[15px] font-semibold",
+                    "shrink-0 text-[15px] font-semibold",
                     isToday ? "text-primary" : "text-foreground"
                   )}
                 >
                   {relative ? dayWord(ds) : mdLabel(ds)}
                 </h2>
-                <span className="text-[12.5px] text-muted-foreground tabular-nums">
-                  {relative && `${mdLabel(ds)} · `}{WEEK_CN[d.getDay()]}
-                  {lu ? ` · ${lu.month}${lu.day}` : ""}
+                <span className="flex min-w-0 flex-wrap gap-x-2 text-[12.5px] text-muted-foreground tabular-nums">
+                  <span>{relative && `${mdLabel(ds)} · `}{WEEK_CN[d.getDay()]}</span>
+                  {lu && <span>{lu.full}</span>}
                 </span>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="touch-target ml-auto"
+                  className="touch-target ml-auto shrink-0"
                   aria-label={`为${mdLabel(ds)}添加事项`}
                   aria-haspopup="dialog"
                   onClick={() => onCreate(ds)}

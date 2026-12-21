@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   coversDate,
   diffDays,
+  lunar,
+  lunarShort,
+  parseISO,
   parseQuick,
   shiftTaskDays,
   spanDays,
@@ -29,6 +32,37 @@ function makeTask(partial: Partial<Task>): Task {
     order: partial.order ?? 1,
   };
 }
+
+describe("Chinese lunar calendar", () => {
+  it("switches year and zodiac on New Year and finds both lengths of New Year's Eve", () => {
+    expect(lunar(parseISO("2024-02-09"))?.full).toBe("农历癸卯兔年腊月三十 · 除夕");
+    expect(lunar(parseISO("2026-02-16"))?.full).toBe("农历乙巳蛇年腊月廿九 · 除夕");
+    expect(lunar(parseISO("2026-02-17"))?.full).toBe("农历丙午马年正月初一 · 春节");
+    expect(lunar(new Date(2026, 1, 17, 23, 59))?.short).toBe("春节");
+    expect(lunar(new Date(NaN))).toBeNull();
+  });
+
+  it("marks leap months without repeating festivals", () => {
+    expect(lunarShort(parseISO("2025-07-25"))).toBe("闰六月");
+    expect(lunarShort(parseISO("2033-12-22"))).toBe("闰冬月");
+    expect(lunarShort(parseISO("2026-06-19"))).toBe("端午节");
+    expect(lunar(parseISO("2028-06-27"))).toMatchObject({ month: "闰五月", short: "初五", festival: "" });
+  });
+
+  it("preserves both labels when a festival and a solar term coincide", () => {
+    expect(lunar(parseISO("2026-03-20"))).toMatchObject({
+      short: "龙抬头", full: "农历丙午马年二月初二 · 龙抬头 · 春分",
+    });
+    expect(lunarShort(parseISO("2026-09-25"))).toBe("中秋节");
+    expect(lunarShort(parseISO("2026-12-22"))).toBe("冬至");
+    const terms = new Set<string>();
+    for (const day = new Date(2026, 0, 1); day.getFullYear() === 2026; day.setDate(day.getDate() + 1)) {
+      const term = lunar(day)?.term;
+      if (term) terms.add(term);
+    }
+    expect(terms.size).toBe(24);
+  });
+});
 
 describe("multi-day date utilities", () => {
   it("computes DST-safe day diffs and spans across month/year boundaries", () => {

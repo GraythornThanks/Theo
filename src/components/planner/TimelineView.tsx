@@ -23,7 +23,8 @@ import {
   effectiveEndDate,
   isMultiDay,
   iso,
-  lunarShort,
+  lunar,
+  type LunarDate,
   mdLabel,
   parseISO,
   shiftTaskDays,
@@ -39,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TaskCheckbox } from "@/components/ui/checkbox";
 import { calendarTaskMark } from "./calendarTaskMark";
+import { LunarLabel } from "./LunarLabel";
 import {
   Select,
   SelectContent,
@@ -107,7 +109,7 @@ interface DayColDef {
   d: Date;
   dow: string;
   num: number;
-  lunar: string;
+  lunar: LunarDate | null;
   isToday: boolean;
   isWeekend: boolean;
 }
@@ -504,7 +506,7 @@ export function TimelineView({
         d,
         dow: WEEK_CN[d.getDay()],
         num: d.getDate(),
-        lunar: lunarShort(d),
+        lunar: lunar(d),
         isToday: ds === td,
         isWeekend: d.getDay() === 0 || d.getDay() === 6,
       };
@@ -1058,8 +1060,9 @@ export function TimelineView({
                   <div
                     key={day.ds}
                     data-date={day.ds}
+                    title={day.lunar?.full}
                     className={cn(
-                      "flex sm:flex-col max-sm:snap-start max-sm:gap-1.5 items-center justify-center py-2 px-1 border-r border-border/60 last:border-r-0",
+                      "flex sm:flex-col max-sm:snap-start max-sm:flex-wrap max-sm:gap-x-1 items-center justify-center py-2 px-1 border-r border-border/60 last:border-r-0",
                       day.isWeekend && !day.isToday && "bg-background/55",
                       day.isToday && "bg-[var(--pastel-mint)]/55"
                     )}
@@ -1084,11 +1087,7 @@ export function TimelineView({
                     >
                       {compact ? `${day.d.getMonth() + 1}/${day.num}` : day.num}
                     </span>
-                    {!compact && day.lunar && (
-                      <span className="text-[10.5px] text-[var(--ic-tertiary)] mt-0.5">
-                        {day.lunar}
-                      </span>
-                    )}
+                    <LunarLabel value={day.lunar} className="mt-0.5 text-center max-sm:basis-full" />
                   </div>
                 ))}
               </div>

@@ -16,6 +16,7 @@ import {
   calendarMonthDate,
   coversDate,
   iso,
+  lunar,
   mdLabel,
   parseISO,
   startOfWeek,
@@ -148,6 +149,7 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
       return {
         day,
         ds,
+        lunarLabel: lunar(day)?.full,
         other: day.getMonth() !== month,
         isToday: ds === td,
         inRange: ds >= rangeStart && ds <= rangeEnd,
@@ -212,6 +214,8 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
               key={c.ds}
               type="button"
               aria-label={mdLabel(c.ds)}
+              title={c.lunarLabel}
+              aria-description={c.lunarLabel}
               onClick={() => {
                 setUI({ calDate: c.ds });
                 if (inDrawer) setMobileDrawerOpen(false);

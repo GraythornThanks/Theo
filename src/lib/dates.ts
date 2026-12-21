@@ -161,50 +161,7 @@ export function shiftTaskDays(
   return { date: nextStart, endDate: nextEnd };
 }
 
-/* ================= Lunar Calendar (Intl zh-CN-u-ca-chinese) ================= */
-
-const LDAYS = [
-  "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
-  "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
-  "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十",
-];
-
-const lunarFmt = (() => {
-  try {
-    return new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
-      month: "long",
-      day: "numeric",
-    });
-  } catch {
-    return null;
-  }
-})();
-
-const lunarCache = new Map<string, { month: string; day: string } | null>();
-
-export function lunar(d: Date): { month: string; day: string } | null {
-  if (!lunarFmt) return null;
-  const k = iso(d);
-  if (lunarCache.has(k)) return lunarCache.get(k) ?? null;
-  let r: { month: string; day: string } | null = null;
-  try {
-    const parts = lunarFmt.formatToParts(d);
-    const month = parts.find((p) => p.type === "month")?.value ?? "";
-    let day = parts.find((p) => p.type === "day")?.value ?? "";
-    if (/^\d+$/.test(day)) day = LDAYS[+day - 1] ?? day;
-    r = { month, day };
-  } catch {
-    r = null;
-  }
-  lunarCache.set(k, r);
-  return r;
-}
-
-export function lunarShort(d: Date): string {
-  const l = lunar(d);
-  if (!l) return "";
-  return l.day === "初一" ? l.month : l.day;
-}
+export { lunar, lunarShort, type LunarDate } from "./lunar";
 
 /* ================= Human-Readable Labels ================= */
 

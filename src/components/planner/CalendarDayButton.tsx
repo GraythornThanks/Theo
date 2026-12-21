@@ -7,6 +7,7 @@ interface CalendarDayButtonProps {
   date: string;
   count: number;
   selected: boolean;
+  lunarLabel?: string;
   onPick: (date: string) => void;
   onAdd: (date: string) => void;
   className?: string;
@@ -15,7 +16,7 @@ interface CalendarDayButtonProps {
 
 /** Use the same day target for mouse, touch and keyboard. Leave scrolling native. */
 export function CalendarDayButton({
-  date, count, selected, onPick, onAdd, className, children,
+  date, count, selected, lunarLabel, onPick, onAdd, className, children,
 }: CalendarDayButtonProps) {
   const press = useLongPress({
     id: date,
@@ -30,6 +31,8 @@ export function CalendarDayButton({
       data-calendar-day={date}
       aria-label={`${mdLabel(date)}，${count} 项日程`}
       aria-pressed={selected}
+      title={lunarLabel}
+      aria-description={lunarLabel}
       aria-current={date === todayISO() ? "date" : undefined}
       className={cn("select-none [touch-action:pan-y_pinch-zoom] cursor-pointer [-webkit-touch-callout:none]", className)}
       {...press}
