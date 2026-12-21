@@ -12,6 +12,7 @@ test.beforeEach(async ({ page }) => {
   };
   const plannerTasks = [
     todo,
+    { ...todo, id: "late", date: "2026-12-20", title: "昨日待办" },
     { ...todo, id: "later", date: "2026-12-22" },
     { ...todo, id: "event", kind: "event", title: "演出开始", time: "19:00" },
   ];
@@ -20,6 +21,36 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/auth/session", route => route.fulfill({ json: session }));
   await page.route("**/api/space/snapshot", route => route.fulfill({ json: { ...session, plannerTasks } }));
   await page.route("**/api/planner/tasks/*", route => route.fulfill({ json: { ok: true } }));
+});
+
+test("an ignored carryover has a distinct strike on its original calendar day", async ({ page }) => {
+  await page.goto("/tasks?view=today");
+  await page.getByRole("button", { name: "忽略顺延：昨日待办，昨天" }).click();
+  await page.keyboard.press("2");
+  await page.locator('[data-calendar-day="2026-12-20"]').click();
+
+  const chip = page.getByRole("button", { name: "昨日待办", exact: true });
+  const day = page.getByRole("region", { name: "12月20日的日程" });
+  const title = day.getByText("昨日待办", { exact: true });
+  const check = day.getByRole("checkbox");
+  await expect(check).not.toBeChecked();
+  await expect(chip).toHaveAccessibleDescription(/已忽略顺延/);
+  await expect(chip).toHaveCSS("text-decoration-line", "line-through");
+  await expect(chip).toHaveCSS("text-decoration-style", "dashed");
+  const ignoredColor = await chip.evaluate(el => getComputedStyle(el).textDecorationColor);
+  await expect(title).toHaveCSS("text-decoration-line", "line-through");
+  await expect(title).toHaveCSS("text-decoration-color", ignoredColor);
+
+  await title.click();
+  await page.getByRole("button", { name: "恢复顺延" }).click();
+  await expect(chip).toHaveCSS("text-decoration-line", "none");
+  await expect(chip).not.toHaveAccessibleDescription(/已忽略顺延/);
+  await expect(title).toHaveCSS("text-decoration-line", "none");
+  await page.getByRole("button", { name: "关闭详情" }).click();
+  await check.click();
+  await expect(chip).toHaveCSS("text-decoration-line", "line-through");
+  await expect(chip).toHaveCSS("text-decoration-style", "solid");
+  await expect(chip).not.toHaveCSS("text-decoration-color", ignoredColor);
 });
 
 test("calendar checkboxes toggle only the selected todo without opening details", async ({ page }) => {

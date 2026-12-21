@@ -48,6 +48,7 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
 import { CalendarDayButton } from "@/components/planner/CalendarDayButton";
+import { calendarTaskMark, ignoredHint, isIgnoredCarryover } from "@/components/planner/calendarTaskMark";
 import { MonthJump, useMonthSwipe } from "@/components/planner/MonthNavigation";
 import { CALENDAR_VIEWS, useCalendarViews, useChangeCalendarView } from "@/components/planner/useCalendarViews";
 
@@ -222,6 +223,7 @@ export function CalendarPage() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden" {...(view === "month" ? monthSwipe : {})}>
+      <span id={ignoredHint.id} hidden>{ignoredHint.text}</span>
       <header className="flex shrink-0 items-center py-2 pl-4 pr-2 max-[420px]:px-1 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
         {mobileHeader && view !== "month" ? (
           <h1
@@ -405,12 +407,14 @@ function DraggableMonthChip({
     `cal-month:${ds}:${task.id}`,
     task.id
   );
+  const mark = calendarTaskMark(task, attributes["aria-describedby"]);
   return (
     <button
       ref={setNodeRef}
       type="button"
       {...attributes}
       {...listeners}
+      {...mark.hint}
       onClick={onSelect}
       className={cn(
         "drag-handle relative flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
@@ -423,7 +427,8 @@ function DraggableMonthChip({
             )
           : "rounded-[4px]",
         selected && "ic-selected font-semibold",
-        task.done && "opacity-45 line-through",
+        task.done && "opacity-45",
+        mark.decoration,
         isDragging && "opacity-35"
       )}
     >
@@ -738,7 +743,9 @@ function MonthGrid({
                     )}>{lunarShort(day)}</span>
                   )}
                   <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
-                    {dayTasks.slice(0, 3).map((task) => (
+                    {dayTasks.slice(0, 3).map((task) => isIgnoredCarryover(task) ? (
+                      <span key={task.id} className="h-0.5 w-1.5 rounded-full bg-[var(--pri-2)]" />
+                    ) : (
                       <span
                         key={task.id}
                         className={cn("size-1.5 rounded-full", task.done && "opacity-40", task.kind === "event" && "rotate-45 rounded-[1px]")}
@@ -833,16 +840,19 @@ function DroppableAllDayCell({
     >
       {alldayTasks.map((t) => {
         const list = listOf(t.list);
+        const mark = calendarTaskMark(t);
         return (
           <button
             key={t.id}
             type="button"
+            {...mark.hint}
             onClick={() => onSelect(t.id)}
             className={cn(
               "h-[20px] shrink-0 px-1.5 rounded-[4px] text-[11.5px] text-left truncate text-foreground cursor-pointer",
               `pastel-${list.pastel}`,
               selId === t.id && "ic-selected font-semibold",
-              t.done && "opacity-45 line-through"
+              t.done && "opacity-45",
+              mark.decoration
             )}
           >
             {t.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
@@ -875,6 +885,7 @@ function DraggableTimedBlock({
     `cal-timed:${task.id}`,
     task.id
   );
+  const mark = calendarTaskMark(task, attributes["aria-describedby"]);
 
   return (
     <div
@@ -882,6 +893,7 @@ function DraggableTimedBlock({
       data-ev
       {...attributes}
       {...listeners}
+      {...mark.hint}
       onClick={onSelect}
       style={{
         top: `${(startMin * HOUR_H) / 60}px`,
@@ -893,7 +905,8 @@ function DraggableTimedBlock({
         "drag-handle absolute z-[5] overflow-hidden rounded-[6px] border px-2 py-1 text-[12px] leading-tight",
         `pastel-${listPastel}`,
         selected && "ic-selected border-transparent z-[8]",
-        task.done && "opacity-50 line-through",
+        task.done && "opacity-50",
+        mark.decoration,
         isDragging && "opacity-35"
       )}
     >
@@ -1387,6 +1400,7 @@ function CalendarTaskList({
     <ul className="space-y-2">
       {tasks.map((task) => {
         const list = listOf(task.list);
+        const mark = calendarTaskMark(task);
         const title = task.title || "未命名任务";
         const isEvent = task.kind === "event";
         const multi = spanDays(task) > 1;
@@ -1412,6 +1426,7 @@ function CalendarTaskList({
             )}
             <button
               type="button"
+              {...mark.hint}
               onClick={() => onSelect(task.id)}
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-3 pr-3 text-left cursor-pointer",
@@ -1435,7 +1450,7 @@ function CalendarTaskList({
                 className={cn("flex min-w-0 flex-1 flex-col gap-0.5", showDate && "border-l-[3px] pl-3")}
                 style={showDate ? { borderColor: markerColor(list.pastel) } : undefined}
               >
-                <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", task.done && "line-through")}>
+                <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", mark.decoration)}>
                   {title}
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums">

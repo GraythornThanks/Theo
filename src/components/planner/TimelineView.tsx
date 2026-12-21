@@ -38,6 +38,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TaskCheckbox } from "@/components/ui/checkbox";
+import { calendarTaskMark } from "./calendarTaskMark";
 import {
   Select,
   SelectContent,
@@ -347,6 +348,7 @@ function DroppableTimelineLane({
         ) : (
           packed.bars.map((bar) => {
             const t = bar.task;
+            const mark = calendarTaskMark(t);
             const selected = selectedTaskId === t.id;
             const bounds = getBarVisualBounds(bar);
             const hiddenInOrigin =
@@ -360,6 +362,7 @@ function DroppableTimelineLane({
                 key={t.id}
                 data-tl-bar
                 role="button"
+                {...mark.hint}
                 tabIndex={0}
                 aria-current={selected ? "true" : undefined}
                 aria-label={`${t.title || "未命名任务"}，${mdLabel(t.date!)}${
@@ -427,7 +430,8 @@ function DroppableTimelineLane({
                     className={cn(
                       "min-w-0 flex-1 max-sm:line-clamp-2 max-sm:text-balance max-sm:[overflow-wrap:anywhere] sm:truncate text-[13.5px] sm:text-[12.5px] leading-[17px]",
                       selected ? "font-semibold" : "font-medium",
-                      t.done && "line-through text-muted-foreground"
+                      t.done && "text-muted-foreground",
+                      mark.decoration
                     )}
                   >
                     {bar.clippedLeft ? "← " : ""}
