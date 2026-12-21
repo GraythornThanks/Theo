@@ -709,15 +709,15 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
           </span>
           <div className="flex shrink-0 items-center gap-1">
             <Button
-              variant="outline"
-              size="sm"
-              className="touch-target mr-1 gap-1.5 px-2.5"
+              variant="ghost"
+              size="icon-sm"
+              className="touch-target"
               aria-label="编辑习惯"
+              title="编辑习惯"
               aria-haspopup="dialog"
               onClick={() => setDialog({ kind: "habit-edit", id: habit.id })}
             >
-              <Pencil className="size-3.5" />
-              编辑
+              <Pencil className="h-4 w-4" />
             </Button>
             <Button
               variant="ghost"
@@ -734,6 +734,7 @@ function HabitDetailContent({ habit }: { habit: Habit }) {
               size="icon-sm"
               className="touch-target"
               aria-label="关闭"
+              title="关闭"
               onClick={() => setUI({ habitSel: null })}
             >
               <X className="h-4 w-4" />
