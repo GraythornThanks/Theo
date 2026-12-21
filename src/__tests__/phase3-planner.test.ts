@@ -1003,7 +1003,8 @@ describe("Calendar task creation and navigation", () => {
     expect(html).toContain("为1月1日添加事项");
     expect(html).toContain("从1月1日查看 3 日");
     expect(html).toContain("本月日程");
-    expect(html.match(/UI 设计/g)).toHaveLength(1);
+    expect(html.match(/>UI 设计</g)).toHaveLength(1);
+    expect(html).toContain('aria-label="完成：UI 设计"');
     expect(html).not.toContain("接口联调评审");
     expect(html).not.toContain("过期未处理事项");
     usePlannerStore.getState().setUI({ calDate: "2027-01-02" });

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Menu, Plus } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "lucide-react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
@@ -43,6 +43,7 @@ import {
 } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TaskCheckbox } from "@/components/ui/checkbox";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
@@ -1381,25 +1382,43 @@ function CalendarTaskList({
   onSelect: (id: string) => void;
   showDate?: boolean;
 }) {
+  const toggleTask = usePlannerStore((s) => s.toggleTask);
   return (
     <ul className="space-y-2">
       {tasks.map((task) => {
         const list = listOf(task.list);
+        const title = task.title || "未命名任务";
+        const isEvent = task.kind === "event";
         const multi = spanDays(task) > 1;
         const when = multi
           ? dateText(task.date, task.endDate, null, task.dur)
           : task.time || "全天";
         return (
-          <li key={task.id}>
+          <li
+            key={task.id}
+            className={cn(
+              "flex items-center rounded-[8px] bg-card shadow-[var(--shadow-card)]",
+              selId === task.id && "ic-selected"
+            )}
+          >
+            {!isEvent && (
+              <TaskCheckbox
+                className="touch-target size-11"
+                checked={task.done}
+                priority={task.pri}
+                aria-label={`${task.done ? "标记为未完成" : "完成"}：${title}${showDate ? `，${mdLabel(task.date!)}` : ""}`}
+                onCheckedChange={() => toggleTask(task.id)}
+              />
+            )}
             <button
               type="button"
               onClick={() => onSelect(task.id)}
               className={cn(
-                "flex w-full items-center gap-3 rounded-[8px] bg-card px-3 py-3 text-left shadow-[var(--shadow-card)] cursor-pointer",
-                selId === task.id && "ic-selected",
-                task.done && "opacity-80"
+                "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-3 pr-3 text-left cursor-pointer",
+                task.done && "text-muted-foreground"
               )}
             >
+              {isEvent && <Bell className="ml-3 mr-1 size-5 shrink-0 text-primary" />}
               {showDate ? (
                 <span className="flex w-[64px] shrink-0 flex-col items-center text-[13px] font-semibold tabular-nums">
                   {mdLabel(task.date!)}
@@ -1416,18 +1435,16 @@ function CalendarTaskList({
                 className={cn("flex min-w-0 flex-1 flex-col gap-0.5", showDate && "border-l-[3px] pl-3")}
                 style={showDate ? { borderColor: markerColor(list.pastel) } : undefined}
               >
-                <span className="text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">
-                  {task.done && <CircleCheck aria-label="已完成" className="mr-1 inline size-4 text-primary align-text-bottom" />}
-                  {task.kind === "event" && <Bell className="mr-1 inline size-4 text-primary align-text-bottom" />}
-                  <span>{task.title || "未命名任务"}</span>
+                <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", task.done && "line-through")}>
+                  {title}
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums">
-                  {task.kind === "event" && "事件 · "}{list.name}{task.section && ` · ${task.section}`}
+                  {isEvent && "事件 · "}{list.name}{task.section && ` · ${task.section}`}
                   {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}
                 </span>
               </span>
               {!showDate && !multi && (
-                <span className="text-[13px] text-muted-foreground tabular-nums">{when}</span>
+                <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{when}</span>
               )}
             </button>
           </li>
