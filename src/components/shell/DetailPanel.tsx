@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
+  Bell,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -13,15 +14,20 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { enablePlannerNotices } from "@/adapters/plannerNotices";
+import { useNoticeStatus } from "@/components/planner/PlannerNotices";
+import { SegmentedControl } from "@/components/ui/segmented";
 import { computeAllTags, usePlannerStore } from "@/stores/plannerStore";
 import {
   INBOX_LIST,
   PRI_LABELS,
   type Habit,
   type Task,
+  type TaskKind,
 } from "@/types/domain";
 import {
   WEEK_MON_FIRST,
+  ALL_DAY_NOTICE_TIME,
   addDays,
   addDaysISO,
   dateText,
@@ -30,8 +36,10 @@ import {
   isLate,
   iso,
   mdLabel,
+  noticeAt,
   pad,
   spanDays,
+  suggestNoticeTime,
   taskDatePresets,
   todayISO,
   uid,
@@ -116,6 +124,18 @@ function TaskDetailContent({ task }: { task: Task }) {
   const itemsDone = task.items.filter((i) => i.done).length;
   const span = spanDays(task);
   const late = isLate(task);
+  const isEvent = task.kind === "event";
+  const upcoming = isEvent && task.date && noticeAt(task.date, task.time) > Date.now();
+  const noticeStatus = useNoticeStatus();
+  const changeKind = (kind: TaskKind) => {
+    if ((task.kind ?? "todo") === kind) return;
+    const date = task.date || todayISO();
+    const time = task.time || (task.endDate || date < todayISO() ? null : suggestNoticeTime(date));
+    updateTask(task.id, kind === "event" ? { kind, date, time } : { kind }, isDraft ? undefined : {
+      withUndo: true, toastMsg: kind === "event" ? "已转为事件" : "已转为待办",
+    });
+    if (kind === "event" && noticeAt(date, time) > Date.now()) void enablePlannerNotices();
+  };
 
   useEffect(() => {
     if (titleRef.current && !titleRef.current.value) {
@@ -164,14 +184,18 @@ function TaskDetailContent({ task }: { task: Task }) {
     <div className="flex h-full flex-col bg-card">
       {/* Top Action Bar */}
       <header className="flex items-center gap-1.5 min-h-[54px] px-4 border-b border-border shrink-0 pointer-coarse:gap-0 pointer-coarse:px-1">
-        <TaskCheckbox
+        {isEvent ? (
+          <span className="touch-target grid size-7 shrink-0 place-items-center rounded-[5px] bg-[var(--pastel-cream)]">
+            <Bell aria-label="事件" className="size-4" />
+          </span>
+        ) : <TaskCheckbox
           className="touch-target"
           disabled={isDraft}
           checked={task.done}
           priority={task.pri}
           aria-label={task.done ? "标记为未完成" : "完成任务"}
           onCheckedChange={() => toggleTask(task.id)}
-        />
+        />}
         <span className="mx-1.5 h-4 w-px bg-border pointer-coarse:mx-0" aria-hidden="true" />
 
         {/* Date & Multi-day Range Popover */}
@@ -275,10 +299,10 @@ function TaskDetailContent({ task }: { task: Task }) {
               {span === 1 && (
                 <>
                   <label className="grid grid-cols-[58px_1fr] items-center gap-2 text-muted-foreground">
-                    <span>开始时刻</span>
+                    <span>{upcoming ? "提醒时间" : "开始时刻"}</span>
                     <input
                       type="time"
-                      step={900}
+                      step={isEvent ? 60 : 900}
                       value={task.time || ""}
                       onChange={(e) => {
                         const val = e.target.value || null;
@@ -322,7 +346,7 @@ function TaskDetailContent({ task }: { task: Task }) {
                     不设具体时间
                   </button>
                 )}
-                {task.date && (
+                {task.date && !isEvent && (
                   <button
                     type="button"
                     onClick={() => setQuickDate(null)}
@@ -340,7 +364,7 @@ function TaskDetailContent({ task }: { task: Task }) {
         <div className="flex-1" />
 
         {/* Priority Menu */}
-        <DropdownMenu>
+        {!isEvent && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
@@ -368,7 +392,7 @@ function TaskDetailContent({ task }: { task: Task }) {
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
 
         {/* More Menu */}
         <DropdownMenu>
@@ -388,7 +412,7 @@ function TaskDetailContent({ task }: { task: Task }) {
               className="text-destructive focus:text-destructive"
             >
               <Trash2 className="h-4 w-4" />
-              删除任务
+              {isEvent ? "删除事件" : "删除任务"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -407,14 +431,37 @@ function TaskDetailContent({ task }: { task: Task }) {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+        {!task.done && (
+          <div className="space-y-2">
+            <SegmentedControl<TaskKind>
+              ariaLabel="事项类型" className="grid grid-cols-2" size="sm"
+              value={isEvent ? "event" : "todo"} onChange={changeKind}
+              options={[
+                { value: "todo", label: "待办" },
+                { value: "event", label: "事件", icon: <Bell className="size-3.5" /> },
+              ]}
+            />
+            {isEvent && task.date && (
+              <p className="text-[12.5px] text-muted-foreground">
+                {upcoming ? `${mdLabel(task.date)} ${task.time || ALL_DAY_NOTICE_TIME} 提醒一次，无需完成。`
+                  : "已记入日历，无需勾选完成。"}
+                {task.items.length > 0 && "转回待办可查看原有子任务。"}
+                {noticeStatus === "disabled" && upcoming && (
+                  <button type="button" onClick={() => void enablePlannerNotices()}
+                    className="touch-target text-primary font-medium underline cursor-pointer">开启系统通知</button>
+                )}
+              </p>
+            )}
+          </div>
+        )}
         <div className="space-y-2">
           <textarea
             ref={titleRef}
             id="d-title"
             rows={1}
             value={task.title}
-            placeholder="写下要做的事"
-            aria-label="任务标题"
+            placeholder={isEvent ? "写下事件名称" : "写下要做的事"}
+            aria-label={isEvent ? "事件名称" : "任务标题"}
             onChange={(e) =>
               updateTask(task.id, { title: e.target.value.replace(/\n/g, " ") })
             }
@@ -423,15 +470,15 @@ function TaskDetailContent({ task }: { task: Task }) {
           <textarea
             rows={3}
             value={task.notes}
-            placeholder="添加备注或步骤说明"
-            aria-label="任务备注"
+            placeholder={isEvent ? "添加事件备注" : "添加备注或步骤说明"}
+            aria-label={isEvent ? "事件备注" : "任务备注"}
             onChange={(e) => updateTask(task.id, { notes: e.target.value })}
             className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-muted-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none"
           />
         </div>
 
         {/* Subtasks */}
-        <section aria-label="子任务" className="space-y-2">
+        {!isEvent && <section aria-label="子任务" className="space-y-2">
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted-foreground">
             <span>子任务</span>
             {task.items.length > 0 && (
@@ -502,7 +549,7 @@ function TaskDetailContent({ task }: { task: Task }) {
               className="flex-1 bg-transparent py-1 text-[13.5px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none"
             />
           </div>
-        </section>
+        </section>}
 
         {/* Tags */}
         <section aria-label="标签" className="space-y-2">

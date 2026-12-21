@@ -13,6 +13,7 @@ import { Capacitor } from "@capacitor/core";
 import { applyThemeToDocument, storage } from "@/adapters/storage";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TheoShell } from "@/components/shell/TheoShell";
+import { PlannerNotices } from "@/components/planner/PlannerNotices";
 import { ToastHost } from "@/components/shell/ToastHost";
 import { TasksPage } from "@/pages/planner/TasksPage";
 import { CalendarPage } from "@/pages/planner/CalendarPage";
@@ -191,7 +192,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     };
   }, [navigate]);
 
-  return <>{children}</>;
+  return isPublicInvite ? children : <PlannerNotices>{children}</PlannerNotices>;
 }
 
 export default function App() {

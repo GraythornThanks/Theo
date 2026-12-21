@@ -22,8 +22,12 @@ export interface ChecklistItem {
   done: boolean;
 }
 
+export type TaskKind = "todo" | "event";
+
 export interface Task {
   id: string;
+  /** Snapshots and exports from before the event feature omit this field. */
+  kind?: TaskKind;
   title: string;
   list: string; // 'inbox' or TaskList.id
   section: string | null;
@@ -41,6 +45,10 @@ export interface Task {
   created: string;
   order: number;
   updatedAt?: string;
+}
+
+export function isOpenTodo(task: Pick<Task, "kind" | "done">): boolean {
+  return task.kind !== "event" && !task.done;
 }
 
 export interface TaskList {

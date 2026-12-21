@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
 import {
   ArrowUpDown,
+  Bell,
+  BellPlus,
   Calendar,
   Check,
   ChevronDown,
@@ -19,6 +21,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TaskDateButton } from "@/components/planner/TaskDateButton";
+import { useNoticeStatus } from "@/components/planner/PlannerNotices";
+import { enablePlannerNotices } from "@/adapters/plannerNotices";
 import { BUILTIN_FILTERS, usePlannerStore } from "@/stores/plannerStore";
 import {
   TaskDragHandleButton,
@@ -27,12 +31,14 @@ import {
 } from "@/components/planner/PlannerDndContext";
 import {
   INBOX_LIST,
+  isOpenTodo,
   PRI_LABELS,
   type SortMode,
   type Task,
   type TaskList,
 } from "@/types/domain";
 import {
+  ALL_DAY_NOTICE_TIME,
   WEEK_CN,
   addDays,
   coversDate,
@@ -82,15 +88,27 @@ interface TaskGroup {
 
 function sortTasks(arr: Task[], sortMode: SortMode): Task[] {
   const a = [...arr];
+  const time = (task: Task) => task.time || (task.kind === "event" ? ALL_DAY_NOTICE_TIME : "99");
   const byTime = (x: Task, y: Task) =>
     (x.date || "9999").localeCompare(y.date || "9999") ||
-    (x.time || "99").localeCompare(y.time || "99") ||
+    time(x).localeCompare(time(y)) ||
     y.pri - x.pri ||
     x.order - y.order;
   if (sortMode === "pri") return a.sort((x, y) => y.pri - x.pri || byTime(x, y));
   if (sortMode === "title")
     return a.sort((x, y) => x.title.localeCompare(y.title, "zh"));
   return a.sort(byTime);
+}
+
+function EventIcon({ onSelect }: { onSelect: () => void }) {
+  return (
+    <button type="button" onClick={onSelect} aria-label="查看事件" title="事件，无需完成"
+      className="touch-target grid size-6 shrink-0 place-items-center cursor-pointer">
+      <span className="grid size-5 place-items-center rounded-[5px] bg-[var(--pastel-cream)]">
+        <Bell className="size-3.5 text-foreground" />
+      </span>
+    </button>
+  );
 }
 
 function DraggableTaskRow({
@@ -130,13 +148,13 @@ function DraggableTaskRow({
         listeners={listeners}
         className="touch-target opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
       />
-      <TaskCheckbox
+      {task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         className="touch-target"
         checked={task.done}
         priority={task.pri}
         aria-label={`${task.done ? "标记为未完成" : "完成"}：${task.title}`}
         onCheckedChange={onToggle}
-      />
+      />}
       <button
         type="button"
         onClick={onSelect}
@@ -153,7 +171,7 @@ function DraggableTaskRow({
         >
           {task.title || "未命名任务"}
         </div>
-        {(task.items.length > 0 ||
+        {((task.kind !== "event" && task.items.length > 0) ||
           task.notes ||
           task.tags.length > 0 ||
           showList) && (
@@ -163,7 +181,7 @@ function DraggableTaskRow({
                 {list.emoji} {list.name}
               </span>
             )}
-            {task.items.length > 0 && (
+            {task.kind !== "event" && task.items.length > 0 && (
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <ListChecks className="h-3.5 w-3.5" />
                 {task.items.filter((i) => i.done).length}/{task.items.length}
@@ -288,14 +306,14 @@ function DraggableKanbanCard({
         isDragging && "opacity-40"
       )}
     >
-      <TaskCheckbox
+      {task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         size="sm"
         checked={task.done}
         priority={task.pri}
         aria-label={`${task.done ? "标记为未完成" : "完成"}：${task.title}`}
         className="touch-target mt-0.5 pointer-coarse:mt-0"
         onCheckedChange={onToggle}
-      />
+      />}
       <div className="min-w-0 flex-1">
         <button
           type="button"
@@ -397,6 +415,7 @@ function DroppableKanbanColumn({
 }
 
 export function TasksPage() {
+  const noticeStatus = useNoticeStatus();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const tasks = usePlannerStore((s) => s.tasks);
@@ -406,6 +425,7 @@ export function TasksPage() {
   const setUI = usePlannerStore((s) => s.setUI);
   const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
   const addTaskFromQuick = usePlannerStore((s) => s.addTaskFromQuick);
+  const setDialog = usePlannerStore((s) => s.setDialog);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
   const moveLateToToday = usePlannerStore((s) => s.moveLateToToday);
   const addSection = usePlannerStore((s) => s.addSection);
@@ -437,8 +457,9 @@ export function TasksPage() {
   }, [paramView, effectiveView, searching, ui.view, ui.prevView, setUI, navigate]);
 
   const td = todayISO();
-  const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
-  const doneTasks = useMemo(() => tasks.filter((t) => t.done), [tasks]);
+  const openTasks = useMemo(() => tasks.filter(isOpenTodo), [tasks]);
+  const doneTasks = useMemo(() => tasks.filter((t) => t.kind !== "event" && t.done), [tasks]);
+  const events = useMemo(() => tasks.filter((t) => t.kind === "event"), [tasks]);
 
   const viewInfo = useMemo(() => {
     const v = effectiveView;
@@ -464,6 +485,7 @@ export function TasksPage() {
       // Use exactly the tasks shown below, including overdue work but never
       // counting a multi-day task completed on a previous day a second time.
       const current = openTasks.filter((t) => coversDate(t, td));
+      const todayEvents = events.filter((t) => coversDate(t, td));
       const completed = doneTasks.filter((t) => t.doneAt === td);
       const total = current.length + lateTasks.length + completed.length;
       const summary = [
@@ -475,7 +497,7 @@ export function TasksPage() {
         todayStats: {
           pct: total ? Math.floor((completed.length / total) * 100) : 0,
           label: !total
-            ? "今天还没有安排"
+            ? todayEvents.length ? `今天有 ${todayEvents.length} 项事件，无待办` : "今天还没有安排"
             : completed.length === total
               ? `今天的 ${total} 件都完成了`
               : summary,
@@ -493,12 +515,13 @@ export function TasksPage() {
             key: "today",
             title: "今天进行中",
             tasks: current,
-            always: total === 0 || dragging,
+            always: (total === 0 && !todayEvents.length) || dragging,
             dropDate: td,
             empty: dragging
               ? "拖到这里，安排到今天"
               : "在上方写下第一件事。输入「整理衣柜 持续3天」可以创建跨日任务。",
           },
+          { key: "today-events", title: "今日事件", tasks: todayEvents },
           {
             key: "done-today",
             title: "今天完成的",
@@ -510,7 +533,21 @@ export function TasksPage() {
       };
     }
 
+    if (v === "events") {
+      return {
+        bold: "事件", light: "", hideToday: false, showList: true, sortable: false,
+        ctx: null, placeholder: "",
+        groups: [
+          { key: "events:current", title: "今天及以后", always: true, empty: "还没有事件。",
+            tasks: events.filter((t) => (t.endDate || t.date || "") >= td) },
+          { key: "events:past", title: "往日事件", defaultCollapsed: true,
+            tasks: events.filter((t) => (t.endDate || t.date || "") < td) },
+        ] as TaskGroup[],
+      };
+    }
+
     if (v === "next7") {
+      const dated = [...openTasks, ...events];
       const gs: TaskGroup[] = [lateGroup];
       for (let i = 0; i < 7; i++) {
         const d = iso(addDays(new Date(), i));
@@ -519,7 +556,7 @@ export function TasksPage() {
           title:
             i === 0 ? "今天" : i === 1 ? "明天" : WEEK_CN[parseISO(d).getDay()],
           sub: mdLabel(d),
-          tasks: openTasks.filter(
+          tasks: dated.filter(
             (t) => t.date === d || (i === 0 && coversDate(t, d))
           ),
           always: i === 0,
@@ -538,6 +575,7 @@ export function TasksPage() {
       };
     }
 
+    const activeEvents = events.filter((t) => (t.endDate || t.date || "") >= td);
     if (v === "inbox") {
       const inb = openTasks.filter((t) => t.list === "inbox");
       return {
@@ -561,6 +599,7 @@ export function TasksPage() {
             title: "已安排",
             tasks: inb.filter((t) => Boolean(t.date)),
           },
+          { key: "inb:events", title: "事件", tasks: activeEvents.filter((t) => t.list === "inbox") },
           doneGroup(doneTasks.filter((t) => t.list === "inbox"), "inbox"),
         ] as TaskGroup[],
       };
@@ -568,7 +607,7 @@ export function TasksPage() {
 
     if (activeList) {
       const l = activeList;
-      const lt = openTasks.filter((t) => t.list === l.id);
+      const lt = [...openTasks, ...activeEvents].filter((t) => t.list === l.id);
       const gs: TaskGroup[] = l.sections.map((sec) => ({
         key: `sec:${l.id}:${sec}`,
         title: sec,
@@ -644,6 +683,7 @@ export function TasksPage() {
             tasks: openTasks.filter((t) => t.tags.includes(tag)),
             always: true,
           },
+          { key: `tag-events:${tag}`, title: "事件", tasks: events.filter((t) => t.tags.includes(tag)) },
           doneGroup(
             doneTasks.filter((t) => t.tags.includes(tag)),
             `tag:${tag}`
@@ -693,6 +733,7 @@ export function TasksPage() {
       placeholder: "",
       groups: [
         { key: "q:open", title: "未完成", tasks: openTasks.filter(hit) },
+        { key: "q:events", title: "事件", tasks: events.filter(hit) },
         {
           key: "q:done",
           title: "已完成",
@@ -701,7 +742,7 @@ export function TasksPage() {
         },
       ] as TaskGroup[],
     };
-  }, [effectiveView, activeList, ui.search, lists, openTasks, doneTasks, td, moveLateToToday, dragging]);
+  }, [effectiveView, activeList, ui.search, lists, openTasks, doneTasks, events, td, moveLateToToday, dragging]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -720,6 +761,12 @@ export function TasksPage() {
     if (addTaskFromQuick(quickInput.trim(), viewInfo.ctx)) {
       setQuickInput("");
     }
+  };
+
+  const addEvent = () => {
+    const quick = quickPreview ?? parseQuick("", viewInfo.ctx ?? {});
+    setDialog({ kind: "calendar-entry", mode: "event", date: quick.date || td, time: quick.time,
+      quick, onAdded: () => setQuickInput("") });
   };
 
   const todayStats = viewInfo.todayStats;
@@ -922,6 +969,21 @@ export function TasksPage() {
           </header>
         )}
 
+        {effectiveView === "events" && (
+          <div className="mb-5 space-y-3">
+            <p className="text-[13px] text-muted-foreground">
+              事件无需勾选完成。{noticeStatus === "web" ? "网页版在页面打开时显示提醒。"
+                : noticeStatus === "enabled" ? "本机已开启系统通知。"
+                : noticeStatus === "disabled" ? "本机尚未开启系统通知。" : ""}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button id="add-event" className="touch-target" onClick={addEvent}><BellPlus className="size-4" />添加事件</Button>
+              {noticeStatus === "disabled" && <Button variant="outline" className="touch-target"
+                onClick={() => void enablePlannerNotices()}>开启系统通知</Button>}
+            </div>
+          </div>
+        )}
+
         {/* Quick Add Bar */}
         {viewInfo.ctx && (
           <div className="mb-5 pointer-coarse:mb-3">
@@ -943,6 +1005,10 @@ export function TasksPage() {
                 aria-label="快速添加任务"
                 className="touch-target flex-1 min-w-0 bg-transparent text-[15px] text-foreground placeholder:text-[var(--ic-tertiary)] focus:outline-none!"
               />
+              <button type="button" onClick={addEvent} aria-label="添加事件" title="添加事件"
+                className="touch-target inline-flex shrink-0 items-center gap-1 rounded-[6px] px-1.5 py-1 text-[13px] text-muted-foreground hover:bg-muted cursor-pointer">
+                <BellPlus className="size-4" /><span className={cn(quickInput.trim() && "max-sm:hidden")}>事件</span>
+              </button>
               {quickInput.trim() ? (
                 <Button size="sm" className="touch-target" disabled={!quickPreview?.title} onClick={submitQuick}>
                   添加
@@ -1000,7 +1066,9 @@ export function TasksPage() {
               .map((g) => {
                 const collapsed =
                   ui.collapsed[g.key] ?? Boolean(g.defaultCollapsed);
-                const sorted = g.done
+                const sorted = g.key.startsWith("events:")
+                  ? sortTasks(g.tasks, "time")
+                  : g.done
                   ? [...g.tasks].sort(
                       (a, b) =>
                         (b.doneAt || "").localeCompare(a.doneAt || "") ||
@@ -1025,6 +1093,7 @@ export function TasksPage() {
                           {sorted.map((t) => {
                             const w =
                               viewInfo.hideToday &&
+                              t.kind !== "event" &&
                               t.date === td &&
                               !t.endDate &&
                               !t.time

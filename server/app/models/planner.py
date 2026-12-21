@@ -29,6 +29,7 @@ class PlannerTask(SQLModel, table=True):
     user_id: str = Field(foreign_key="users.id", primary_key=True)
     id: str = Field(primary_key=True)
     list_id: str = Field(default="inbox")
+    kind: str = Field(default="todo")
     section: str | None = Field(default=None)
     title: str
     notes: str = Field(default="")

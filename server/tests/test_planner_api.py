@@ -211,3 +211,31 @@ def test_habit_fill_restores_partial_count_and_stale_clients_cannot_revive_delet
         assert client.patch(path, headers=headers, json=fill).json()["habit"]["log"] == {day: 2}
         client.delete(path + "?operationId=new", headers=headers)
         assert client.put(path, headers=headers, json={**original, "restoreOf": "remove"}).status_code == 404
+
+
+def test_event_roundtrip_validation_and_conversion(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        url = "/api/planner/tasks/flight"
+        day = "2027-03-01"
+        event = {"title": "航班起飞", "date": day, "time": "07:15", "kind": "event"}
+        for invalid in ({"date": None}, {"date": "2027-02-30"}, {"time": "24:13"}, {"kind": "other"}):
+            assert client.put(url, headers=headers, json={**event, **invalid}).status_code == 422
+        task = client.put(url, headers=headers, json={**event, "done": True, "doneAt": day}).json()["task"]
+        assert task["kind"] == "event" and task["done"] is False and task["doneAt"] is None
+        assert client.patch(url, headers=headers, json={"date": None}).status_code == 422
+        # A previous client may send a replacement without kind, or try to finish it.
+        legacy = {"title": "航班起飞", "date": day, "time": "08:00"}
+        assert client.put(url, headers=headers, json=legacy).json()["task"]["kind"] == "event"
+        assert not client.patch(url, headers=headers, json={"done": True}).json()["task"]["done"]
+        assert client.patch(url, headers=headers, json={"ifCurrent": {"kind": "todo"}, "done": True}).status_code == 409
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerTasks"][0]
+        assert (saved["kind"], saved["date"], saved["time"], saved["doneAt"]) == ("event", day, "08:00", None)
+        todo = client.patch(url, headers=headers, json={"kind": "todo", "done": True}).json()["task"]
+        assert todo["kind"] == "todo" and todo["done"] and todo["doneAt"]
+        converted = client.patch(url, headers=headers, json={"kind": "event", "time": None}).json()["task"]
+        assert converted["kind"] == "event" and not converted["done"] and converted["doneAt"] is None
+        bulk = client.post("/api/planner/tasks/bulk", headers=headers, json={
+            "mode": "replace", "tasks": [{"id": "event", **event}, {"id": "legacy", **legacy}],
+        }).json()["tasks"]
+        assert {t["id"]: t["kind"] for t in bulk} == {"event": "event", "legacy": "todo"}

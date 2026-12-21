@@ -184,6 +184,7 @@ def serialize_list(lst: PlannerList) -> dict[str, Any]:
 def serialize_task(task: PlannerTask) -> dict[str, Any]:
     return {
         "id": task.id,
+        "kind": task.kind,
         "title": task.title,
         "list": task.list_id,
         "section": task.section,

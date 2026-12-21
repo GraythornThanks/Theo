@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, History, Menu, Plus } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Menu, Plus } from "lucide-react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
@@ -316,8 +316,8 @@ export function CalendarPage() {
             size="sm"
             onClick={() => setDialog({
               kind: "calendar-entry",
-              date: ui.calDate > td ? td : ui.calDate,
-              mode: "record",
+              date: ui.calDate,
+              mode: "event",
             })}
             aria-haspopup="dialog"
             className={cn(
@@ -325,18 +325,18 @@ export function CalendarPage() {
               view === "month" && "max-[375px]:hidden"
             )}
           >
-            <History className="hidden size-4 md:block" />
-            补记
+            <Bell className="hidden size-4 md:block" />
+            事件
           </Button>
           <Button
             size="sm"
             onClick={startCalendarTask}
-            aria-label="新建任务"
+            aria-label="新建待办"
             className="touch-target max-md:size-11 max-md:bg-transparent max-md:p-0 max-md:text-foreground"
           >
             <Plus className={cn("size-6 md:size-4", view === "month" && "max-md:hidden")} />
             <span className={view === "month" ? "text-[14px]" : "hidden md:inline"}>
-              {view === "month" ? "待办" : "新建"}
+              待办
             </span>
           </Button>
         </div>
@@ -437,6 +437,7 @@ function DraggableMonthChip({
         isDragging && "opacity-35"
       )}
     >
+      {task.kind === "event" && <Bell aria-label="事件" className="size-3 shrink-0" />}
       {task.time && (
         <span className="hidden sm:inline opacity-70 tabular-nums shrink-0">
           {task.time}
@@ -750,7 +751,7 @@ function MonthGrid({
                     {dayTasks.slice(0, 3).map((task) => (
                       <span
                         key={task.id}
-                        className={cn("size-1.5 rounded-full", task.done && "opacity-40")}
+                        className={cn("size-1.5 rounded-full", task.done && "opacity-40", task.kind === "event" && "rotate-45 rounded-[1px]")}
                         style={{ backgroundColor: markerColor(listOf(task.list).pastel) }}
                       />
                     ))}
@@ -854,6 +855,7 @@ function DroppableAllDayCell({
               t.done && "opacity-45 line-through"
             )}
           >
+            {t.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
             {t.title || "未命名任务"}
           </button>
         );
@@ -906,6 +908,7 @@ function DraggableTimedBlock({
       )}
     >
       <div className="font-semibold text-foreground truncate">
+        {task.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
         {task.title || "未命名任务"}
       </div>
       {liveDur > 30 && (
@@ -1316,7 +1319,7 @@ function AgendaList({
           <p className="text-sm text-muted-foreground">{rangeLabel(range)}</p>
           <Button variant="outline" className="mt-3 touch-target" onClick={() => onCreate(range[0])}>
             <Plus className="size-4" />
-            为{mdLabel(range[0])}添加任务
+            为{mdLabel(range[0])}添加事项
           </Button>
         </Card>
       </div>
@@ -1426,10 +1429,11 @@ function CalendarTaskList({
               >
                 <span className="text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">
                   {task.done && <CircleCheck aria-label="已完成" className="mr-1 inline size-4 text-primary align-text-bottom" />}
+                  {task.kind === "event" && <Bell className="mr-1 inline size-4 text-primary align-text-bottom" />}
                   <span>{task.title || "未命名任务"}</span>
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums">
-                  {list.name}{task.section && ` · ${task.section}`}
+                  {task.kind === "event" && "事件 · "}{list.name}{task.section && ` · ${task.section}`}
                   {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}
                 </span>
               </span>

@@ -20,9 +20,11 @@ import {
   uid,
   weekendRange,
   type QuickContext,
+  type ParsedQuick,
 } from "@/lib/dates";
 import {
   INBOX_LIST,
+  isOpenTodo,
   MAX_HABIT_COUNT,
   PASTEL_ORDER,
   type CalendarView,
@@ -31,6 +33,7 @@ import {
   type PastelKey,
   type PlannerSnapshotCache,
   type Task,
+  type TaskKind,
   type TaskList,
   type ThemeMode,
   type UIState,
@@ -85,7 +88,7 @@ export const BUILTIN_FILTERS: FilterDef[] = [
 export function countOpenToday(tasks: Task[]): number {
   const td = todayISO();
   return tasks.filter(
-    (t) => !t.done && t.date && (coversDate(t, td) || isLate(t, td))
+    (t) => isOpenTodo(t) && t.date && (coversDate(t, td) || isLate(t, td))
   ).length;
 }
 
@@ -123,16 +126,18 @@ export function computeVisibleCalRange(
   return [calDate, iso(addDays(d, 13))];
 }
 
-export type CalendarEntryMode = "todo" | "record";
+export type CalendarEntryMode = TaskKind;
 export interface CalendarEntryDialogState {
   kind: "calendar-entry";
   date: string;
   time?: string | null;
   mode?: CalendarEntryMode;
+  quick?: ParsedQuick;
+  onAdded?: () => void;
 }
 
 export function defaultCalendarEntryMode(date: string, today = todayISO()): CalendarEntryMode {
-  return date < today ? "record" : "todo";
+  return date < today ? "event" : "todo";
 }
 
 export type PlannerDialogKey = null | "list" | "habit" | "confirm-reset"
@@ -182,6 +187,7 @@ export interface PlannerStoreState {
     time?: string | null;
     notes?: string;
     mode: CalendarEntryMode;
+    quick?: ParsedQuick;
   }) => Task | null;
   createTask: (partial: Partial<Task> & { title: string }) => Task;
   addTaskFromQuick: (raw: string, ctx?: QuickContext) => Task | null;
@@ -303,12 +309,14 @@ type UseBoundClientStore<T> = {
 let announceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function makeTask(partial: Partial<Task> & { title: string }): Task {
+  const isEvent = partial.kind === "event";
   return {
     id: partial.id || uid(),
+    kind: isEvent ? "event" : "todo",
     title: partial.title,
     list: partial.list ?? "inbox",
     section: partial.section ?? null,
-    date: partial.date ?? null,
+    date: partial.date ?? (isEvent ? todayISO() : null),
     endDate: partial.endDate ?? null,
     time: partial.time ?? null,
     dur: partial.dur ?? 60,
@@ -316,8 +324,8 @@ function makeTask(partial: Partial<Task> & { title: string }): Task {
     tags: partial.tags ?? [],
     notes: partial.notes ?? "",
     items: partial.items ?? [],
-    done: partial.done ?? false,
-    doneAt: partial.doneAt ?? null,
+    done: isEvent ? false : partial.done ?? false,
+    doneAt: isEvent ? null : partial.doneAt ?? null,
     linkedEventId: partial.linkedEventId ?? null,
     created: partial.created ?? todayISO(),
     order: partial.order ?? Date.now(),
@@ -440,7 +448,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     hydrateFromSnapshot: (payload) => {
       const lists = Array.isArray(payload.plannerLists) ? payload.plannerLists : [];
       const tasks = Array.isArray(payload.plannerTasks)
-        ? payload.plannerTasks.map((t) => ({ ...t, endDate: t.endDate ?? null }))
+        ? payload.plannerTasks.map((t) => ({ ...t, kind: t.kind ?? "todo", endDate: t.endDate ?? null }))
         : [];
       const habits = Array.isArray(payload.plannerHabits)
         ? payload.plannerHabits.map((h, index) => h.order == null ? { ...h, order: index } : h)
@@ -458,7 +466,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         initialized: cached.initialized,
         lists,
         ui: reconcileListPrefs(get().ui, lists),
-        tasks: cached.tasks ?? [],
+        tasks: (cached.tasks ?? []).map((t) => ({ ...t, kind: t.kind ?? "todo" })),
         habits: cached.habits ?? [],
       });
       return true;
@@ -564,25 +572,29 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       });
     },
 
-    addCalendarEntry: ({ title, date, time = null, notes = "", mode }) => {
-      const done = mode === "record";
+    addCalendarEntry: ({ title, date, time = null, notes = "", mode, quick }) => {
       if (
         !title.trim() ||
         !isValidDay(date) ||
-        (done && date > todayISO())
+        (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
       ) return null;
 
       const { ui, listOf, createTask, setUI } = get();
-      const timeline = ui.calView === "timeline";
+      const timeline = !quick && ui.calView === "timeline";
       const entry = createTask({
+        kind: mode,
         title: title.trim(),
         notes: notes.trim(),
-        list: timeline ? listOf(ui.tlScope).id : "inbox",
+        list: quick?.list ?? (timeline ? listOf(ui.tlScope).id : "inbox"),
+        section: quick?.section,
+        tags: quick?.tags,
+        pri: quick?.pri,
+        endDate: quick?.endDate && quick.date
+          ? addDaysISO(date, diffDays(quick.endDate, quick.date)) : null,
         date,
         time,
-        done,
-        doneAt: done ? date : null,
       });
+      if (quick) return entry;
       // Keep the current time grid in place when adding to its second or third day.
       const [start, end] = computeVisibleCalRange(ui.calDate, ui.calView, ui.tlSpan);
       const focusDay = ui.calView === "month" || timeline || date < start || date > end;
@@ -631,6 +643,11 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       const existing = taskOf(id);
       if (!existing) return;
       const next = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+      if (next.kind === "event") {
+        if (!next.date || !isValidDay(next.date)) return;
+        next.done = false;
+        next.doneAt = null;
+      }
       if (!next.date) {
         next.endDate = null;
         next.time = null;
@@ -670,7 +687,8 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
 
     rescheduleTask: (id, date) => {
       const task = get().taskOf(id);
-      if (!task || task.done || task.date === date || (date !== null && !isValidDay(date))) return;
+      if (!task || task.done || task.date === date || (date !== null && !isValidDay(date)) ||
+          (task.kind === "event" && date === null)) return;
       const span = spanDays(task);
       const endDate = date && span > 1 ? addDaysISO(date, span - 1) : null;
       if (endDate && !isValidDay(endDate)) return;
@@ -682,7 +700,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
 
     toggleTask: (id) => {
       const target = get().tasks.find((t) => t.id === id);
-      if (!target) return;
+      if (!target || target.kind === "event") return;
       const done = !target.done;
       get().updateTask(
         id,

@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
 import {
+  Bell,
   CalendarDays,
   CheckCircle2,
   Inbox,
@@ -19,6 +20,7 @@ import {
 import type { PlannerDropTargetData } from "@/components/planner/PlannerDndContext";
 import { addDays, effectiveEndDate, iso } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
+import { isOpenTodo } from "@/types/planner";
 
 interface TaskSidebarProps {
   inDrawer?: boolean;
@@ -72,7 +74,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
   const setMobileDrawerOpen = usePlannerStore((s) => s.setMobileDrawerOpen);
 
   const wkEnd = iso(addDays(new Date(), 6));
-  const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks]);
+  const openTasks = useMemo(() => tasks.filter(isOpenTodo), [tasks]);
   const allTags = useMemo(() => computeAllTags(tasks), [tasks]);
 
   const counts = useMemo(() => {
@@ -178,6 +180,15 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
                 {counts.next7}
               </span>
             )}
+          </button>
+        </li>
+        <li>
+          <button type="button" aria-current={curView === "events" ? "page" : undefined}
+            onClick={() => selectView("events")} className={navRowClass(curView === "events")}>
+            <span className="grid place-items-center size-6 rounded-[5px] bg-[var(--pastel-cream)] border border-[var(--ic-ink)] shrink-0">
+              <Bell className="size-3.5" strokeWidth={1.7} />
+            </span>
+            事件
           </button>
         </li>
         <li>

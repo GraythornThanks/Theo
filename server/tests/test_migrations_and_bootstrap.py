@@ -141,3 +141,25 @@ def test_empty_database_cannot_be_claimed_without_explicit_setup(tmp_path: Path)
         assert client.post("/api/auth/bootstrap", json={
             "username": "visitor", "password": "pass1234"
         }).status_code == 403
+
+
+def test_upgrade_preserves_existing_todos_and_completed_records(tmp_path: Path):
+    path = tmp_path / "theo.db"
+    config = build_alembic_config(f"sqlite:///{path}")
+    command.upgrade(config, "0004")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO users (id,username,role,password_salt,password_hash,planner_initialized,created_at,updated_at) "
+            "VALUES ('owner','task_owner','owner','','',1,'2026-01-01','2026-01-01')"
+        )
+        db.executemany(
+            "INSERT INTO planner_tasks (user_id,id,list_id,title,notes,duration_min,priority,done,done_at,"
+            "tags,subtasks,sort_order,created_at,updated_at) "
+            "VALUES ('owner',?,'inbox','事项','',60,1,?,?, '[]','[]',0,'2026-01-01','2026-01-01')",
+            [("a", 0, None), ("b", 1, "2026-01-02")],
+        )
+    command.upgrade(config, "head")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT kind,done,done_at FROM planner_tasks ORDER BY id").fetchall() == [
+            ("todo", 0, None), ("todo", 1, "2026-01-02"),
+        ]

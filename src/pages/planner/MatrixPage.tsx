@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { cn } from "@/lib/utils";
 import { TaskDateButton } from "@/components/planner/TaskDateButton";
+import { isOpenTodo } from "@/types/planner";
 import { usePlannerStore } from "@/stores/plannerStore";
 import {
   TaskDragHandleButton,
@@ -251,7 +252,7 @@ export function MatrixPage() {
 
   const td = todayISO();
   const openTasks = useMemo(
-    () => tasks.filter((task) => !task.done).sort(
+    () => tasks.filter(isOpenTodo).sort(
       (a, b) =>
         (a.date || "9999").localeCompare(b.date || "9999") ||
         (a.time || "99").localeCompare(b.time || "99")

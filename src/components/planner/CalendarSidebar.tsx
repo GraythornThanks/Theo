@@ -160,7 +160,7 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   const pending = useMemo(() => {
     const isHourly = ui.calView === "week" || ui.calView === "days3";
     return openTasks
-      .filter((t) => !t.date || (isHourly && t.date === td && !t.time && !t.endDate))
+      .filter((t) => t.kind !== "event" && (!t.date || (isHourly && t.date === td && !t.time && !t.endDate)))
       .sort((a, b) => b.pri - a.pri || a.order - b.order);
   }, [openTasks, ui.calView, td]);
 

@@ -62,7 +62,7 @@ export function TaskDateButton({ task, when }: {
               className="touch-target min-w-0 flex-1 h-9 rounded-[6px] border border-border bg-background px-2 text-sm" />
             <Button type="submit" size="sm" disabled={!date} className="touch-target">确定</Button>
           </form>
-          {task.date && (
+          {task.date && task.kind !== "event" && (
             <Button variant="ghost" size="sm" className="touch-target w-full" onClick={() => apply(null)}>
               清除日期和时间
             </Button>

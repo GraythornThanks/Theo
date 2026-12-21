@@ -1,7 +1,9 @@
 import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { mdLabel, todayISO } from "@/lib/dates";
+import { ALL_DAY_NOTICE_TIME, mdLabel, noticeAt, suggestNoticeTime, todayISO } from "@/lib/dates";
+import { enablePlannerNotices } from "@/adapters/plannerNotices";
+import { useNoticeStatus } from "@/components/planner/PlannerNotices";
 import {
   defaultCalendarEntryMode,
   usePlannerStore,
@@ -31,22 +33,29 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
   const addCalendarEntry = usePlannerStore((s) => s.addCalendarEntry);
   const today = todayISO();
   const [date, setDate] = useState(initial.date);
-  const [time, setTime] = useState(initial.time ?? "");
-  const [mode, setMode] = useState(initial.mode ?? defaultCalendarEntryMode(date, today));
-  const recording = mode === "record";
-  const [title, setTitle] = useState("");
+  const [chosenTime, setTime] = useState(initial.time);
+  const [selectedMode, setMode] = useState(initial.mode);
+  const mode = selectedMode ?? defaultCalendarEntryMode(date || today, today);
+  const isEvent = mode === "event";
+  const noticeStatus = useNoticeStatus();
+  const pastDay = date && date < today;
+  const time = chosenTime ?? (isEvent && !pastDay ? suggestNoticeTime(date) : "");
+  const past = date && noticeAt(date, time) <= Date.now();
+  const [title, setTitle] = useState(initial.quick?.title ?? "");
   const [notes, setNotes] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
   const field = "min-w-0 w-full rounded-[6px] border border-border bg-background px-3 text-[15px] text-foreground focus:outline-none focus:border-[var(--ic-ink)]";
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addCalendarEntry({ title, date, time: time || null, notes, mode })) {
+    if (!addCalendarEntry({ title, date, time: time || null, notes, mode, quick: initial.quick })) {
       toast("请检查事项内容和日期", "error");
       return;
     }
+    if (isEvent && noticeAt(date, time) > Date.now()) void enablePlannerNotices();
+    initial.onAdded?.();
     setDialog(null);
-    toast(`${recording ? "已补记到" : "已添加到"}${mdLabel(date)}`, "success");
+    toast(`${isEvent ? "事件" : "待办"}已添加到${mdLabel(date)}`, "success");
   };
 
   return (
@@ -63,13 +72,9 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
         <DialogHeader>
           <DialogTitle>添加事项</DialogTitle>
           <DialogDescription>
-            {recording
-              ? "按所选日期存入日历和「已完成」。"
-              : date > today
-                ? "未来的日期只能添加待办。"
-                : date && date < today
-                  ? "这条待办会显示为逾期。"
-                  : "将要做的事加入日历和待办。"}
+            {isEvent
+              ? past ? "记录已经发生的事，无需勾选完成。" : "开始时提醒一次，无需勾选完成。"
+              : pastDay ? "这条待办会显示为逾期。" : "将要做的事加入日历和待办。"}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="min-w-0 space-y-4 text-[13px] font-medium text-muted-foreground">
@@ -80,17 +85,17 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
             className="grid grid-cols-2"
             options={[
               { value: "todo", label: "待办" },
-              { value: "record", label: "补记", disabled: date > today },
+              { value: "event", label: "事件" },
             ]}
           />
           <label className="grid gap-1.5">
-            {recording ? "做了什么" : "要做什么"}
+            {isEvent ? "事件名称" : "要做什么"}
             <input
               ref={titleInput}
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={recording ? "写下做过的事" : "写下要做的事"}
+              placeholder={isEvent ? pastDay ? "写下发生的事" : "例如，航班起飞" : "写下要做的事"}
               className={cn(field, "h-11")}
             />
           </label>
@@ -101,16 +106,12 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
                 type="date"
                 required
                 value={date}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setDate(next);
-                  if (next) setMode(defaultCalendarEntryMode(next, today));
-                }}
+                onChange={(e) => setDate(e.target.value)}
                 className={cn(field, "h-11 px-2 tabular-nums")}
               />
             </label>
             <label className="grid min-w-0 gap-1.5">
-              时间（选填）
+              {isEvent && !pastDay ? "提醒时间" : "时间（选填）"}
               <input
                 type="time"
                 value={time}
@@ -119,6 +120,14 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
               />
             </label>
           </div>
+          {isEvent && date && !pastDay && (
+            <p className="text-[12.5px] leading-relaxed" role="status">
+              {!time && `全天事件默认在 ${ALL_DAY_NOTICE_TIME} 提醒。`}
+              {past ? "时间已过，只保留日历记录，不会补发提醒。"
+                : noticeStatus === "web" ? "网页版仅在页面打开时显示提醒。"
+                : noticeStatus === "disabled" ? "保存时请允许 Theo 发送系统通知。" : "将在本机显示系统通知。"}
+            </p>
+          )}
           <label className="grid gap-1.5">
             备注（选填）
             <textarea
@@ -133,7 +142,7 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
               取消
             </Button>
             <Button type="submit" className="touch-target" disabled={!title.trim() || !date}>
-              {recording ? "保存记录" : "添加待办"}
+              {isEvent ? "添加事件" : "添加待办"}
             </Button>
           </DialogFooter>
         </form>

@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { plannerNotices, startWebNotices, syncNativeNotices } from "@/adapters/plannerNotices";
+import { useToastStore } from "@/stores/toastStore";
+import type { Task } from "@/types/planner";
+
+const native = vi.hoisted(() => ({
+  getPending: vi.fn(), checkPermissions: vi.fn(), cancel: vi.fn(), schedule: vi.fn(),
+}));
+vi.mock("@capacitor/local-notifications", () => ({ LocalNotifications: native }));
+
+const day = "2026-12-21";
+const flight: Task = {
+  id: "flight", title: "登机", kind: "event", date: day, time: "09:30", endDate: null,
+  list: "inbox", section: null, dur: 60, pri: 1, notes: "", items: [], tags: [],
+  done: false, doneAt: null, created: day, order: 0,
+};
+const kitchen = { id: 12000, title: "厨房计时器" };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(day + "T08:59:59"));
+  native.getPending.mockResolvedValue({ notifications: [kitchen] });
+  native.checkPermissions.mockResolvedValue({ display: "granted" });
+});
+
+afterEach(() => {
+  useToastStore.getState().clear();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("Planner notices", () => {
+  it("orders notices by local time, fires once and stops on page cleanup", () => {
+    const notices = plannerNotices([
+      flight, { ...flight, id: "todo", kind: "todo" },
+      { ...flight, id: "past", time: "08:45" },
+      { ...flight, id: "all-day", title: "休馆", time: null, endDate: "2026-12-23" },
+    ]);
+    expect(notices.map((n) => n.id)).toEqual(["past", "all-day", "flight"]);
+    vi.stubGlobal("window", { setTimeout, clearTimeout });
+    vi.stubGlobal("document", new EventTarget());
+    const stop = startWebNotices(notices);
+    vi.advanceTimersByTime(999);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(["提醒 · 休馆"]);
+    stop!();
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("reschedules edits, handles undo and sign-out without disturbing kitchen timers", async () => {
+    const notices = plannerNotices([flight]);
+    await syncNativeNotices(notices);
+    const [original] = native.schedule.mock.calls[0][0].notifications;
+    expect(original).toMatchObject({
+      title: "登机", body: day + " 09:30", schedule: { at: new Date(day + "T09:30:00") },
+      extra: { taskId: "flight" },
+    });
+    expect(original.id).toBeGreaterThanOrEqual(1_000_000);
+    native.getPending.mockResolvedValue({ notifications: [kitchen, original] });
+    await syncNativeNotices(notices);
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    expect(native.cancel).not.toHaveBeenCalled();
+    await syncNativeNotices(plannerNotices([{ ...flight, time: "10:00" }]));
+    expect(native.cancel).toHaveBeenCalledWith({ notifications: [{ id: original.id }] });
+    const [later] = native.schedule.mock.calls[1][0].notifications;
+    expect(later.schedule.at).toEqual(new Date(day + "T10:00:00"));
+    native.getPending.mockResolvedValue({ notifications: [kitchen, later] });
+    await syncNativeNotices(plannerNotices([{ ...flight, kind: "todo" }]));
+    expect(native.cancel).toHaveBeenLastCalledWith({ notifications: [{ id: later.id }] });
+    native.getPending.mockResolvedValue({ notifications: [kitchen] });
+    await syncNativeNotices(notices);
+    expect(native.schedule).toHaveBeenCalledTimes(3);
+    native.getPending.mockResolvedValue({ notifications: [kitchen, original] });
+    await syncNativeNotices([]);
+    expect(native.cancel).toHaveBeenLastCalledWith({ notifications: [{ id: original.id }] });
+  });
+
+  it("skips denied or past reminders and keeps an unchanged inexact alarm until delivery", async () => {
+    const notices = plannerNotices([flight]);
+    native.checkPermissions.mockResolvedValueOnce({ display: "denied" });
+    await syncNativeNotices(notices);
+    expect(native.schedule).not.toHaveBeenCalled();
+    await syncNativeNotices(notices);
+    const [alarm] = native.schedule.mock.calls[0][0].notifications;
+    vi.setSystemTime(new Date(day + "T09:30:01"));
+    native.getPending.mockResolvedValueOnce({ notifications: [alarm] });
+    await syncNativeNotices(notices);
+    await syncNativeNotices(notices);
+    expect(native.cancel).not.toHaveBeenCalled();
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+  });
+});

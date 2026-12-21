@@ -23,6 +23,11 @@ export function taskChange(before: Task, after: Task): TaskChange {
   // An undo must not strand a new section in the wrong list or leave
   // a time without its date. Check related fields without writing them.
   const context: Partial<Task> = {};
+  if (keys.includes("done") || keys.includes("date")) context.kind = after.kind ?? "todo";
+  if (keys.includes("kind")) {
+    context.done = after.done;
+    context.date = after.date;
+  }
   if (keys.includes("list")) context.section = after.section;
   if (keys.includes("section")) context.list = after.list;
   if (keys.includes("date") && !before.date) {

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from datetime import date, time
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlmodel import Session, delete, select
@@ -39,6 +41,21 @@ def _sanitize_linked_event_id(session: Session, linked_event_id: str | None) -> 
     return clean if session.get(MealEventRecord, clean) is not None else None
 
 
+def _normalize_event(task: PlannerTask) -> None:
+    if task.kind != "event":
+        return
+    try:
+        day = task.start_date or ""
+        if date.fromisoformat(day).isoformat() != day:
+            raise ValueError
+        if task.start_time and time.fromisoformat(task.start_time).strftime("%H:%M") != task.start_time:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(status_code=422, detail="事件需要有效的日期和提醒时间") from None
+    task.done = False
+    task.done_at = None
+
+
 def _upsert_task_record(session: Session, user_id: str, task_id: str, body: TaskPayload) -> PlannerTask:
     now = iso_now()
     existing = session.get(PlannerTask, (user_id, task_id))
@@ -49,6 +66,8 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         end_date = start_date
 
     if existing:
+        if "kind" in body.model_fields_set:
+            existing.kind = body.kind
         existing.title = body.title
         existing.list_id = body.resolved_list_id()
         existing.section = body.section
@@ -65,11 +84,13 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         existing.linked_event_id = linked_id
         existing.sort_order = body.resolved_order()
         existing.updated_at = now
+        _normalize_event(existing)
         session.add(existing)
         return existing
 
     rec = PlannerTask(
         user_id=user_id,
+        kind=body.kind,
         id=task_id,
         list_id=body.resolved_list_id(),
         section=body.section,
@@ -89,6 +110,7 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         created_at=(body.created or body.createdAt or now[:10]),
         updated_at=now,
     )
+    _normalize_event(rec)
     session.add(rec)
     return rec
 
@@ -335,9 +357,8 @@ def patch_task(
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> JSONResponse:
-    # Compare and write in the same SQLite write transaction.
-    if body.ifCurrent is not None:
-        session.execute(text("BEGIN IMMEDIATE"))
+    # Check the kind and completion state in the same transaction as the write.
+    session.execute(text("BEGIN IMMEDIATE"))
     rec = session.get(PlannerTask, (auth.user_id, task_id.strip()))
     if not rec:
         return JSONResponse(status_code=404, content={"ok": False, "message": "未找到该任务"})
@@ -351,6 +372,8 @@ def patch_task(
             })
 
     fields = body.model_fields_set
+    if body.kind is not None:
+        rec.kind = body.kind
     if "title" in fields and body.title is not None:
         rec.title = body.title
     if "list" in fields or "listId" in fields:
@@ -400,6 +423,7 @@ def patch_task(
         if val is not None:
             rec.sort_order = float(val)
 
+    _normalize_event(rec)
     rec.updated_at = iso_now()
     session.add(rec)
     session.commit()

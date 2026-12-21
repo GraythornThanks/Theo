@@ -107,6 +107,11 @@ export function TheoShell() {
 
       if (k === "n" || k === "N") {
         e.preventDefault();
+        const addEvent = document.getElementById("add-event");
+        if (addEvent) {
+          addEvent.click();
+          return;
+        }
         const q =
           document.getElementById("rike-quick") ||
           document.getElementById("q-add-3");
@@ -275,7 +280,7 @@ export function TheoShell() {
         </Sheet>
 
         {/* Mobile Floating Action Button (Tasks) */}
-        {plannerMod === "tasks" && (
+        {plannerMod === "tasks" && ui.view !== "events" && (
           <button
             type="button"
             aria-label="新建任务"

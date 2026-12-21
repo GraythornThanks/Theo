@@ -9,7 +9,7 @@ import { AppRoutes } from "@/App";
 import { addDaysISO, calendarMonthDate, parseISO, parseQuick, taskDatePresets, todayISO, whenLabel } from "@/lib/dates";
 import * as media from "@/lib/useMediaQuery";
 import { useAuthStore } from "@/stores/authStore";
-import { defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
+import { countOpenToday, defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
 import { useToastStore } from "@/stores/toastStore";
 import type { Habit, Task, TaskList } from "@/types/planner";
 
@@ -39,6 +39,7 @@ function seedHydratedPlanner() {
   const tasks: Task[] = [
     {
       id: "t-today",
+      kind: "todo",
       title: "接口联调评审",
       list: "proj",
       section: "开发",
@@ -57,6 +58,7 @@ function seedHydratedPlanner() {
     },
     {
       id: "t-multi",
+      kind: "todo",
       title: "UI 设计",
       list: "proj",
       section: "设计",
@@ -75,6 +77,7 @@ function seedHydratedPlanner() {
     },
     {
       id: "t-late",
+      kind: "todo",
       title: "过期未处理事项",
       list: "inbox",
       section: null,
@@ -419,7 +422,7 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
       ["PATCH", "/planner/tasks/t-today", { pri: 1 }],
       ["PATCH", "/planner/tasks/t-today", { pri: 3, ifCurrent: { pri: 1 } }],
       ["PATCH", "/planner/tasks/t-multi", { done: true, doneAt: td }],
-      ["PATCH", "/planner/tasks/t-multi", { done: false, doneAt: null, ifCurrent: { done: true, doneAt: td } }],
+      ["PATCH", "/planner/tasks/t-multi", { done: false, doneAt: null, ifCurrent: { done: true, doneAt: td, kind: "todo" } }],
     ]);
   });
 
@@ -647,22 +650,22 @@ describe("Today's tasks and quick add", () => {
 });
 
 describe("Calendar task creation and navigation", () => {
-  it("defaults only past days to records across a year boundary", () => {
+  it("defaults only past days to events across a year boundary", () => {
     const today = "2027-01-01";
-    expect(defaultCalendarEntryMode("2026-12-31", today)).toBe("record");
+    expect(defaultCalendarEntryMode("2026-12-31", today)).toBe("event");
     expect(defaultCalendarEntryMode(today, today)).toBe("todo");
     expect(defaultCalendarEntryMode("2027-01-02", today)).toBe("todo");
   });
 
-  it("records a past day as completed in one write without affecting today's tasks", async () => {
+  it("saves a past event in one write without affecting completed or active todos", async () => {
     const store = usePlannerStore.getState;
     const td = todayISO();
     const date = addDaysISO(td, -1);
     storage.setAuthToken("test-calendar");
     const write = vi.spyOn(apiRepository, "upsertPlannerTask").mockResolvedValue();
-    const entry = store().addCalendarEntry({ mode: "record", date, title: " 逛书展 ", notes: " 买了两本书 " })!;
+    const entry = store().addCalendarEntry({ mode: "event", date, title: " 逛书展 ", notes: " 买了两本书 " })!;
     expect(entry).toMatchObject({
-      title: "逛书展", notes: "买了两本书", date, done: true, doneAt: date, created: td,
+      title: "逛书展", notes: "买了两本书", date, kind: "event", done: false, doneAt: null, created: td,
       list: "inbox", endDate: null, time: null,
     });
     expect(write).toHaveBeenCalledExactlyOnceWith(entry);
@@ -671,26 +674,28 @@ describe("Calendar task creation and navigation", () => {
     expect(renderTasks("/tasks?view=today")).toContain("今天还没有安排");
     expect(renderTasks("/tasks?view=today")).not.toContain("逛书展");
     const completed = renderTasks("/tasks?view=done");
-    expect(completed).toContain("昨天");
-    expect(completed).toContain("逛书展");
+    expect(completed).not.toContain("逛书展");
+    expect(renderTasks("/tasks?view=events")).toContain("往日事件");
+    expect(whenLabel(entry).text).not.toContain("09:00");
     store().resetStore();
     await store().loadCached();
     expect(store().taskOf(entry.id)).toEqual(entry);
   });
 
-  it("rejects empty, impossible or future records and keeps timeline entries visible", () => {
+  it("rejects empty and impossible events and keeps future timeline entries visible", () => {
     const { td, tasks } = seedHydratedPlanner();
     const store = usePlannerStore.getState;
     store().setUI({ calView: "timeline", tlScope: "proj", tlOnlyMulti: true });
-    const record = { mode: "record", title: "确认选题", date: td, notes: "" } as const;
-    for (const date of ["", "2024-02-30", addDaysISO(td, 1)]) {
-      expect(store().addCalendarEntry({ ...record, date })).toBeNull();
+    const tomorrow = addDaysISO(td, 1);
+    const event = { mode: "event", title: "确认选题", date: tomorrow, notes: "" } as const;
+    for (const date of ["", "2024-02-30"]) {
+      expect(store().addCalendarEntry({ ...event, date })).toBeNull();
     }
-    expect(store().addCalendarEntry({ ...record, title: " " })).toBeNull();
+    expect(store().addCalendarEntry({ ...event, title: " " })).toBeNull();
     expect(store().tasks).toEqual(tasks);
     expect(store().ui.tlOnlyMulti).toBe(true);
-    const entry = store().addCalendarEntry(record);
-    expect(entry).toMatchObject({ list: "proj", date: td, doneAt: td, endDate: null });
+    const entry = store().addCalendarEntry(event);
+    expect(entry).toMatchObject({ list: "proj", date: tomorrow, kind: "event", doneAt: null, endDate: null });
     expect(renderTasks("/calendar?view=timeline&scope=proj")).toContain("确认选题");
   });
 
@@ -702,8 +707,8 @@ describe("Calendar task creation and navigation", () => {
     store().setUI({ calView: "days3", calDate: start });
     expect(store().addCalendarEntry({ mode: "todo", title: "出发", date: tomorrow, time: "08:30" }))
       .toMatchObject({ done: false, doneAt: null, date: tomorrow, time: "08:30" });
-    expect(store().addCalendarEntry({ mode: "record", title: "订票", date, time: "14:00" }))
-      .toMatchObject({ done: true, doneAt: date, date, time: "14:00" });
+    expect(store().addCalendarEntry({ mode: "event", title: "订票", date, time: "14:00" }))
+      .toMatchObject({ kind: "event", done: false, doneAt: null, date, time: "14:00" });
     expect(store().ui.calDate).toBe(start);
     expect(store().addCalendarEntry({ mode: "todo", title: "未完成的事", date: start }))
       .toMatchObject({ done: false, doneAt: null, date: start });
@@ -794,7 +799,7 @@ describe("Calendar task creation and navigation", () => {
     const html = renderTasks("/calendar?view=agenda");
     expect(html).toContain("这段时间没有日程");
     expect(html).toContain("2026年12月31日–2027年1月13日");
-    expect(html).toContain("为12月31日添加任务");
+    expect(html).toContain("为12月31日添加事项");
   });
 
   it("opens mobile calendar navigation from the date and keeps paging and creation on the toolbar", () => {
@@ -806,8 +811,9 @@ describe("Calendar task creation and navigation", () => {
     expect(html).toContain('aria-label="上一段"');
     expect(html).toContain('aria-label="下一段"');
     expect(html).toContain("回到今天");
-    expect(html).toContain("补记");
-    expect(html).toContain('aria-label="新建任务"');
+    expect(html).not.toContain("补记");
+    expect(html).toContain("事件");
+    expect(html).toContain('aria-label="新建待办"');
     usePlannerStore.getState().setUI({ calDate: "2026-12-31" });
     expect(renderTasks("/calendar?view=agenda")).toContain('aria-label="12/31–1/13，切换日历视图');
   });
@@ -942,5 +948,64 @@ describe("Phase 3 routed Planner pages & URL deep-link sync", () => {
     expect(html).toContain("早睡");
     expect(html).toContain("喝水");
     expect(html).toContain("3/8 杯");
+  });
+});
+
+describe("Calendar events", () => {
+  it("keeps legacy tasks actionable and excludes events from progress, overdue, done and matrix", async () => {
+    const { td, tasks } = seedHydratedPlanner();
+    const store = usePlannerStore.getState;
+    const legacy = { ...tasks[0], kind: undefined };
+    store().hydrateFromSnapshot({ plannerTasks: [legacy], plannerLists: [], plannerHabits: [], plannerInitialized: true });
+    expect(store().taskOf(legacy.id)?.kind).toBe("todo");
+    const write = vi.spyOn(apiRepository, "upsertPlannerTask").mockResolvedValue();
+    storage.setAuthToken("test-notice");
+    const past = addDaysISO(td, -2);
+    const entry = store().addCalendarEntry({ title: "  开幕式  ", date: td, time: "08:30", mode: "event" })!;
+    expect(entry).toMatchObject({ title: "开幕式", kind: "event", done: false, doneAt: null, time: "08:30" });
+    expect(write).toHaveBeenCalledExactlyOnceWith(entry);
+    storage.setAuthToken("");
+    const old = store().addCalendarEntry({ title: "过去的事件", date: past, mode: "event" })!;
+    expect(whenLabel(old).late).toBe(false);
+    expect(store().moveLateToToday()).toBe(0);
+    expect(store().taskOf(old.id)?.date).toBe(past);
+    store().toggleTask(entry.id);
+    store().rescheduleTask(entry.id, null);
+    expect(store().taskOf(entry.id)).toEqual(entry);
+    expect(countOpenToday(store().tasks)).toBe(1);
+    expect(renderTasks("/tasks?view=today")).toContain("今日事件");
+    expect(renderTasks("/tasks?view=events")).toContain("开幕式");
+    expect(renderTasks("/tasks?view=next7")).toContain("开幕式");
+    expect(renderTasks("/matrix")).not.toContain("开幕式");
+    expect(renderTasks("/tasks?view=done")).not.toContain("过去的事件");
+    store().toggleTask(legacy.id);
+    expect(renderTasks("/tasks?view=today")).toContain('aria-valuenow="100"');
+    store().resetStore();
+    await store().loadCached();
+    expect(store().taskOf(entry.id)).toEqual(entry);
+    expect(store().taskOf(old.id)).toEqual(old);
+  });
+
+  it("preserves quick input, rescheduling, deletion and safe conversion undo", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const quick = parseQuick("明天 14:30 演出 #出行", { list: "proj" });
+    const event = store.addCalendarEntry({ mode: "event", date: td, title: quick.title, time: quick.time, quick })!;
+    expect(event).toMatchObject({ date: td, title: "演出", list: "proj", tags: ["出行"], time: "14:30" });
+    expect(store.addCalendarEntry({ mode: "event", date: td, title: "无效时间", time: "24:00" })).toBeNull();
+    store.rescheduleTask(event.id, addDaysISO(td, 1));
+    expect(store.taskOf(event.id)?.time).toBe("14:30");
+    expect(store.undoLast()).toBe(true);
+    store.deleteTask(event.id);
+    expect(store.taskOf(event.id)).toBeNull();
+    expect(store.undoLast()).toBe(true);
+    expect(store.taskOf(event.id)).toMatchObject({ date: td, kind: "event" });
+    store.updateTask(event.id, { kind: "todo" }, { withUndo: true });
+    expect(store.undoLast()).toBe(true);
+    expect(store.taskOf(event.id)?.kind).toBe("event");
+    store.updateTask(event.id, { kind: "todo" }, { withUndo: true });
+    store.updateTask(event.id, { date: null });
+    expect(store.undoLast()).toBe(false);
+    expect(store.taskOf(event.id)).toMatchObject({ kind: "todo", date: null });
   });
 });

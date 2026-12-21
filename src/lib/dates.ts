@@ -140,8 +140,8 @@ export function coversDate(t: Pick<Task, "date" | "endDate">, ds: string): boole
   return Boolean(t.date && end && ds >= t.date && ds <= end);
 }
 
-export function isLate(t: Pick<Task, "done" | "date" | "endDate">, refToday = todayISO()): boolean {
-  if (t.done || !t.date) return false;
+export function isLate(t: Pick<Task, "kind" | "done" | "date" | "endDate">, refToday = todayISO()): boolean {
+  if (t.kind === "event" || t.done || !t.date) return false;
   const end = effectiveEndDate(t)!;
   return end < refToday;
 }
@@ -213,27 +213,41 @@ export function dayWord(s: string, refToday = todayISO()): string {
   return `${mdLabel(s)} ${WEEK_CN[parseISO(s).getDay()]}`;
 }
 
+export const ALL_DAY_NOTICE_TIME = "09:00";
+
+export function suggestNoticeTime(day: string): string {
+  return day === todayISO()
+    ? fromMin(Math.min(1439, (Math.floor(nowMin() / 15) + 1) * 15))
+    : ALL_DAY_NOTICE_TIME;
+}
+
+/** A multi-day notice fires once, on its first day in the device's local time. */
+export function noticeAt(day: string, time?: string | null): number {
+  const [hour, minute] = (time || ALL_DAY_NOTICE_TIME).split(":").map(Number);
+  return parseISO(day).setHours(hour, minute, 0, 0);
+}
+
 export function whenLabel(
-  t: Pick<Task, "date" | "endDate" | "time" | "done">,
+  t: Pick<Task, "kind" | "date" | "endDate" | "time" | "done">,
   refToday = todayISO()
 ): { text: string; late: boolean } {
   if (!t.date) return { text: "", late: false };
   const span = spanDays(t);
   const end = effectiveEndDate(t)!;
   if (span > 1) {
-    const late = !t.done && end < refToday;
+    const late = isLate(t, refToday);
     const sLabel = diffDays(t.date, refToday) === 0 ? "今天" : mdLabel(t.date);
     const eLabel = diffDays(end, refToday) === 0 ? "今天" : mdLabel(end);
     return { text: `${sLabel}–${eLabel} · ${span}天`, late };
   }
   const d = diffDays(t.date, refToday);
-  const time = t.time || "";
-  if (!t.done && d < 0) return { text: d === -1 ? "昨天" : `${-d} 天前`, late: true };
+  const time = t.time || (t.kind === "event" && d >= 0 ? ALL_DAY_NOTICE_TIME : "");
+  if (isLate(t, refToday)) return { text: d === -1 ? "昨天" : `${-d} 天前`, late: true };
   if (d === 0) return { text: time || "今天", late: false };
   if (d === 1) return { text: "明天" + (time ? " " + time : ""), late: false };
   if (d > 1 && d < 7)
     return { text: WEEK_CN[parseISO(t.date).getDay()] + (time ? " " + time : ""), late: false };
-  return { text: mdLabel(t.date), late: false };
+  return { text: mdLabel(t.date) + (t.kind === "event" && time ? " " + time : ""), late: false };
 }
 
 export function dateText(

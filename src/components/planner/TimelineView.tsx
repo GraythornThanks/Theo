@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
+import { Bell, ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   computeVisibleCalRange,
@@ -418,14 +418,14 @@ function DroppableTimelineLane({
                     "--tl-end": bounds.startCol + bounds.colSpan,
                   } as React.CSSProperties}
                 >
-                  <TaskCheckbox
+                  {t.kind === "event" ? <Bell aria-label="事件" className="size-3.5 shrink-0" /> : <TaskCheckbox
                     size="sm"
                     checked={t.done}
                     priority={t.pri}
                     aria-label={`完成：${t.title}`}
                     onCheckedChange={() => onToggleTask(t.id)}
                     className="w-5 h-10 shrink-0 sm:size-4"
-                  />
+                  />}
 
                   <span
                     className={cn(
