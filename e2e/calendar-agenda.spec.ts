@@ -53,6 +53,38 @@ test("an ignored carryover has a distinct strike on its original calendar day", 
   await expect(chip).not.toHaveCSS("text-decoration-color", ignoredColor);
 });
 
+test("calendar and details ignore and restore a single scheduled todo", async ({ page }) => {
+  await page.goto("/calendar?view=month");
+  const day = page.getByRole("region", { name: "12月21日的日程" });
+  const title = day.getByText("领取游戏");
+  const ignore = day.getByRole("button", { name: "忽略：领取游戏，12月21日" });
+  const restore = day.getByRole("button", { name: "恢复：领取游戏，12月21日" });
+  await expect(day.getByRole("button", { name: /忽略：演出开始/ })).toHaveCount(0);
+  const write = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith("/tasks/today"));
+  await ignore.click();
+  expect((await write).postDataJSON()).toMatchObject({
+    carryoverIgnored: true, ifCurrent: { date: "2026-12-21", done: false, carryoverIgnored: false },
+  });
+  await expect(page.getByRole("textbox", { name: "任务标题" })).toHaveCount(0);
+  await expect(title).toHaveCSS("text-decoration-style", "dashed");
+  await expect(day.getByRole("checkbox")).not.toBeChecked();
+  await restore.click();
+  await expect(title).toHaveCSS("text-decoration-line", "none");
+  await title.click();
+  await page.getByRole("button", { name: "忽略", exact: true }).click();
+  await expect(restore).toBeVisible();
+  await page.getByRole("button", { name: "恢复", exact: true }).click();
+  await expect(ignore).toBeVisible();
+  await page.getByRole("button", { name: "关闭详情" }).click();
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await day.getByRole("button", { name: /查看本月日程/ }).click();
+  const month = page.getByRole("region", { name: "本月日程" });
+  await month.getByRole("button", { name: "忽略：领取游戏，12月22日" }).click();
+  await expect(month.getByRole("button", { name: "恢复：领取游戏，12月22日" })).toBeVisible();
+  await expect(month.getByRole("button", { name: "忽略：领取游戏，12月21日" })).toBeVisible();
+});
+
 test("calendar checkboxes toggle only the selected todo without opening details", async ({ page }) => {
   await page.goto("/calendar?view=month");
 

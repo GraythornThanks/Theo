@@ -48,7 +48,8 @@ import { SegmentedControl } from "@/components/ui/segmented";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { TimelineView } from "@/components/planner/TimelineView";
 import { CalendarDayButton } from "@/components/planner/CalendarDayButton";
-import { calendarTaskMark, ignoredHint, isIgnoredCarryover } from "@/components/planner/calendarTaskMark";
+import { calendarTaskMark, ignoredHint, isIgnoredTask } from "@/components/planner/calendarTaskMark";
+import { TaskIgnoreButton } from "@/components/planner/TaskIgnoreButton";
 import { MonthJump, useMonthSwipe } from "@/components/planner/MonthNavigation";
 import { CALENDAR_VIEWS, useCalendarViews, useChangeCalendarView } from "@/components/planner/useCalendarViews";
 
@@ -743,7 +744,7 @@ function MonthGrid({
                     )}>{lunarShort(day)}</span>
                   )}
                   <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
-                    {dayTasks.slice(0, 3).map((task) => isIgnoredCarryover(task) ? (
+                    {dayTasks.slice(0, 3).map((task) => isIgnoredTask(task) ? (
                       <span key={task.id} className="h-0.5 w-1.5 rounded-full bg-[var(--pri-2)]" />
                     ) : (
                       <span
@@ -1429,7 +1430,8 @@ function CalendarTaskList({
               {...mark.hint}
               onClick={() => onSelect(task.id)}
               className={cn(
-                "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-3 pr-3 text-left cursor-pointer",
+                "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-3 text-left cursor-pointer",
+                isEvent ? "pr-3" : "pr-1",
                 task.done && "text-muted-foreground"
               )}
             >
@@ -1453,15 +1455,17 @@ function CalendarTaskList({
                 <span className={cn("text-[15px] font-medium leading-snug [overflow-wrap:anywhere]", mark.decoration)}>
                   {title}
                 </span>
-                <span className="text-[12.5px] text-muted-foreground tabular-nums">
+                <span className="text-[12.5px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
                   {isEvent && "事件 · "}{list.name}{task.section && ` · ${task.section}`}
+                  {!isEvent && !showDate && !multi && ` · ${when}`}
                   {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}
                 </span>
               </span>
-              {!showDate && !multi && (
+              {isEvent && !showDate && !multi && (
                 <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{when}</span>
               )}
             </button>
+            {!isEvent && <TaskIgnoreButton task={task} />}
           </li>
         );
       })}

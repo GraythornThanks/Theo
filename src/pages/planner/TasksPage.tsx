@@ -513,7 +513,7 @@ export function TasksPage() {
     if (v === "today") {
       // Use exactly the tasks shown below, including overdue work but never
       // counting a multi-day task completed on a previous day a second time.
-      const current = openTasks.filter((t) => coversDate(t, td));
+      const current = openTasks.filter((t) => !t.carryoverIgnored && coversDate(t, td));
       const todayEvents = events.filter((t) => coversDate(t, td));
       const completed = doneTasks.filter((t) => t.doneAt === td);
       const total = current.length + lateTasks.length + completed.length;
@@ -576,7 +576,7 @@ export function TasksPage() {
     }
 
     if (v === "next7") {
-      const dated = [...openTasks, ...events];
+      const dated = [...openTasks.filter((t) => !t.carryoverIgnored), ...events];
       const gs: TaskGroup[] = [lateGroup];
       for (let i = 0; i < 7; i++) {
         const d = iso(addDays(new Date(), i));

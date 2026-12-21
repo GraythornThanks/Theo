@@ -42,7 +42,7 @@ export interface Task {
   items: ChecklistItem[];
   done: boolean;
   doneAt: string | null;
-  /** Hide this overdue schedule from Today and Next 7 Days without completing it. */
+  /** Hide this schedule from Today and Next 7 Days without completing it. */
   carryoverIgnored?: boolean;
   linkedEventId?: string | null;
   created: string;

@@ -6,7 +6,6 @@ import {
   addDays,
   addDaysISO,
   calendarMonthDate,
-  coversDate,
   dateText,
   diffDays,
   effectiveEndDate,
@@ -88,11 +87,13 @@ export const BUILTIN_FILTERS: FilterDef[] = [
   },
 ];
 
+// Both views include overdue tasks, so only the upper bound on the start date matters.
+export function countScheduledTodos(tasks: Task[], through: string): number {
+  return tasks.filter((t) => isOpenTodo(t) && !t.carryoverIgnored && t.date && t.date <= through).length;
+}
+
 export function countOpenToday(tasks: Task[]): number {
-  const td = todayISO();
-  return tasks.filter(
-    (t) => isOpenTodo(t) && t.date && (coversDate(t, td) || shouldCarryOver(t, td))
-  ).length;
+  return countScheduledTodos(tasks, todayISO());
 }
 
 export function computeAllTags(tasks: Task[]): string[] {
@@ -206,6 +207,7 @@ export interface PlannerStoreState {
   deleteTask: (id: string) => void;
   duplicateTask: (id: string) => Task | null;
   setCarryoverIgnored: (ids: string[], ignored: boolean) => void;
+  setTaskIgnored: (id: string, ignored: boolean) => void;
   moveLateToToday: () => number;
   // List actions
   addList: (name: string, emoji: string, pastel: PastelKey) => TaskList;
@@ -404,23 +406,30 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     return () => undo(action);
   };
 
-  const editCarryovers = (action: "move" | "ignore" | "restore", ids?: string[]) => {
+  const editSchedules = (edit:
+    | { action: "move" }
+    | { action: "ignore" | "restore"; ids: string[] }
+    | { action: "ignore" | "restore"; id: string }
+  ) => {
+    const { action } = edit;
     const today = todayISO();
-    const selected = ids && new Set(ids);
+    const selected = "ids" in edit ? new Set(edit.ids) : null;
     const edits: { change: TaskChange; expected: Partial<Task> }[] = [];
     const updatedAt = new Date().toISOString();
     const tasks = get().tasks.map((task) => {
-      if (selected && !selected.has(task.id)) return task;
-      if (action === "restore" ? !task.carryoverIgnored || !isLate(task, today) : !shouldCarryOver(task, today)) {
-        return task;
-      }
+      // Bulk actions stay limited to overdue work. Only a direct choice can replace completion.
+      if ("id" in edit && (task.id !== edit.id || !task.date || task.kind === "event")) return task;
+      if (selected && (!selected.has(task.id) || !isLate(task, today))) return task;
+      if (action === "move" && !shouldCarryOver(task, today)) return task;
+      if (action === "ignore" && task.carryoverIgnored) return task;
+      if (action === "restore" && !task.carryoverIgnored) return task;
       // Old snapshots omit the flag. Undo must explicitly restore false.
       const { kind = "todo", done, doneAt, date, endDate, carryoverIgnored = false } = task;
       const before = { ...task, carryoverIgnored };
       const span = spanDays(task);
       const patch = action === "move"
         ? { date: today, endDate: span > 1 ? addDaysISO(today, span - 1) : null }
-        : { carryoverIgnored: action === "ignore" };
+        : { carryoverIgnored: action === "ignore", done: false, doneAt: null };
       const next = { ...before, ...patch, updatedAt };
       edits.push({
         change: taskChange(before, next),
@@ -437,6 +446,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       }
     }
     const message = action === "move" ? `${edits.length} 件顺延任务挪到了今天`
+      : "id" in edit ? (action === "ignore" ? "已忽略待办，保留原日期" : "已恢复待办")
       : action === "ignore" ? `已忽略 ${edits.length} 件顺延待办，保留原日期` : "已恢复顺延";
     get().announce(message);
     toast({ message, onUndo: captureUndo({ kind: "edit", changes: edits.map((edit) => edit.change) }) });
@@ -811,10 +821,14 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     },
 
     setCarryoverIgnored: (ids, ignored) => {
-      editCarryovers(ignored ? "ignore" : "restore", ids);
+      editSchedules({ action: ignored ? "ignore" : "restore", ids });
     },
 
-    moveLateToToday: () => editCarryovers("move"),
+    setTaskIgnored: (id, ignored) => {
+      editSchedules({ action: ignored ? "ignore" : "restore", id });
+    },
+
+    moveLateToToday: () => editSchedules({ action: "move" }),
 
     addList: (name, emoji, pastel) => {
       const list: TaskList = {

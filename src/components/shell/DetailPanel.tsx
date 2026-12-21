@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { enablePlannerNotices } from "@/adapters/plannerNotices";
 import { useNoticeStatus } from "@/components/planner/PlannerNotices";
+import { TaskIgnoreButton } from "@/components/planner/TaskIgnoreButton";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { computeAllTags, usePlannerStore } from "@/stores/plannerStore";
 import {
@@ -110,7 +111,6 @@ function TaskDetailContent({ task }: { task: Task }) {
   const setUI = usePlannerStore((s) => s.setUI);
   const updateTask = usePlannerStore((s) => s.updateTask);
   const toggleTask = usePlannerStore((s) => s.toggleTask);
-  const setCarryoverIgnored = usePlannerStore((s) => s.setCarryoverIgnored);
   const deleteTask = usePlannerStore((s) => s.deleteTask);
   const isDraft = usePlannerStore((s) => s.taskDraft?.id === task.id);
   const duplicateTask = usePlannerStore((s) => s.duplicateTask);
@@ -126,6 +126,7 @@ function TaskDetailContent({ task }: { task: Task }) {
   const itemsDone = task.items.filter((i) => i.done).length;
   const span = spanDays(task);
   const late = isLate(task);
+  const showOverdue = late && !task.carryoverIgnored;
   const isEvent = task.kind === "event";
   const upcoming = isEvent && task.date && noticeAt(task.date, task.time) > Date.now();
   const noticeStatus = useNoticeStatus();
@@ -208,8 +209,8 @@ function TaskDetailContent({ task }: { task: Task }) {
               className={cn(
                 "touch-target inline-flex items-center gap-1.5 min-w-0 rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:bg-[var(--ic-hover)] pointer-coarse:px-1.5 pointer-coarse:gap-1",
                 !task.date && "text-muted-foreground",
-                task.date && !late && "text-foreground",
-                late && "text-destructive bg-[var(--pastel-blush)]/70"
+                task.date && !showOverdue && "text-foreground",
+                showOverdue && "text-destructive bg-[var(--pastel-blush)]/70"
               )}
             >
               <Calendar className="h-4 w-4 text-primary shrink-0" strokeWidth={1.7} />
@@ -433,8 +434,8 @@ function TaskDetailContent({ task }: { task: Task }) {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
-        {!task.done && (
-          <div className="space-y-2">
+        <div className="space-y-2 empty:hidden">
+          {!task.done && (
             <SegmentedControl<TaskKind>
               ariaLabel="事项类型" className="grid grid-cols-2" size="sm"
               value={isEvent ? "event" : "todo"} onChange={changeKind}
@@ -443,28 +444,26 @@ function TaskDetailContent({ task }: { task: Task }) {
                 { value: "event", label: "事件", icon: <Bell className="size-3.5" /> },
               ]}
             />
-            {late && task.carryoverIgnored && (
-              <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
-                已忽略顺延
-                <Button type="button" variant="outline" size="sm" className="touch-target"
-                  onClick={() => setCarryoverIgnored([task.id], false)}>
-                  恢复顺延
-                </Button>
-              </div>
-            )}
-            {isEvent && task.date && (
-              <p className="text-[12.5px] text-muted-foreground">
-                {upcoming ? `${mdLabel(task.date)} ${task.time || ALL_DAY_NOTICE_TIME} 提醒一次，无需完成。`
-                  : "已记入日历，无需勾选完成。"}
-                {task.items.length > 0 && "转回待办可查看原有子任务。"}
-                {noticeStatus === "disabled" && upcoming && (
-                  <button type="button" onClick={() => void enablePlannerNotices()}
-                    className="touch-target text-primary font-medium underline cursor-pointer">开启系统通知</button>
-                )}
-              </p>
-            )}
-          </div>
-        )}
+          )}
+          {!isDraft && !isEvent && task.date && (
+            <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+              {task.carryoverIgnored ? (late ? "已忽略顺延" : "已忽略")
+                : task.done ? "已完成" : late ? "已逾期" : "未完成"}
+              <TaskIgnoreButton task={task} inDetail />
+            </div>
+          )}
+          {isEvent && task.date && (
+            <p className="text-[12.5px] text-muted-foreground">
+              {upcoming ? `${mdLabel(task.date)} ${task.time || ALL_DAY_NOTICE_TIME} 提醒一次，无需完成。`
+                : "已记入日历，无需勾选完成。"}
+              {task.items.length > 0 && "转回待办可查看原有子任务。"}
+              {noticeStatus === "disabled" && upcoming && (
+                <button type="button" onClick={() => void enablePlannerNotices()}
+                  className="touch-target text-primary font-medium underline cursor-pointer">开启系统通知</button>
+              )}
+            </p>
+          )}
+        </div>
         <div className="space-y-2">
           <textarea
             ref={titleRef}

@@ -11,7 +11,7 @@ import { addDaysISO, calendarMonthDate, parseISO, parseQuick, taskDatePresets, t
 import { habitColorStyle, isHexColor } from "@/lib/habitColor";
 import * as media from "@/lib/useMediaQuery";
 import { useAuthStore } from "@/stores/authStore";
-import { countOpenToday, defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
+import { countOpenToday, countScheduledTodos, defaultCalendarEntryMode, usePlannerStore } from "@/stores/plannerStore";
 import { useToastStore } from "@/stores/toastStore";
 import type { Habit, Task, TaskList } from "@/types/planner";
 
@@ -680,6 +680,56 @@ describe("Task list navigation and recovery", () => {
     expect(html).toContain("过期未处理事项");
     expect(html).not.toContain('aria-label="看板列"');
     expect(html).not.toContain('aria-label="清单操作"');
+  });
+});
+
+describe("Ignoring scheduled todos", () => {
+  it("removes ignored schedules from daily and upcoming work but keeps the original list and dates", async () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const later = store.createTask({ title: "明日待办", date: addDaysISO(td, 1) });
+    const event = store.createTask({ kind: "event", title: "今天的活动", date: td });
+    const undated = store.createTask({ title: "没有日期" });
+    for (const id of ["t-multi", later.id, event.id, undated.id]) store.setTaskIgnored(id, true);
+    store.resetStore();
+    await store.loadCached();
+    expect(store.taskOf("t-multi")).toMatchObject({
+      date: td, endDate: addDaysISO(td, 2), done: false, carryoverIgnored: true,
+    });
+    expect(store.taskOf(event.id)?.carryoverIgnored).toBeFalsy();
+    expect(store.taskOf(undated.id)?.carryoverIgnored).toBeFalsy();
+    expect(countOpenToday(usePlannerStore.getState().tasks)).toBe(2);
+    expect(countScheduledTodos(usePlannerStore.getState().tasks, addDaysISO(td, 6))).toBe(2);
+    for (const view of ["today", "next7"]) {
+      const html = renderTasks(`/tasks?view=${view}`);
+      expect(html).not.toContain("UI 设计");
+      expect(html).not.toContain(later.title);
+      expect(html).toContain(event.title);
+    }
+    expect(renderTasks("/tasks?view=list:proj")).toContain("UI 设计");
+    store.setTaskIgnored("t-multi", false);
+    expect(countOpenToday(usePlannerStore.getState().tasks)).toBe(3);
+    expect(renderTasks("/tasks?view=today")).toContain("UI 设计");
+    store.rescheduleTask(later.id, addDaysISO(td, 2));
+    expect(renderTasks("/tasks?view=next7")).toContain(later.title);
+  });
+
+  it("changes completion to ignored atomically and restores the original completion day on undo", () => {
+    const { td } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const doneAt = addDaysISO(td, -1);
+    store.updateTask("t-late", { done: true, doneAt });
+    storage.setAuthToken("test");
+    const patch = vi.spyOn(apiRepository, "patchPlannerTask").mockResolvedValue();
+    store.setTaskIgnored("t-late", true);
+    const ignored = { done: false, doneAt: null, carryoverIgnored: true };
+    const completed = { done: true, doneAt, carryoverIgnored: false };
+    const schedule = { kind: "todo", date: addDaysISO(td, -2), endDate: null };
+    expect(store.taskOf("t-late")).toMatchObject(ignored);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("t-late", ignored, { ...schedule, ...completed });
+    expect(store.undoLast()).toBe(true);
+    expect(store.taskOf("t-late")).toMatchObject(completed);
+    expect(patch).toHaveBeenLastCalledWith("t-late", completed, { ...schedule, ...ignored });
   });
 });
 
