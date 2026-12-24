@@ -363,7 +363,11 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     for (const incoming of incomingRecipes) {
       const idx = current.findIndex((r) => r.id === incoming.id || r.title === incoming.title);
       if (idx >= 0) {
-        current[idx] = { ...incoming, id: current[idx].id };
+        const previous = current[idx];
+        current[idx] = {
+          ...incoming, id: previous.id,
+          showOnMenu: incoming.showOnMenu === undefined ? previous.showOnMenu : incoming.showOnMenu,
+        };
         updated += 1;
       } else {
         current.unshift(incoming);

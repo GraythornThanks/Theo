@@ -65,6 +65,8 @@ export function InvitePage() {
       setEvent(res.event || null);
       setRecipes(res.recipes);
       setTags(res.tags || []);
+      setSelectedTag(tag => res.tags?.includes(tag) ? tag : "");
+      setPreviewRecipe(current => res.recipes.find(r => r.id === current?.id) ?? null);
     } catch (err) {
       if (review && !(err instanceof ApiError && err.status === 404)) {
         setReviewFailed(true);
@@ -130,7 +132,8 @@ export function InvitePage() {
       if (res.event) setEvent(res.event);
       if (!res.ok) toast(res.message || "点菜失败", "error");
     } catch (err) {
-      if (err instanceof ApiError && [404, 409].includes(err.status)) await loadInvite();
+      // A recipe can be hidden while a diner has the old menu open.
+      if (err instanceof ApiError && [400, 404, 409].includes(err.status)) await loadInvite();
       toast(err instanceof Error ? err.message : "点菜失败", "error");
     } finally {
       setBusy(false);

@@ -88,6 +88,43 @@ test("the same handles still reorder ingredients, bowls and steps separately", a
 test.describe("touchscreen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 } });
 
+  test("sauce visibility follows categories until overridden and can be reset", async ({ page }) => {
+    const toggle = page.getByRole("switch", { name: "在好友点菜页显示" });
+    const writes: Array<boolean | null> = [];
+    page.on("request", req => {
+      if (req.method() === "PUT" && req.url().endsWith("/api/recipes/prep")) {
+        writes.push(req.postDataJSON().showOnMenu);
+      }
+    });
+    await expect(toggle).toBeChecked();
+    await page.getByRole("button", { name: "选分类" }).tap();
+    const category = page.getByRole("group", { name: "分类" });
+    await category.getByRole("button", { name: /酱料/ }).tap();
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByText("纯酱料默认隐藏")).toBeVisible();
+    const second = category.getByRole("button", { name: /主食/ });
+    await second.tap();
+    await expect(toggle).toBeChecked();
+    await second.tap();
+    await expect(toggle).not.toBeChecked();
+    await page.getByRole("button", { name: "选好了" }).tap();
+    await toggle.tap();
+    await expect.poll(() => writes.at(-1)).toBe(true);
+    await page.getByRole("button", { name: "恢复默认" }).tap();
+    await expect(toggle).not.toBeChecked();
+    await page.getByRole("button", { name: "完成", exact: true }).tap();
+    await expect.poll(() => writes.at(-1)).toBeNull();
+    await expect(page.getByRole("heading", { name: "五红汤" })).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await toggle.tap();
+    await expect.poll(() => writes.at(-1)).toBe(true);
+    await toggle.tap();
+    await expect.poll(() => writes.at(-1)).toBe(false);
+    await page.getByRole("button", { name: "返回菜本" }).tap();
+    await expect(page.getByText("点菜页隐藏")).toBeVisible();
+    await expect(page.getByRole("button", { name: "点 五红汤" })).toBeVisible();
+  });
+
   test("touch drag moves a row, and a tap can move it back or insert a bowl over a selection", async ({ page }) => {
     const handle = page.getByLabel("拖动食材「花生米」");
     await handle.evaluate(el => el.scrollIntoView({ block: "center" }));

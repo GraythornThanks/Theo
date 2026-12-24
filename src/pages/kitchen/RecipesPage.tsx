@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   Check,
   Dices,
+  EyeOff,
   Plus,
   RefreshCw,
   Search,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { countPrepBowls } from "@/core/kitchen/parser";
+import { isOnGuestMenu } from "@/core/kitchen/menuVisibility";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import { useKitchenStore } from "@/stores/kitchenStore";
@@ -333,6 +335,12 @@ export function RecipesPage() {
                         {r.isDraft && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-cream)] text-foreground text-[11px] font-semibold">
                             草稿
+                          </span>
+                        )}
+                        {!r.isDraft && !isOnGuestMenu(r) && (
+                          <span className="inline-flex items-center gap-1 rounded-[5px] bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            <EyeOff className="size-3" aria-hidden="true" />
+                            点菜页隐藏
                           </span>
                         )}
                         <RecipeSpice level={r.spiceLevel} compact />

@@ -5,6 +5,63 @@ from pathlib import Path
 from tests.conftest import bootstrap_owner, make_client
 
 
+def test_guest_menu_visibility_controls_recipes_tags_and_orders(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        sauce = {"id": "sauce", "title": "自制烧烤料", "tags": ["🥫 酱料"]}
+        dish = {"id": "dish", "title": "清炖牛肋条配东北苏子酱", "tags": ["🐮 牛"]}
+        recipes = [
+            sauce, dish,
+            {"id": "mixed", "title": "酱烧猪蹄", "tags": ["酱料", "猪"]},
+            {"id": "untagged", "title": "蒜蓉辣椒酱"},
+            {"id": "draft", "title": "草稿", "isDraft": True, "showOnMenu": True},
+            {"id": "hidden", "title": "留给自己", "tags": ["隐藏分类"], "showOnMenu": False},
+        ]
+        client.post("/api/recipes/bulk", headers=owner, json={"recipes": recipes}).raise_for_status()
+        client.put("/api/events/party", headers=owner, json={
+            "title": "聚餐", "orderedDishes": [{"recipeId": "sauce"}, {"recipeId": "hidden"}],
+        }).raise_for_status()
+        token = client.post("/api/events/party/invite", headers=owner).json()["inviteToken"]
+
+        def menu():
+            return client.get("/api/invite?eventId=party", headers={"X-Invite-Token": token}).json()
+
+        def order(key):
+            return client.post("/api/invite/orders", json={
+                "eventId": "party", "inviteToken": token, "recipeId": key, "orderedBy": "好友",
+            })
+
+        guest = menu()
+        assert {r["id"] for r in guest["recipes"]} == {"dish", "mixed"}
+        assert set(guest["tags"]) == {"🐮 牛", "酱料", "猪"}
+        assert guest["event"]["orderedDishes"] == []
+        for key in ("sauce", "untagged", "draft", "hidden"):
+            assert order(key).status_code == 400
+        assert [d["recipeId"] for d in order("dish").json()["event"]["orderedDishes"]] == ["dish"]
+
+        # A setting also applies to existing links, including orders placed before the change.
+        client.put("/api/recipes/sauce", headers=owner, json={**sauce, "showOnMenu": True}).raise_for_status()
+        client.put("/api/recipes/dish", headers=owner, json={**dish, "showOnMenu": False}).raise_for_status()
+        assert order("dish").status_code == 400
+        assert [d["recipeId"] for d in order("sauce").json()["event"]["orderedDishes"]] == ["sauce"]
+        assert {r["id"] for r in menu()["recipes"]} == {"sauce", "mixed"}
+        snapshot = client.get("/api/space/snapshot", headers=owner).json()
+        assert len(snapshot["recipes"]) == len(recipes)
+        assert len(snapshot["events"][0]["orderedDishes"]) == 3
+        assert next(r for r in snapshot["recipes"] if r["id"] == "dish")["showOnMenu"] is False
+
+        # Old clients omit the setting, while explicit null returns to automatic mode.
+        client.post("/api/recipes/bulk", headers=owner, json={
+            "mode": "upsert", "recipes": [sauce, dish],
+        }).raise_for_status()
+        assert {r["id"] for r in menu()["recipes"]} == {"sauce", "mixed"}
+        client.put("/api/recipes/sauce", headers=owner, json={**sauce, "showOnMenu": None}).raise_for_status()
+        assert {r["id"] for r in menu()["recipes"]} == {"mixed"}
+        client.put("/api/recipes/sauce", headers=owner, json={**sauce, "tags": ["酱料", "素"]}).raise_for_status()
+        assert {r["id"] for r in menu()["recipes"]} == {"sauce", "mixed"}
+        assert client.put("/api/recipes/dish", headers=owner, json={**dish, "showOnMenu": "false"}).status_code == 422
+
+
 def test_optional_recipe_spice_level(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, boot = bootstrap_owner(client)

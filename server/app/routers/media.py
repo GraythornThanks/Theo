@@ -9,13 +9,12 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from ..config import Settings
 from ..deps import get_optional_auth, get_session, get_settings, require_auth
-from ..models import RecipeRecord
 from ..services import AuthContext
-from .invite import shared_event
+from .invite import menu_recipes, shared_event
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -110,10 +109,7 @@ def get_media(
 ):
     if not auth:
         shared_event(session, eventId, invite_token)
-        visible = session.exec(select(RecipeRecord.id).where(
-            RecipeRecord.is_draft.is_(False), RecipeRecord.cover_image == f"/api/media/{filename}"
-        )).first()
-        if not visible:
+        if not menu_recipes(session, cover_image=f"/api/media/{filename}"):
             raise HTTPException(404, "图片不存在")
     match = _SAFE_FILENAME_RE.fullmatch(filename)
     if not match:

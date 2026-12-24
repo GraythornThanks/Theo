@@ -73,6 +73,8 @@ export interface Recipe {
   isPublicDemo?: boolean;
   isSignature?: boolean;
   isDraft?: boolean;
+  /** true/false is the owner's choice. Null or absent follows the category. */
+  showOnMenu?: boolean | null;
   baseServings?: number;
   cookMinutes?: number;
   spiceLevel?: SpiceLevel | null;

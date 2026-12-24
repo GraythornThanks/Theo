@@ -11,6 +11,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeMenuSwitch } from "@/components/kitchen/RecipeMenuSwitch";
 import { Bowl, isSeasoningBatch, SeasoningShelf } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { StepHeatBadge } from "@/components/kitchen/StepHeatBadge";
@@ -39,6 +40,7 @@ export function RecipeDetailPage() {
   const recipe = useRecipeStore((s) => s.recipes.find((r) => r.id === id));
   const removeRecipe = useRecipeStore((s) => s.removeRecipe);
   const toggleSignature = useRecipeStore((s) => s.toggleSignature);
+  const upsertRecipe = useRecipeStore((s) => s.upsertRecipe);
   const markRecipeCompleted = useRecipeStore((s) => s.markRecipeCompleted);
 
   const activeEvent = useKitchenStore((s) => s.getActiveEvent());
@@ -176,10 +178,17 @@ export function RecipeDetailPage() {
           <h1 className="text-[28px] sm:text-[34px] font-semibold leading-[1.15] tracking-tight text-foreground m-0">
             {recipe.title}
           </h1>
-          {recipe.tags.length > 0 && (
-            <p className="mt-2 mb-0 text-[13.5px] text-muted-foreground">
-              {recipe.tags.join("  ·  ")}
-            </p>
+          {(recipe.tags.length > 0 || (canEdit && !recipe.isDraft)) && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+              {recipe.tags.length > 0 && (
+                <p className="m-0 text-[13.5px] text-muted-foreground">{recipe.tags.join("  ·  ")}</p>
+              )}
+              {canEdit && !recipe.isDraft && (
+                <RecipeMenuSwitch compact recipe={recipe} onChange={(showOnMenu) => {
+                  void upsertRecipe({ ...recipe, showOnMenu, updatedAt: new Date().toISOString() });
+                }} />
+              )}
+            </div>
           )}
           {noteText && (
             <p className="mt-4 mb-0 pl-3.5 py-1 border-l-[3px] border-[#C98223] text-[14.5px] text-foreground leading-relaxed max-w-[40em]">

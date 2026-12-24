@@ -26,6 +26,7 @@ import {
 } from "@/core/kitchen/exporter";
 import { formatMealDate } from "@/core/kitchen/formatDate";
 import { matchRecipesByFridge } from "@/core/kitchen/matcher";
+import { isOnGuestMenu } from "@/core/kitchen/menuVisibility";
 import {
   deriveIngredientsFromBowls,
   extractStepHeat,
@@ -225,8 +226,33 @@ describe("Phase 4 Kitchen Core Engines", () => {
     expect(radishShop?.inFridgeHint).toBe("冰箱已有 1根");
   });
 
+  it("uses sauce defaults only for the guest menu and respects explicit choices", () => {
+    const sauce = makeSampleRecipe({ title: "秘制配方", tags: ["🥫 酱料"] });
+    const hidden = makeSampleRecipe({ id: "dish", showOnMenu: false });
+    expect(isOnGuestMenu(sauce)).toBe(false);
+    expect(isOnGuestMenu({ ...sauce, tags: ["🍶酱料", "蘸料"] })).toBe(false);
+    expect(isOnGuestMenu({ ...sauce, tags: ["酱料", "🐮 牛"] })).toBe(true);
+    expect(isOnGuestMenu({ ...sauce, tags: [], title: "蒜蓉辣椒酱" })).toBe(false);
+    expect(isOnGuestMenu({ ...sauce, tags: [], title: "清炖牛肋条配东北苏子酱" })).toBe(true);
+    expect(isOnGuestMenu({ ...sauce, showOnMenu: true })).toBe(true);
+    expect(isOnGuestMenu({ ...sauce, showOnMenu: true, isDraft: true })).toBe(false);
+    expect(isOnGuestMenu(hidden)).toBe(false);
+    useRecipeStore.setState({ recipes: [sauce, hidden] });
+    expect(useRecipeStore.getState().getCompletedRecipes()).toHaveLength(2);
+  });
+
+  it("keeps a manual visibility choice when merging legacy recipes and honors an explicit reset", async () => {
+    const recipe = makeSampleRecipe({ showOnMenu: false });
+    useRecipeStore.setState({ recipes: [recipe] });
+    const store = useRecipeStore.getState();
+    await store.mergeImportedData([makeSampleRecipe()]);
+    expect(store.getById(recipe.id)?.showOnMenu).toBe(false);
+    await store.mergeImportedData([makeSampleRecipe({ showOnMenu: null })]);
+    expect(store.getById(recipe.id)?.showOnMenu).toBeNull();
+  });
+
   it("exports & parses unified Theo v2, legacy kitchen v1, raw Recipe[], and legacy Planner v1 backups", () => {
-    const recipe = makeSampleRecipe({ spiceLevel: 2 });
+    const recipe = makeSampleRecipe({ spiceLevel: 2, showOnMenu: false });
     const jsonV2 = buildFullBackupJson({
       planner: { lists: [], tasks: [], habits: [] },
       recipes: [recipe],
@@ -239,6 +265,7 @@ describe("Phase 4 Kitchen Core Engines", () => {
     expect(parsedV2.format).toBe("theo-v2");
     expect(parsedV2.recipes).toHaveLength(1);
     expect(parsedV2.recipes[0].spiceLevel).toBe(2);
+    expect(parsedV2.recipes[0].showOnMenu).toBe(false);
     expect(parsedV2.planner).toBeDefined();
 
     // Legacy kitchen v1

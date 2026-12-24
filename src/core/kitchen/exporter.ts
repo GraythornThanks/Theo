@@ -204,6 +204,8 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
       isPublicDemo: Boolean(item.isPublicDemo),
       isDraft: isDraft || undefined,
       isSignature: Boolean(item.isSignature),
+      showOnMenu: typeof item.showOnMenu === "boolean" || item.showOnMenu === null
+        ? item.showOnMenu : undefined,
       spiceLevel: item.spiceLevel && SPICE_LEVELS.includes(item.spiceLevel) ? item.spiceLevel : null,
       tags: Array.isArray(item.tags)
         ? item.tags.map((t) => String(t).trim()).filter(Boolean)

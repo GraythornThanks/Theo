@@ -14,6 +14,7 @@ class RecipePayload(BaseModel):
     isPublicDemo: bool = False
     isSignature: bool = False
     isDraft: bool = False
+    showOnMenu: bool | None = Field(default=None, strict=True)
     baseServings: int | None = None
     cookMinutes: int | None = None
     spiceLevel: int | None = Field(default=None, strict=True, ge=1, le=3)

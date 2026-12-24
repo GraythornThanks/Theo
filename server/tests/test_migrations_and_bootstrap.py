@@ -5,9 +5,29 @@ import sqlite3
 from pathlib import Path
 
 from alembic import command
+from sqlmodel import Session, create_engine
 
 from app.db import build_alembic_config
+from app.routers.invite import menu_recipes
 from tests.conftest import bootstrap_owner, make_client
+
+
+def test_existing_recipes_follow_guest_menu_defaults_after_upgrade(tmp_path: Path):
+    path = tmp_path / "theo.db"
+    url = f"sqlite:///{path}"
+    command.upgrade(build_alembic_config(url), "0007")
+    with sqlite3.connect(path) as db:
+        db.executemany(
+            "INSERT INTO recipes (id,title,tags,is_public_demo,is_signature,is_draft,note,ingredient_bowls,"
+            "ingredients,steps,sort_order,created_at,updated_at) "
+            "VALUES (?,?,?,0,0,0,'','[]','[]','[]',0,'2026-01-01','2026-01-01')",
+            [("sauce", "红油", '["🥫 酱料"]'), ("dish", "酱烧猪蹄", '["🐷 猪"]')],
+        )
+    command.upgrade(build_alembic_config(url), "head")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT count(*) FROM recipes WHERE show_on_menu IS NULL").fetchone() == (2,)
+    with Session(create_engine(url)) as session:
+        assert [r.id for r in menu_recipes(session)] == ["dish"]
 
 
 def test_habit_upgrade_preserves_existing_days(tmp_path: Path):

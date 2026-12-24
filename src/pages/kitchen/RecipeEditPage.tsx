@@ -30,6 +30,7 @@ import {
 } from "@/components/kitchen/RecipeEditorDrag";
 import { ingredientNames, makeUid, moveIngredient, type BatchDraft } from "@/core/kitchen/recipeEditing";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeMenuSwitch } from "@/components/kitchen/RecipeMenuSwitch";
 import { SpicePicker } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
@@ -562,6 +563,7 @@ function RecipeEditor() {
   const [coverImage, setCoverImage] = useState(existing?.coverImage || "");
   const [uploadingCover, setUploadingCover] = useState(false);
   const [isSignature, setIsSignature] = useState(Boolean(existing?.isSignature));
+  const [showOnMenu, setShowOnMenu] = useState<boolean | null>(existing?.showOnMenu ?? null);
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel | null>(existing?.spiceLevel ?? null);
   const [isDraftFlag, setIsDraftFlag] = useState(existing ? Boolean(existing.isDraft) : true);
   const [selectedTags, setSelectedTags] = useState<string[]>(existing?.tags || []);
@@ -672,6 +674,7 @@ function RecipeEditor() {
       title: trimmedTitle,
       coverImage,
       isSignature,
+      showOnMenu,
       spiceLevel,
       isDraftFlag,
       selectedTags,
@@ -697,6 +700,7 @@ function RecipeEditor() {
         isPublicDemo: false,
         isDraft: isDraftFlag || undefined,
         isSignature,
+        showOnMenu,
         spiceLevel,
         baseServings,
         cookMinutes,
@@ -717,6 +721,7 @@ function RecipeEditor() {
     title,
     coverImage,
     isSignature,
+    showOnMenu,
     spiceLevel,
     baseServings,
     cookMinutes,
@@ -847,6 +852,7 @@ function RecipeEditor() {
       isPublicDemo: false,
       isDraft: false,
       isSignature,
+      showOnMenu,
       spiceLevel,
       baseServings,
       cookMinutes,
@@ -1089,6 +1095,7 @@ function RecipeEditor() {
             )}
           </div>
 
+          <RecipeMenuSwitch recipe={{ title, tags: selectedTags, showOnMenu }} onChange={setShowOnMenu} />
           <SpicePicker value={spiceLevel} onChange={setSpiceLevel} />
 
           <textarea

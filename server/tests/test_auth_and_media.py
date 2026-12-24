@@ -187,6 +187,17 @@ def test_media_upload_deduplication_and_cover_visibility(tmp_path: Path):
             assert response.status_code == (404 if draft else 200)
         assert response.content == TINY_JPEG
         assert response.headers["cache-control"] == "no-store"
+        client.put("/api/recipes/dish", headers=headers, json={
+            "title": "菜品", "showOnMenu": False, "coverImage": body1["url"],
+        }).raise_for_status()
+        assert client.get(url, headers=guest).status_code == 404
+        assert client.get(url, headers=headers).status_code == 200
+        # A shared image remains visible if another visible recipe uses it.
+        sauce = {"title": "自制辣酱", "tags": ["酱料"], "coverImage": body1["url"]}
+        client.put("/api/recipes/sauce", headers=headers, json=sauce).raise_for_status()
+        assert client.get(url, headers=guest).status_code == 404
+        client.put("/api/recipes/sauce", headers=headers, json={**sauce, "showOnMenu": True}).raise_for_status()
+        assert client.get(url, headers=guest).status_code == 200
         client.delete("/api/events/dinner/invite", headers=headers)
         assert client.get(url, headers=guest).status_code == 404
 

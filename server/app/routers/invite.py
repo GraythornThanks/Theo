@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import text
+from sqlalchemy.orm import load_only
 from sqlmodel import Session, select
 
 from ..deps import get_session
@@ -13,6 +15,35 @@ from ..security import iso_now
 from ..services import normalize_string_list
 
 router = APIRouter(prefix="/api/invite", tags=["invite"])
+
+
+_SAUCE_LABELS = ("酱料", "纯酱料", "酱", "酱汁", "蘸酱", "蘸料", "蘸汁", "蘸水", "料汁", "调味汁", "调味酱")
+
+
+def _show_on_menu(recipe: RecipeRecord) -> bool:
+    if recipe.show_on_menu is not None:
+        return recipe.show_on_menu
+    # Keep in sync with src/core/kitchen/menuVisibility.ts. Categories take priority
+    # so a dish served with a sauce (e.g. 牛肋条配东北苏子酱) stays on the menu.
+    labels = [re.sub(r"^\W+", "", tag.strip()) for tag in recipe.tags or [] if tag.strip()]
+    if labels:
+        return any(label not in _SAUCE_LABELS for label in labels)
+    title = recipe.title.strip()
+    return not title.endswith(_SAUCE_LABELS) or "配" in title or "佐" in title
+
+
+def menu_recipes(
+    session: Session, *, details: bool = False, cover_image: str | None = None,
+) -> list[RecipeRecord]:
+    """Apply the same guest policy to menu details, orders and shared covers."""
+    columns = [RecipeRecord.id, RecipeRecord.title, RecipeRecord.tags, RecipeRecord.show_on_menu]
+    query = select(RecipeRecord).where(RecipeRecord.is_draft.is_(False))
+    if cover_image is not None:
+        query = query.where(RecipeRecord.cover_image == cover_image)
+    if details:
+        columns.extend([RecipeRecord.cover_image, RecipeRecord.spice_level, RecipeRecord.ingredients])
+        query = query.order_by(RecipeRecord.sort_order, RecipeRecord.updated_at.desc())
+    return [recipe for recipe in session.exec(query.options(load_only(*columns))) if _show_on_menu(recipe)]
 
 
 def shared_event(session: Session, event_id: str, token: str, *, writing: bool = False) -> MealEventRecord:
@@ -72,11 +103,7 @@ def enter_invite(
     session: Session = Depends(get_session),
 ) -> dict:
     event = shared_event(session, eventId, invite_token)
-    recipes = session.exec(
-        select(RecipeRecord)
-        .where(RecipeRecord.is_draft.is_(False))
-        .order_by(RecipeRecord.sort_order, RecipeRecord.updated_at.desc())
-    ).all()
+    recipes = menu_recipes(session, details=True)
     return {
         "ok": True,
         "event": _menu_event(event, {r.id for r in recipes}),
@@ -98,7 +125,7 @@ def add_invite_taboo(body: InviteTabooRequest, session: Session = Depends(get_se
 @router.post("/orders")
 def mutate_invite_order(body: InviteOrderRequest, session: Session = Depends(get_session)) -> dict:
     event = shared_event(session, body.eventId, body.inviteToken, writing=True)
-    recipe_ids = set(session.exec(select(RecipeRecord.id).where(RecipeRecord.is_draft.is_(False))))
+    recipe_ids = {r.id for r in menu_recipes(session)}
     if body.recipeId not in recipe_ids:
         raise HTTPException(400, "这道菜暂不可点")
     diner = body.orderedBy

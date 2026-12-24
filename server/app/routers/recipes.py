@@ -47,6 +47,9 @@ def _upsert_recipe_record(
         existing.is_public_demo = bool(body.isPublicDemo)
         existing.is_signature = bool(body.isSignature)
         existing.is_draft = bool(body.isDraft)
+        # Omission by an older app preserves the choice. Explicit null restores automatic mode.
+        if "showOnMenu" in body.model_fields_set:
+            existing.show_on_menu = body.showOnMenu
         existing.base_servings = body.baseServings
         existing.cook_minutes = body.cookMinutes
         # Older clients omit this field. Only an explicit null clears the rating.
@@ -70,6 +73,7 @@ def _upsert_recipe_record(
         is_public_demo=bool(body.isPublicDemo),
         is_signature=bool(body.isSignature),
         is_draft=bool(body.isDraft),
+        show_on_menu=body.showOnMenu,
         base_servings=body.baseServings,
         cook_minutes=body.cookMinutes,
         spice_level=body.spiceLevel,
