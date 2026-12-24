@@ -26,6 +26,7 @@ def test_existing_recipes_follow_guest_menu_defaults_after_upgrade(tmp_path: Pat
     command.upgrade(build_alembic_config(url), "head")
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM recipes WHERE show_on_menu IS NULL").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM recipes WHERE idea IS NULL").fetchone() == (2,)
     with Session(create_engine(url)) as session:
         assert [r.id for r in menu_recipes(session)] == ["dish"]
 

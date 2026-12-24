@@ -14,6 +14,7 @@ import { AppRoutes } from "@/App";
 import { OrderedDishList } from "@/components/kitchen/OrderReview";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
 import { aggregateShoppingList } from "@/core/kitchen/aggregator";
+import { duplicateDish, inGroup, isPendingRecipe, moveIdea, newIdea, referenceUrl } from "@/core/kitchen/recipeIdeas";
 import {
   classifyShoppingMisc,
   DEFAULT_PANTRY_STAPLES,
@@ -224,6 +225,64 @@ describe("Phase 4 Kitchen Core Engines", () => {
     expect(brisketShop?.inFridgeHint).toBe("冰箱冷冻已有");
     const radishShop = shop.find((i) => i.standardName === "白萝卜");
     expect(radishShop?.inFridgeHint).toBe("冰箱已有 1根");
+  });
+
+  it("uses one id for a private idea, a resumable draft and the finished recipe", async () => {
+    const r = newIdea([], "learn", "  脆皮烧肉  ");
+    const store = useRecipeStore.getState();
+    await store.upsertRecipe(r);
+    expect(store.getDraftRecipes()).toHaveLength(0);
+    expect(store.getCompletedRecipes()).toHaveLength(0);
+    expect(isOnGuestMenu(r)).toBe(false);
+    expect(formatRecipesToMarkdown([r])).not.toContain(r.title);
+    expect(aggregateShoppingList([{ recipe: { ...r, ingredients: makeSampleRecipe().ingredients } }], [])).toEqual([]);
+    store.setStatusFilter("ideas");
+    expect(store.getVisibleRecipes()).toHaveLength(1);
+    expect(await store.markRecipeCompleted(r.id)).toBe(false);
+    const started = { ...r, idea: { ...r.idea, source: "老饭骨", started: true }, steps: [{ stepNo: 1, text: "烤肉" }] };
+    await store.upsertRecipe(started);
+    store.setKeyword("饭骨");
+    expect(store.getVisibleRecipes()).toHaveLength(1);
+    expect(store.getDraftRecipes()).toHaveLength(1);
+    expect(await store.markRecipeCompleted(r.id)).toBe(true);
+    expect(store.getVisibleRecipes()).toHaveLength(0);
+    expect(store.getDraftRecipes()).toHaveLength(0);
+    expect(store.getCompletedRecipes()[0].idea?.source).toBe("老饭骨");
+    expect(useRecipeStore.getState().recipes).toHaveLength(1);
+  });
+
+  it("restores same-name ideas without overwriting recipes or importing unsafe links", async () => {
+    const dish = makeSampleRecipe({ title: "XO 酱" });
+    const idea = newIdea([], "record", "ＸＯ酱");
+    expect(duplicateDish([dish], idea.title)).toEqual(dish);
+    expect(duplicateDish([dish], dish.title, dish.id)).toBeUndefined();
+    const store = useRecipeStore.getState();
+    await store.upsertRecipe(dish);
+    idea.title = dish.title;
+    idea.idea.url = "javascript:alert(1)";
+    idea.idea.image = "https://example.org/track.jpg";
+    const imported = parseBackupPayload(JSON.stringify([idea]));
+    await store.mergeImportedData(imported.recipes);
+    expect(store.getCompletedRecipes()[0].id).toEqual(dish.id);
+    expect(store.getById(idea.id)?.idea).toEqual({ ...idea.idea, url: "", image: "" });
+    expect(referenceUrl("https://example.org/video")).toBe("https://example.org/video");
+    expect(referenceUrl("https://user:pass@example.org/")).toBe("");
+  });
+
+  it("reorders within and across idea groups, including tied positions", () => {
+    const rows = ["a", "b", "c"].map(id => ({ ...newIdea([], "learn", id), id }));
+    const move = (id: string, group: "learn" | "record", before?: string) => {
+      for (const change of moveIdea(rows, id, group, before)) {
+        rows[rows.findIndex(r => r.id === change.id)] = change;
+      }
+    };
+    move("c", "learn", "b");
+    expect(inGroup(rows, "learn").map(r => r.id)).toEqual(["a", "c", "b"]);
+    move("a", "record");
+    move("b", "record", "a");
+    expect(inGroup(rows, "record").map(r => r.id)).toEqual(["b", "a"]);
+    expect(rows.every(isPendingRecipe)).toBe(true);
+    expect(moveIdea(rows, "b", "record", "b")).toEqual([]);
   });
 
   it("uses sauce defaults only for the guest menu and respects explicit choices", () => {

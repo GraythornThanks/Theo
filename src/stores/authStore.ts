@@ -308,10 +308,16 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         await apiRepository.flushQueue();
         if (apiRepository.getSyncState().pendingCount) return;
         const habitsAtRequest = usePlannerStore.getState().habits;
+        const recipesAtRequest = useRecipeStore.getState().recipes;
         const payload = await apiRepository.fetchSnapshot();
         if (token !== storage.getAuthToken() || !get().authenticated || apiRepository.getSyncState().pendingCount) return;
-        // A check-in can finish while an older foreground snapshot is in flight.
+        // A check-in or quick entry may finish while an older snapshot is in flight.
         const habits = usePlannerStore.getState().habits;
+        const { recipes, managedTags } = useRecipeStore.getState();
+        if (recipes !== recipesAtRequest) {
+          payload.recipes = recipes;
+          payload.recipeTags = managedTags;
+        }
         get().hydrateFromSnapshot(habits === habitsAtRequest ? payload : { ...payload, plannerHabits: habits });
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {

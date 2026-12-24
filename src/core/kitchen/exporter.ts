@@ -1,4 +1,5 @@
 import { deriveIngredientsFromBowls, legacyIngredientsToBowls } from "./parser";
+import { isPendingRecipe, readIdea } from "./recipeIdeas";
 import { SPICE_LABELS, SPICE_LEVELS } from "@/types/kitchen";
 import type { FridgeItem, MealEvent, Recipe, ShoppingItem, StorageZone } from "@/types/kitchen";
 import type { Habit, Task, TaskList } from "@/types/planner";
@@ -60,7 +61,8 @@ export interface ParsedBackupResult {
   friendTaboos?: string[];
 }
 
-export function formatRecipesToMarkdown(recipes: Recipe[]): string {
+export function formatRecipesToMarkdown(all: Recipe[]): string {
+  const recipes = all.filter(r => !isPendingRecipe(r));
   const today = new Date().toISOString().slice(0, 10);
   const header = [
     "# Theo 私房食谱集",
@@ -203,6 +205,7 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
         typeof item.coverImage === "string" && item.coverImage ? item.coverImage : undefined,
       isPublicDemo: Boolean(item.isPublicDemo),
       isDraft: isDraft || undefined,
+      idea: readIdea(item.idea),
       isSignature: Boolean(item.isSignature),
       showOnMenu: typeof item.showOnMenu === "boolean" || item.showOnMenu === null
         ? item.showOnMenu : undefined,

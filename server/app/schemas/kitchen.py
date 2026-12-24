@@ -5,6 +5,15 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class RecipeIdea(BaseModel):
+    group: Literal["learn", "record"]
+    position: float = Field(default=0, allow_inf_nan=False)
+    started: bool = False
+    source: str = ""
+    url: str = Field(default="", pattern=r"^(?:https?://[^\s]+)?$")
+    image: str = Field(default="", pattern=r"^(?:/api/media/[a-f0-9]{64}\.(?:jpg|png|webp)|data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)?$")
+
+
 class RecipePayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -15,6 +24,7 @@ class RecipePayload(BaseModel):
     isSignature: bool = False
     isDraft: bool = False
     showOnMenu: bool | None = Field(default=None, strict=True)
+    idea: RecipeIdea | None = None
     baseServings: int | None = None
     cookMinutes: int | None = None
     spiceLevel: int | None = Field(default=None, strict=True, ge=1, le=3)

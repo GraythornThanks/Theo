@@ -40,6 +40,7 @@ export function aggregateShoppingList(
   const buckets = new Map<string, Bucket>();
 
   for (const { recipe, portions, servings } of plans) {
+    if (recipe.isDraft) continue;
     const dishPortions = portions !== undefined && portions > 0 ? portions : undefined;
     const scaledList =
       dishPortions !== undefined

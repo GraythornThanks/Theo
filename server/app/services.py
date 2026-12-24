@@ -232,6 +232,7 @@ def serialize_recipe(recipe: RecipeRecord) -> dict[str, Any]:
         "isSignature": recipe.is_signature,
         "isDraft": recipe.is_draft,
         "showOnMenu": recipe.show_on_menu,
+        "idea": recipe.idea,
         "baseServings": recipe.base_servings,
         "cookMinutes": recipe.cook_minutes,
         "spiceLevel": recipe.spice_level,

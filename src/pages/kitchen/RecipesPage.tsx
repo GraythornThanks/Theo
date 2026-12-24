@@ -11,6 +11,8 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { RecipeIdeas } from "@/components/kitchen/RecipeIdeas";
+import { isPendingRecipe } from "@/core/kitchen/recipeIdeas";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
 import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
@@ -58,6 +60,9 @@ export function RecipesPage() {
 
   const [randomDishId, setRandomDishId] = useState<string | null>(null);
 
+  const [addingIdea, setAddingIdea] = useState(false);
+  const ideas = statusFilter === "ideas";
+  const ideaCount = recipes.filter(isPendingRecipe).length;
   const allTags = getAllIngredientTags();
   const visibleRecipes = getVisibleRecipes();
   const completedCount = getCompletedRecipes().length;
@@ -74,7 +79,7 @@ export function RecipesPage() {
   );
 
   const handleRandomPick = () => {
-    const pool = visibleRecipes.length > 0 ? visibleRecipes : getCompletedRecipes();
+    const pool = visibleRecipes.filter(r => !r.isDraft);
     if (pool.length === 0) {
       toast("当前筛选范围内暂无可抽取的菜谱");
       return;
@@ -102,7 +107,7 @@ export function RecipesPage() {
         <header className="flex items-center justify-between gap-2 mb-4">
           <ScreenTitle bold="私房" light="菜本" />
           <div className="flex items-center gap-1.5 shrink-0">
-            <Button
+            {statusFilter === "completed" && <Button
               type="button"
               variant="ghost"
               size="icon"
@@ -111,7 +116,7 @@ export function RecipesPage() {
               title="今天吃什么"
             >
               <Dices className="w-[18px] h-[18px]" aria-hidden="true" />
-            </Button>
+            </Button>}
             <Button
               type="button"
               variant="ghost"
@@ -130,7 +135,7 @@ export function RecipesPage() {
                 aria-hidden="true"
               />
             </Button>
-            <Button type="button" onClick={() => navigate("/recipes/new")} className="ml-0.5">
+            <Button type="button" onClick={() => ideas ? setAddingIdea(true) : navigate("/recipes/new")} className="ml-0.5">
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>新建</span>
             </Button>
@@ -148,7 +153,7 @@ export function RecipesPage() {
               type="search"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜菜名、食材或分类"
+              placeholder={ideas ? "搜菜名、来源或备注" : "搜菜名、食材或分类"}
               aria-label="搜索菜谱"
               className="w-full h-11 rounded-[8px] bg-card border border-border pl-10 pr-10 text-[14px] text-foreground placeholder:text-muted-foreground shadow-[var(--shadow-card)] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
@@ -164,7 +169,27 @@ export function RecipesPage() {
             )}
           </div>
 
-          <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-1 bg-background/95 backdrop-blur-xs">
+          <div role="group" aria-label="菜本视图" className="grid grid-cols-3 gap-2 sm:flex sm:gap-2.5">
+            {([
+              ["completed", "菜谱", completedCount],
+              ["ideas", "待收录", ideaCount],
+              ["draft", "草稿箱", draftCount],
+            ] as const).map(([key, label, count]) => (
+              <button key={key} type="button" aria-pressed={statusFilter === key}
+                onClick={() => {
+                  if (key === statusFilter) return;
+                  clearFilters();
+                  setStatusFilter(key);
+                  setAddingIdea(false);
+                }}
+                className={cn("inline-flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md text-[13px] font-semibold sm:px-4",
+                  statusFilter === key ? "ic-selected bg-[var(--pastel-mint)] text-foreground" : "bg-card text-muted-foreground shadow-[var(--shadow-card)] hover:text-foreground")}>
+                {label} <span className="text-xs tabular-nums">{count}</span>
+              </button>
+            ))}
+          </div>
+
+          {!ideas && <div className="mt-2 sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-1 bg-background/95 backdrop-blur-xs">
             <RecipeCategoryBar label="按分类筛选，可多选">
               <button
                 type="button"
@@ -227,41 +252,22 @@ export function RecipesPage() {
                 <span>管理分类</span>
               </button>
             </RecipeCategoryBar>
-          </div>
+          </div>}
         </search>
 
-        {/* Count + Drafts Toggle */}
-        <div className="flex items-center justify-between gap-2 mb-3 text-[13px]">
-          <p className="m-0 text-muted-foreground tabular-nums">
-            {statusFilter === "draft" ? "草稿" : noFilter && !keyword ? "全部" : "找到"}{" "}
-            <strong className="text-foreground font-semibold">{visibleRecipes.length}</strong>
-            {!noFilter || keyword ? ` / ${totalInView}` : ""} 道
-          </p>
-          <div className="flex items-center gap-2">
-            {!noFilter && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-primary font-semibold cursor-pointer px-1 hover:underline"
-              >
-                清空筛选
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === "draft" ? "completed" : "draft")}
-              aria-pressed={statusFilter === "draft"}
-              className={cn(
-                "inline-flex items-center gap-1 px-3 h-8 rounded-[6px] text-[12.5px] font-semibold tabular-nums cursor-pointer transition-colors",
-                statusFilter === "draft"
-                  ? "bg-[var(--pastel-cream)] text-foreground ic-selected"
-                  : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-              )}
-            >
-              {statusFilter === "draft" ? `回到菜谱 ${completedCount}` : `草稿箱 ${draftCount}`}
+        {ideas ? (
+          <RecipeIdeas visible={visibleRecipes} adding={addingIdea} setAdding={setAddingIdea} />
+        ) : <>
+        {(!noFilter || keyword) && (
+          <div className="mb-3 flex items-center justify-between gap-2 text-[13px]">
+            <p className="m-0 text-muted-foreground tabular-nums">
+              找到 <strong className="text-foreground">{visibleRecipes.length}</strong> / {totalInView} 道
+            </p>
+            <button type="button" onClick={clearFilters} className="cursor-pointer px-1 font-semibold text-primary">
+              清空筛选
             </button>
           </div>
-        </div>
+        )}
 
         {/* Container-Query Recipe Grid */}
         <section className="recipes-grid-container" aria-label="菜谱列表">
@@ -347,7 +353,7 @@ export function RecipesPage() {
                       </div>
 
                       <h2 className="m-0 text-[16.5px] font-semibold leading-snug text-foreground">
-                        <Link to={`/recipes/${r.id}`} className="card-link">
+                        <Link to={`/recipes/${r.id}${r.isDraft && r.idea ? "/edit" : ""}`} className="card-link">
                           {r.title}
                         </Link>
                       </h2>
@@ -396,6 +402,7 @@ export function RecipesPage() {
             </div>
           )}
         </section>
+        </>}
       </div>
 
       {/* Random Dish Modal */}

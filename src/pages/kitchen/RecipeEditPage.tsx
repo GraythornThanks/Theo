@@ -30,6 +30,7 @@ import {
 } from "@/components/kitchen/RecipeEditorDrag";
 import { ingredientNames, makeUid, moveIngredient, type BatchDraft } from "@/core/kitchen/recipeEditing";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeReference } from "@/components/kitchen/RecipeReference";
 import { RecipeMenuSwitch } from "@/components/kitchen/RecipeMenuSwitch";
 import { SpicePicker } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
@@ -555,7 +556,7 @@ function RecipeEditor() {
 
   const existing = useMemo(() => (id ? recipes.find((r) => r.id === id) : undefined), [id, recipes]);
   // Retain fields that aren't editable here when saving a change such as spice level.
-  const { baseServings, cookMinutes, sortOrder } = existing ?? {};
+  const { baseServings, cookMinutes, sortOrder, idea } = existing ?? {};
   const originalIngredients = useRef(existing?.ingredients);
 
   const [editingId, setEditingId] = useState(existing?.id || "");
@@ -608,6 +609,8 @@ function RecipeEditor() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const hydratedRef = useRef(false);
   const lastSnapRef = useRef("");
+  const pendingSave = useRef<(() => void) | null>(null);
+  useEffect(() => () => { pendingSave.current?.(); }, []);
 
   const bowls = useMemo(() => {
     let number = 0;
@@ -688,9 +691,11 @@ function RecipeEditor() {
       lastSnapRef.current = snap;
       return;
     }
+    pendingSave.current = null;
     if (snap === lastSnapRef.current || !trimmedTitle) return;
 
-    const handle = window.setTimeout(async () => {
+    const save = () => {
+      pendingSave.current = null;
       const targetId = editingId || `private-${Date.now()}`;
       if (!editingId) setEditingId(targetId);
       const draftRecipe: Recipe = {
@@ -699,6 +704,7 @@ function RecipeEditor() {
         coverImage: coverImage || undefined,
         isPublicDemo: false,
         isDraft: isDraftFlag || undefined,
+        idea,
         isSignature,
         showOnMenu,
         spiceLevel,
@@ -712,9 +718,12 @@ function RecipeEditor() {
         note: note.trim() || undefined,
         updatedAt: new Date().toISOString(),
       };
-      await upsertRecipe(draftRecipe);
       lastSnapRef.current = snap;
-    }, 800);
+      void upsertRecipe(draftRecipe);
+    };
+    // Returning to the inbox immediately after typing must not lose the last edit.
+    if (idea && isDraftFlag) pendingSave.current = save;
+    const handle = window.setTimeout(save, 800);
 
     return () => window.clearTimeout(handle);
   }, [
@@ -727,6 +736,7 @@ function RecipeEditor() {
     cookMinutes,
     sortOrder,
     isDraftFlag,
+    idea,
     selectedTags,
     note,
     collectParts,
@@ -851,6 +861,7 @@ function RecipeEditor() {
       coverImage: coverImage || undefined,
       isPublicDemo: false,
       isDraft: false,
+      idea,
       isSignature,
       showOnMenu,
       spiceLevel,
@@ -865,8 +876,13 @@ function RecipeEditor() {
       updatedAt: new Date().toISOString(),
     };
 
+    pendingSave.current = null;
     setIsDraftFlag(false);
     await upsertRecipe(finalRecipe);
+    if (idea && isDraftFlag) {
+      useRecipeStore.getState().clearFilters();
+      useRecipeStore.getState().setStatusFilter("completed");
+    }
     toast("菜谱已保存", "success");
     navigate(`/recipes/${targetId}`, { replace: true });
   };
@@ -957,6 +973,7 @@ function RecipeEditor() {
             </Button>
           </div>
 
+          <RecipeReference idea={idea} />
           {/* Cover Upload */}
           <input
             ref={fileInputRef}

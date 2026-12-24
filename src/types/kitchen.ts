@@ -66,6 +66,18 @@ export const SPICE_LEVELS = [1, 2, 3] as const;
 export type SpiceLevel = (typeof SPICE_LEVELS)[number];
 export const SPICE_LABELS: Record<SpiceLevel, string> = { 1: "微辣", 2: "中辣", 3: "特辣" };
 
+export type IdeaGroup = "learn" | "record";
+
+/** Active in 待收录 only while the recipe is a draft. Never a public cover. */
+export interface RecipeIdea {
+  group: IdeaGroup;
+  position: number;
+  started: boolean;
+  source: string;
+  url: string;
+  image: string;
+}
+
 export interface Recipe {
   id: string;
   title: string;
@@ -75,6 +87,7 @@ export interface Recipe {
   isDraft?: boolean;
   /** true/false is the owner's choice. Null or absent follows the category. */
   showOnMenu?: boolean | null;
+  idea?: RecipeIdea | null;
   baseServings?: number;
   cookMinutes?: number;
   spiceLevel?: SpiceLevel | null;

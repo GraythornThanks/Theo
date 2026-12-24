@@ -14,6 +14,7 @@ class RecipeRecord(SQLModel, table=True):
     is_signature: bool = Field(default=False)
     is_draft: bool = Field(default=False, index=True)
     show_on_menu: bool | None = None  # None follows the recipe category.
+    idea: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     base_servings: int | None = Field(default=None)
     cook_minutes: int | None = Field(default=None)
     spice_level: int | None = Field(default=None)

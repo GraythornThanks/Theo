@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
+import { isPendingRecipe } from "@/core/kitchen/recipeIdeas";
 import { INITIAL_RECIPE_TAGS, normalizeIngredient } from "@/core/kitchen/dict/ingredients";
 import type { Recipe, SpaceSnapshotPayload } from "@/types/kitchen";
 import { toast } from "./toastStore";
@@ -11,10 +12,12 @@ export function matchesSelectedTags(recipeTags: string[], selectedTags: string[]
   return selectedTags.every((tag) => recipeTags.includes(tag));
 }
 
+type RecipeFilter = "completed" | "ideas" | "draft";
+
 interface RecipeStoreState {
   recipes: Recipe[];
   managedTags: string[];
-  statusFilter: "completed" | "draft";
+  statusFilter: RecipeFilter;
   keyword: string;
   selectedFilterTags: string[];
   onlySignature: boolean;
@@ -27,7 +30,7 @@ interface RecipeStoreState {
   hydrateFromSnapshot: (
     payload: Pick<SpaceSnapshotPayload, "recipes" | "tags" | "recipeTags">,
   ) => void;
-  setStatusFilter: (status: "completed" | "draft") => void;
+  setStatusFilter: (status: RecipeFilter) => void;
   setKeyword: (kw: string) => void;
   setSearchQuery: (q: string) => void;
   setActiveTag: (tag: string) => void;
@@ -170,7 +173,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
 
   getCompletedRecipes: () => get().recipes.filter((r) => !r.isDraft),
 
-  getDraftRecipes: () => get().recipes.filter((r) => Boolean(r.isDraft)),
+  getDraftRecipes: () => get().recipes.filter(r => r.isDraft && (!r.idea || r.idea.started)),
 
   getAllIngredientTags: () => {
     const { managedTags, statusFilter } = get();
@@ -190,6 +193,12 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
 
   getVisibleRecipes: () => {
     const { statusFilter, keyword, selectedFilterTags, onlySignature } = get();
+    if (statusFilter === "ideas") {
+      const query = keyword.trim().toLowerCase();
+      return get().recipes.filter(isPendingRecipe).filter(r =>
+        [r.title, r.note, r.idea.source, r.idea.url].some(v => v?.toLowerCase().includes(query)),
+      );
+    }
     const base = statusFilter === "draft" ? get().getDraftRecipes() : get().getCompletedRecipes();
     const kw = keyword.trim().toLowerCase();
     const normKw = kw ? normalizeIngredient(kw).standardName.toLowerCase() : "";
@@ -361,7 +370,11 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     let updated = 0;
 
     for (const incoming of incomingRecipes) {
-      const idx = current.findIndex((r) => r.id === incoming.id || r.title === incoming.title);
+      // A private idea can share a name with a finished recipe. Keep both on restore.
+      let idx = current.findIndex(r => r.id === incoming.id);
+      if (idx < 0 && !isPendingRecipe(incoming)) {
+        idx = current.findIndex(r => !isPendingRecipe(r) && r.title === incoming.title);
+      }
       if (idx >= 0) {
         const previous = current[idx];
         current[idx] = {

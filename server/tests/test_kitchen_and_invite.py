@@ -5,6 +5,42 @@ from pathlib import Path
 from tests.conftest import bootstrap_owner, make_client
 
 
+def test_private_recipe_idea_survives_draft_and_never_leaks_references(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        path = "/api/recipes/new-dish"
+        idea = {"group": "learn", "position": -1.25, "started": False, "source": "老饭骨",
+                "url": "https://example.org/recipe", "image": "/api/media/" + "a" * 64 + ".jpg"}
+        body = {"title": "脆皮烧肉", "idea": idea, "note": "试试先烫皮", "showOnMenu": True}
+        result = client.put(path, headers=owner, json=body).json()["recipe"]
+        assert result["isDraft"] and result["idea"] == idea
+        client.put("/api/events/dinner", headers=owner, json={"title": "晚餐"}).raise_for_status()
+        invite = client.post("/api/events/dinner/invite", headers=owner).json()["inviteToken"]
+
+        def menu():
+            return client.get("/api/invite?eventId=dinner", headers={"X-Invite-Token": invite}).json()["recipes"]
+
+        assert menu() == []
+        assert client.post("/api/invite/orders", json={
+            "eventId": "dinner", "inviteToken": invite, "recipeId": "new-dish", "orderedBy": "朋友",
+        }).status_code == 400
+        for bad in [{"group": "other"}, {"url": "javascript:alert(1)"}, {"image": "https://example.org/x"}]:
+            assert client.put(path, headers=owner, json={**body, "idea": {**idea, **bad}}).status_code == 422
+        idea.update(group="record", started=True)
+        draft = {**body, "id": "new-dish", "isDraft": True, "steps": [{"stepNo": 1, "text": "烤肉"}]}
+        client.post("/api/recipes/bulk", headers=owner, json={"mode": "upsert", "recipes": [draft]}).raise_for_status()
+        assert menu() == []
+        assert client.get("/api/space/snapshot", headers=owner).json()["recipes"][0]["idea"] == idea
+        # A client unaware of the new fields can finish this same recipe.
+        draft.pop("idea")
+        client.put(path, headers=owner, json={**draft, "isDraft": False}).raise_for_status()
+        saved = client.get("/api/recipes", headers=owner).json()["recipes"]
+        assert len(saved) == 1 and saved[0]["idea"] == idea and not saved[0]["isDraft"]
+        assert len(menu()) == 1 and menu()[0]["coverImage"] is None
+        assert "idea" not in menu()[0] and "note" not in menu()[0]
+        assert client.get(idea["image"] + "?eventId=dinner", headers={"X-Invite-Token": invite}).status_code == 404
+
+
 def test_guest_menu_visibility_controls_recipes_tags_and_orders(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         owner, _ = bootstrap_owner(client)

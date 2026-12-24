@@ -11,6 +11,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
+import { RecipeReference } from "@/components/kitchen/RecipeReference";
 import { RecipeMenuSwitch } from "@/components/kitchen/RecipeMenuSwitch";
 import { Bowl, isSeasoningBatch, SeasoningShelf } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -190,6 +191,7 @@ export function RecipeDetailPage() {
               )}
             </div>
           )}
+          {recipe.idea && <div className="mt-3"><RecipeReference idea={recipe.idea} /></div>}
           {noteText && (
             <p className="mt-4 mb-0 pl-3.5 py-1 border-l-[3px] border-[#C98223] text-[14.5px] text-foreground leading-relaxed max-w-[40em]">
               {noteText}

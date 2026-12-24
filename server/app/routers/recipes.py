@@ -40,13 +40,22 @@ def _upsert_recipe_record(
     bowls = _normalize_bowls(body, recipe_id)
     note = (body.note if body.note is not None else body.pinnedTip) or ""
     tags = normalize_string_list(body.tags)
+    # The inbox item, its draft and the finished recipe share an ID. Older
+    # clients may edit a draft without knowing about its private references.
+    idea = body.idea.model_dump() if body.idea else None
+    if existing and "idea" not in body.model_fields_set:
+        idea = existing.idea
+    is_draft = body.isDraft or (idea is not None and not any(
+        str(step.get("text") or "").strip() for step in body.steps
+    ))
 
     if existing:
         existing.title = body.title.strip() or existing.title
         existing.cover_image = body.coverImage
         existing.is_public_demo = bool(body.isPublicDemo)
         existing.is_signature = bool(body.isSignature)
-        existing.is_draft = bool(body.isDraft)
+        existing.is_draft = is_draft
+        existing.idea = idea
         # Omission by an older app preserves the choice. Explicit null restores automatic mode.
         if "showOnMenu" in body.model_fields_set:
             existing.show_on_menu = body.showOnMenu
@@ -72,7 +81,8 @@ def _upsert_recipe_record(
         cover_image=body.coverImage,
         is_public_demo=bool(body.isPublicDemo),
         is_signature=bool(body.isSignature),
-        is_draft=bool(body.isDraft),
+        is_draft=is_draft,
+        idea=idea,
         show_on_menu=body.showOnMenu,
         base_servings=body.baseServings,
         cook_minutes=body.cookMinutes,
