@@ -1,14 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  DndContext,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
+import type { DragEndEvent } from "@dnd-kit/core";
 import {
   SortableContext,
   arrayMove,
@@ -33,6 +25,10 @@ import {
 } from "lucide-react";
 import { apiRepository } from "@/adapters/apiRepository";
 import { compressImageFile, compressImageToBlob } from "@/adapters/device";
+import {
+  IngredientRow, RecipeEditorDrag, StepIngredients, type BowlChoice,
+} from "@/components/kitchen/RecipeEditorDrag";
+import { ingredientNames, makeUid, moveIngredient, type BatchDraft } from "@/core/kitchen/recipeEditing";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
 import { SpicePicker } from "@/components/kitchen/RecipeSpice";
 import { Button } from "@/components/ui/button";
@@ -55,14 +51,7 @@ import {
 
 const BATCH_NAME_PRESETS = ["腌肉", "料汁", "粉浆", "香料", "调料"] as const;
 
-interface BatchDraft {
-  uid: string;
-  name: string;
-  showPresets: boolean;
-  items: Array<{ uid: string; text: string }>;
-}
-
-interface StepDraft {
+interface StepDraft extends Pick<RecipeStep, "imageFileId" | "inlineIngredients"> {
   uid: string;
   text: string;
   heat: string;
@@ -70,9 +59,6 @@ interface StepDraft {
   showHeatOptions: boolean;
   showTimerOptions: boolean;
 }
-
-let seq = 0;
-const makeUid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${++seq}`;
 
 const emptyBatch = (): BatchDraft => ({
   uid: makeUid("batch"),
@@ -103,30 +89,37 @@ function formatTimerHint(sec: number | ""): string {
 function SortableBatchCard({
   batch,
   index,
-  bowlNo,
-  canDrag,
+  bowls,
+  onMove,
   onChange,
   onRemove,
 }: {
   batch: BatchDraft;
   index: number;
-  bowlNo: number;
-  canDrag: boolean;
+  bowls: BowlChoice[];
+  onMove: (itemId: string, batchId: string) => void;
   onChange: (next: BatchDraft) => void;
   onRemove: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: batch.uid,
+  const { label: groupLabel, text } = bowls[index];
+  const { attributes, listeners, setNodeRef, isDragging, active, over } = useSortable({
+    id: batch.uid, data: { kind: "batch", label: groupLabel, text },
   });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    zIndex: isDragging ? 20 : undefined,
-    opacity: isDragging ? 0.92 : 1,
-  };
+  // Keep all bowls stationary while the user drags past them to reach a step.
+  const source = active?.data.current;
+  const receive = source?.kind === "ingredient" &&
+    (over?.id === batch.uid || over?.data.current?.batchId === batch.uid);
+  const reorder = source?.kind === "batch" && !isDragging && over?.id === batch.uid;
+  const cardClass = cn(
+    "relative",
+    isDragging && "opacity-35",
+    receive && "rounded-lg outline-2 outline-primary outline-offset-2",
+    reorder && "after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 after:rounded-full after:bg-primary",
+    reorder && (source.sortable.index < index ? "after:-bottom-2" : "after:-top-2"),
+  );
 
   const isShelf = batch.name.trim() === "调料";
-  const groupLabel = batch.name.trim() || `碗 ${bowlNo}`;
+  const canDrag = bowls.length > 1 || Boolean(text);
 
   const updateItem = (iIdx: number, text: string) => {
     const nextItems = batch.items.map((it, idx) => (idx === iIdx ? { ...it, text } : it));
@@ -144,17 +137,19 @@ function SortableBatchCard({
   const addItem = () =>
     onChange({ ...batch, items: [...batch.items, { uid: makeUid("item"), text: "" }] });
 
-  const dragHandle = canDrag ? (
+  const dragHandle = (
     <button
       type="button"
       {...attributes}
       {...listeners}
-      aria-label={`拖动「${groupLabel}」调整顺序`}
-      className="drag-handle grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing touch-none"
+      disabled={!canDrag}
+      aria-label={`拖动「${groupLabel}」调整顺序或填入步骤`}
+      title="拖动整碗排序，拖到步骤可插入食材名"
+      className="drag-handle grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-foreground disabled:invisible"
     >
       <GripVertical className="w-4 h-4" aria-hidden="true" />
     </button>
-  ) : null;
+  );
 
   const presets = batch.showPresets && (
     <div className="flex flex-wrap gap-1.5 pb-3 mb-3 border-b border-border">
@@ -191,7 +186,8 @@ function SortableBatchCard({
   const itemRows = (
     <div className="flex flex-col gap-2">
       {batch.items.map((item, iIdx) => (
-        <div key={item.uid} className="flex items-center gap-1.5">
+        <IngredientRow key={item.uid} batchId={batch.uid} item={item}
+          last={iIdx === batch.items.length - 1} bowls={bowls} onMove={onMove}>
           <input
             type="text"
             value={item.text}
@@ -211,14 +207,14 @@ function SortableBatchCard({
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
-        </div>
+        </IngredientRow>
       ))}
     </div>
   );
 
   if (isShelf) {
     return (
-      <div ref={setNodeRef} style={style} className="ic-card p-3.5 border-b-[3px] border-[#C98223]">
+      <div ref={setNodeRef} className={cn("ic-card p-3.5 border-b-[3px] border-[#C98223]", cardClass)}>
         <div className="flex items-center gap-1 mb-2.5">
           {dragHandle}
           <input
@@ -269,19 +265,16 @@ function SortableBatchCard({
   }
 
   return (
-    <div ref={setNodeRef} style={style} className="relative">
+    <div ref={setNodeRef} className={cardClass}>
       <div className="bowl-rim !justify-start !gap-1 !px-1.5 !py-1 min-h-11">
         {dragHandle}
         <input
           type="text"
           value={batch.name}
           onChange={(e) => onChange({ ...batch, name: e.target.value })}
-          placeholder={`碗 ${bowlNo}`}
+          placeholder={groupLabel}
           aria-label={`第 ${index + 1} 组用料的名字`}
-          className={cn(
-            "flex-1 min-w-0 bg-transparent text-[15px] font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none",
-            !canDrag && "pl-2",
-          )}
+          className="flex-1 min-w-0 bg-transparent text-[15px] font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         <button
           type="button"
@@ -323,25 +316,47 @@ function SortableBatchCard({
 
 function SortableStepCard({
   step,
+  bowls,
   index,
   canDrag,
   onChange,
   onRemove,
 }: {
   step: StepDraft;
+  bowls: BowlChoice[];
   index: number;
   canDrag: boolean;
   onChange: (next: StepDraft) => void;
   onRemove: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: step.uid,
+  const input = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef<{ start: number; end: number } | null>(null);
+  const rememberSelection = (el: HTMLTextAreaElement) => {
+    selection.current = { start: el.selectionStart, end: el.selectionEnd };
+  };
+  const insert = (names: string) => {
+    if (!names) return;
+    const { start, end } = selection.current ?? { start: step.text.length, end: step.text.length };
+    const text = step.text.slice(0, start) + names + step.text.slice(end);
+    const next = start + names.length;
+    selection.current = { start: next, end: next };
+    onChange({ ...step, text });
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el || el.value !== text) return;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(next, next);
+    });
+  };
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging, active, isOver } = useSortable({
+    id: step.uid, data: { kind: "step", label: `第 ${index + 1} 步`, insert },
   });
+  const receiving = isOver && active?.data.current?.kind !== "step";
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
     zIndex: isDragging ? 20 : undefined,
-    opacity: isDragging ? 0.92 : 1,
+    opacity: isDragging ? 0.35 : 1,
   };
 
   const adjustTimer = (deltaSec: number) => {
@@ -383,9 +398,15 @@ function SortableStepCard({
 
       <div className="min-w-0">
         <textarea
+          ref={input}
           value={step.text}
-          onChange={(e) => onChange({ ...step, text: e.target.value })}
-          onBlur={() => {
+          onSelect={(e) => rememberSelection(e.currentTarget)}
+          onChange={(e) => {
+            rememberSelection(e.currentTarget);
+            onChange({ ...step, text: e.target.value });
+          }}
+          onBlur={(e) => {
+            rememberSelection(e.currentTarget);
             if (step.timerSeconds !== "") return;
             const detected = extractTimerSeconds(step.text);
             if (detected) {
@@ -395,10 +416,14 @@ function SortableStepCard({
           rows={3}
           placeholder={`第 ${index + 1} 步做法`}
           aria-label={`第 ${index + 1} 步做法`}
-          className="w-full rounded-[8px] border border-border bg-card px-3 py-2.5 text-[14.5px] text-foreground placeholder:text-muted-foreground leading-relaxed resize-y focus:outline-none focus:border-primary"
+          className={cn(
+            "w-full rounded-[8px] border border-border bg-card px-3 py-2.5 text-[14.5px] text-foreground placeholder:text-muted-foreground leading-relaxed resize-y focus:outline-none focus:border-primary",
+            receiving && "border-primary ring-2 ring-primary/40 bg-[var(--pastel-mint)]/40",
+          )}
         />
 
-        <div className="flex items-center gap-2 mt-2">
+        <div className="flex flex-wrap items-center gap-2 mt-2 max-[410px]:gap-1 max-[410px]:[&>button]:px-1.5">
+          <StepIngredients bowls={bowls} onInsert={insert} />
           <button
             type="button"
             onClick={() => onChange({ ...step, showHeatOptions: !step.showHeatOptions })}
@@ -411,7 +436,7 @@ function SortableStepCard({
                 : "bg-card border border-border text-muted-foreground hover:text-foreground",
             )}
           >
-            <Flame className={cn("w-3.5 h-3.5", step.heat && "fill-current")} aria-hidden="true" />
+            <Flame className={cn("size-3.5", step.heat && "fill-current max-[410px]:hidden")} aria-hidden="true" />
             <span>{step.heat || "火候"}</span>
           </button>
 
@@ -427,7 +452,7 @@ function SortableStepCard({
                 : "bg-card border border-border text-muted-foreground hover:text-foreground",
             )}
           >
-            <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+            <Timer className={cn("size-3.5", timerHint && "max-[410px]:hidden")} aria-hidden="true" />
             <span>{timerHint || "计时"}</span>
           </button>
 
@@ -530,6 +555,7 @@ function RecipeEditor() {
   const existing = useMemo(() => (id ? recipes.find((r) => r.id === id) : undefined), [id, recipes]);
   // Retain fields that aren't editable here when saving a change such as spice level.
   const { baseServings, cookMinutes, sortOrder } = existing ?? {};
+  const originalIngredients = useRef(existing?.ingredients);
 
   const [editingId, setEditingId] = useState(existing?.id || "");
   const [title, setTitle] = useState(existing?.title || "");
@@ -560,6 +586,8 @@ function RecipeEditor() {
     if (existing?.steps && existing.steps.length > 0) {
       return existing.steps.map((s) => ({
         uid: makeUid("step"),
+        imageFileId: s.imageFileId,
+        inlineIngredients: s.inlineIngredients,
         text: s.text,
         heat: s.heat || "",
         timerSeconds: s.timerSeconds ?? "",
@@ -579,10 +607,13 @@ function RecipeEditor() {
   const hydratedRef = useRef(false);
   const lastSnapRef = useRef("");
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 5 } }),
-  );
+  const bowls = useMemo(() => {
+    let number = 0;
+    return batchCards.map((b) => {
+      if (b.name.trim() !== "调料") number++;
+      return { id: b.uid, label: b.name.trim() || `碗 ${number}`, text: ingredientNames(b) };
+    });
+  }, [batchCards]);
 
   const selectableTags = useMemo(() => {
     const merged = [...managedTags];
@@ -621,6 +652,8 @@ function RecipeEditor() {
 
     const validSteps: RecipeStep[] = stepCards
       .map((s) => ({
+        imageFileId: s.imageFileId,
+        inlineIngredients: s.inlineIngredients,
         text: s.text.trim(),
         heat: s.heat.trim() || undefined,
         timerSeconds: Number(s.timerSeconds) > 0 ? Number(s.timerSeconds) : undefined,
@@ -670,7 +703,7 @@ function RecipeEditor() {
         sortOrder,
         tags: [...selectedTags],
         ingredientBowls: validBatches,
-        ingredients: deriveIngredientsFromBowls(validBatches),
+        ingredients: deriveIngredientsFromBowls(validBatches, originalIngredients.current),
         steps: validSteps,
         note: note.trim() || undefined,
         updatedAt: new Date().toISOString(),
@@ -772,24 +805,25 @@ function RecipeEditor() {
     }
   };
 
-  const handleBatchDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setBatchCards((items) => {
-      const oldIdx = items.findIndex((i) => i.uid === active.id);
-      const newIdx = items.findIndex((i) => i.uid === over.id);
-      return oldIdx >= 0 && newIdx >= 0 ? arrayMove(items, oldIdx, newIdx) : items;
-    });
+  const moveItem = (itemId: string, batchId: string, beforeId?: string) => {
+    setBatchCards((prev) => moveIngredient(prev, itemId, batchId, beforeId));
   };
 
-  const handleStepDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
+  const handleDrop = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    setStepCards((items) => {
-      const oldIdx = items.findIndex((i) => i.uid === active.id);
-      const newIdx = items.findIndex((i) => i.uid === over.id);
-      return oldIdx >= 0 && newIdx >= 0 ? arrayMove(items, oldIdx, newIdx) : items;
-    });
+    const source = active.data.current;
+    const target = over.data.current;
+    if (!source || !target) return;
+    if (target.kind === "step" && source.kind !== "step") {
+      target.insert(source.text);
+    } else if (source.kind === "ingredient") {
+      moveItem(String(active.id), target.batchId ?? String(over.id), target.beforeId);
+    } else if (source.kind === target.kind) {
+      const from = source.sortable.index;
+      const to = target.sortable.index;
+      if (source.kind === "batch") setBatchCards((prev) => arrayMove(prev, from, to));
+      if (source.kind === "step") setStepCards((prev) => arrayMove(prev, from, to));
+    }
   };
 
   const handleSaveFinish = async () => {
@@ -819,7 +853,7 @@ function RecipeEditor() {
       sortOrder,
       tags: finalTags,
       ingredientBowls: validBatches,
-      ingredients: deriveIngredientsFromBowls(validBatches),
+      ingredients: deriveIngredientsFromBowls(validBatches, originalIngredients.current),
       steps: validSteps,
       note: note.trim() || undefined,
       updatedAt: new Date().toISOString(),
@@ -1067,20 +1101,19 @@ function RecipeEditor() {
           />
         </section>
 
-        {/* Prep Bowls */}
-        <section className="mb-8" aria-labelledby="edit-bowls-heading">
-          <h2
-            id="edit-bowls-heading"
-            className="text-[15px] font-semibold text-foreground m-0 mb-3 tabular-nums"
-          >
-            {editBowlCount > 0 ? `用料（${editBowlCount} 碗）` : "用料"}
-          </h2>
+        <RecipeEditorDrag onDrop={handleDrop}>
+          {/* Prep Bowls */}
+          <section className="mb-8" aria-labelledby="edit-bowls-heading">
+            <h2
+              id="edit-bowls-heading"
+              className="text-[15px] font-semibold text-foreground m-0 mb-3 tabular-nums"
+            >
+              {editBowlCount > 0 ? `用料（${editBowlCount} 碗）` : "用料"}
+            </h2>
+            <p className="-mt-1 mb-3 text-[12.5px] text-muted-foreground">
+              拖动食材可换碗，拖食材或整碗到步骤可插入名称。
+            </p>
 
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleBatchDragEnd}
-          >
             <SortableContext
               items={batchCards.map((b) => b.uid)}
               strategy={verticalListSortingStrategy}
@@ -1091,10 +1124,8 @@ function RecipeEditor() {
                     key={batch.uid}
                     batch={batch}
                     index={idx}
-                    bowlNo={
-                      batchCards.slice(0, idx + 1).filter((b) => b.name.trim() !== "调料").length
-                    }
-                    canDrag={batchCards.length > 1}
+                    bowls={bowls}
+                    onMove={moveItem}
                     onChange={(next) =>
                       setBatchCards((prev) => prev.map((b) => (b.uid === batch.uid ? next : b)))
                     }
@@ -1107,32 +1138,26 @@ function RecipeEditor() {
                 ))}
               </div>
             </SortableContext>
-          </DndContext>
 
-          <button
-            type="button"
-            onClick={() => setBatchCards((prev) => [...prev, emptyBatch()])}
-            className="mt-4 w-full h-11 rounded-[8px] border border-dashed border-primary/50 text-primary text-[13.5px] font-semibold hover:bg-[var(--pastel-mint)]/50 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>再加一碗</span>
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={() => setBatchCards((prev) => [...prev, emptyBatch()])}
+              className="mt-4 w-full h-11 rounded-[8px] border border-dashed border-primary/50 text-primary text-[13.5px] font-semibold hover:bg-[var(--pastel-mint)]/50 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>再加一碗</span>
+            </button>
+          </section>
 
-        {/* Steps */}
-        <section className="mb-6" aria-labelledby="edit-steps-heading">
-          <h2
-            id="edit-steps-heading"
-            className="text-[15px] font-semibold text-foreground m-0 mb-2 tabular-nums"
-          >
-            步骤（{stepCards.length}）
-          </h2>
+          {/* Steps */}
+          <section className="mb-6" aria-labelledby="edit-steps-heading">
+            <h2
+              id="edit-steps-heading"
+              className="text-[15px] font-semibold text-foreground m-0 mb-2 tabular-nums"
+            >
+              步骤（{stepCards.length}）
+            </h2>
 
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleStepDragEnd}
-          >
             <SortableContext
               items={stepCards.map((s) => s.uid)}
               strategy={verticalListSortingStrategy}
@@ -1142,6 +1167,7 @@ function RecipeEditor() {
                   <SortableStepCard
                     key={step.uid}
                     step={step}
+                    bowls={bowls}
                     index={idx}
                     canDrag={stepCards.length > 1}
                     onChange={(next) =>
@@ -1156,21 +1182,21 @@ function RecipeEditor() {
                 ))}
               </ol>
             </SortableContext>
-          </DndContext>
 
-          <button
-            type="button"
-            onClick={() => setStepCards((prev) => [...prev, emptyStep()])}
-            className="mt-3 w-full h-11 rounded-[8px] border border-dashed border-primary/50 text-primary text-[13.5px] font-semibold hover:bg-[var(--pastel-mint)]/50 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>再加一步</span>
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={() => setStepCards((prev) => [...prev, emptyStep()])}
+              className="mt-3 w-full h-11 rounded-[8px] border border-dashed border-primary/50 text-primary text-[13.5px] font-semibold hover:bg-[var(--pastel-mint)]/50 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>再加一步</span>
+            </button>
+          </section>
+        </RecipeEditorDrag>
       </div>
 
       {/* Fixed Bottom Save Bar */}
-      <div className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
+      <div data-recipe-actions className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-3">
           <span className="text-[12px] text-muted-foreground">
             输入菜名后 0.8 秒自动保存草稿

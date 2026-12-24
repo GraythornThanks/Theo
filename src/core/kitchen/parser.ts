@@ -92,16 +92,28 @@ export function countPrepBowls(batches: IngredientBowl[]): number {
   return batches.filter((b) => b.name.trim() !== "调料").length;
 }
 
-export function deriveIngredientsFromBowls(batches: IngredientBowl[]): RecipeIngredient[] {
+export function deriveIngredientsFromBowls(
+  batches: IngredientBowl[], previous: RecipeIngredient[] = [],
+): RecipeIngredient[] {
+  // Moving a row must not reinterpret hand-entered amounts, aliases or shopping categories.
+  const unchanged = new Map<string, RecipeIngredient[]>();
+  for (const ingredient of previous) {
+    const key = ingredient.rawName?.trim();
+    if (!key) continue;
+    const matches = unchanged.get(key) ?? [];
+    matches.push(ingredient);
+    unchanged.set(key, matches);
+  }
   const derived: RecipeIngredient[] = [];
   const seenStandardNames = new Set<string>();
   for (const batch of batches) {
     const isSeasoningShelf = batch.name.trim() === "调料";
     for (const item of batch.items) {
-      const parsed = parseFreeIngredientLine(item);
+      const original = unchanged.get(item.trim())?.shift();
+      const parsed = original ?? parseFreeIngredientLine(item);
       if (!parsed) continue;
       if (
-        isSeasoningShelf &&
+        !original && isSeasoningShelf &&
         parsed.amount === null &&
         (!parsed.amountText || parsed.amountText === "适量") &&
         seenStandardNames.has(parsed.standardName)
