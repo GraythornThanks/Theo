@@ -1,7 +1,7 @@
 {
   "name": "theo",
-  "version": "0.2.13",
-  "androidVersionCode": 14,
+  "version": "0.2.14",
+  "androidVersionCode": 15,
   "private": true,
   "type": "module",
   "description": "Theo —— 个人效率与私厨生活一体化工作台 (React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + Zustand v5)",
