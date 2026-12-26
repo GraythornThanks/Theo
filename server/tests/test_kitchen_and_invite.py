@@ -250,6 +250,93 @@ def test_kitchen_recipes_events_fk_cascade_fridge_and_transactional_restock(tmp_
         assert "inviteToken" not in boot
 
 
+def test_put_away_selected_items_persists_unique_staples(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        path = "/api/kitchen/shopping/put-away"
+        items = [
+            {"id": "oil", "standardName": "木姜子油"},
+            {"id": "soy", "standardName": "生抽", "checked": True},
+            {"id": "egg", "standardName": "鸡蛋", "checked": True},
+            {"id": "paper", "standardName": "厨房纸", "checked": True, "nonStockable": True},
+            {"id": "salt", "standardName": "食盐", "isStaple": True},
+        ]
+        client.patch("/api/kitchen/settings", headers=owner, json={"pantryStaples": ["生抽"]}).raise_for_status()
+        client.post("/api/kitchen/shopping/bulk", headers=owner, json={"items": items}).raise_for_status()
+        empty = {"destination": "pantry", "itemIds": []}
+        assert client.post(path, headers=owner, json=empty).status_code == 422
+        request = {"destination": "pantry", "itemIds": ["oil", "soy", "paper", "salt"]}
+        result = client.post(path, headers=owner, json=request).json()
+        assert set(result["stockedIds"]) == {"oil", "soy"}
+        assert client.post(path, headers=owner, json=request).json()["stockedIds"] == []
+        snapshot = client.get("/api/space/snapshot", headers=owner).json()
+        assert snapshot["pantryStaples"] == ["生抽", "木姜子油"]
+        assert snapshot["fridgeItems"] == []
+        assert {i["id"]: i["checked"] for i in snapshot["shoppingItems"]} == {
+            "paper": True, "egg": True, "salt": False,
+        }
+
+
+def test_pantry_can_specify_the_starch_bought_without_relabeling_other_items(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        client.patch("/api/kitchen/settings", headers=owner, json={"pantryStaples": []}).raise_for_status()
+        client.post("/api/kitchen/shopping/bulk", headers=owner, json={"items": [
+            {"id": "generic", "standardName": "淀粉"},
+            {"id": "corn", "standardName": "玉米淀粉"},
+            {"id": "salt", "standardName": "盐"},
+            {"id": "potato", "standardName": "土豆淀粉"},
+            {"id": "sweet", "standardName": "红薯淀粉"},
+            {"id": "manual", "standardName": "玉米淀粉", "isManual": True},
+        ]}).raise_for_status()
+        path = "/api/kitchen/shopping/put-away"
+        body = {"destination": "pantry", "itemIds": ["generic", "corn", "salt"]}
+        assert client.post(path, headers=owner, json={**body, "starchType": "面粉"}).status_code == 422
+        client.post(path, headers=owner, json={**body, "starchType": "土豆淀粉"}).raise_for_status()
+        snapshot = client.get("/api/space/snapshot", headers=owner).json()
+        assert set(snapshot["pantryStaples"]) == {"玉米淀粉", "土豆淀粉", "盐"}
+        assert {i["id"] for i in snapshot["shoppingItems"] if i["isStaple"]} == {"potato"}
+        client.put("/api/kitchen/shopping/next", headers=owner, json={"standardName": "淀粉"}).raise_for_status()
+        for shelf, expected in [(["红薯淀粉"], {"sweet", "next"}), (["面粉", "淀粉面粉"], set())]:
+            client.patch("/api/kitchen/settings", headers=owner, json={"pantryStaples": shelf}).raise_for_status()
+            rows = client.get("/api/kitchen/shopping", headers=owner).json()["shoppingItems"]
+            assert {i["id"] for i in rows if i["isStaple"]} == expected
+
+
+def test_put_away_fridge_merges_amounts_and_preserves_expiry_on_retry(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        path = "/api/kitchen/shopping/put-away"
+        client.put("/api/kitchen/fridge/beef", headers=owner, json={
+            "standardName": "牛腩", "note": "200g",  # Older clients stored only a note.
+            "urgent": True, "expireDate": "2027-01-15", "zone": "冷藏",
+        }).raise_for_status()
+        client.post("/api/kitchen/shopping/bulk", headers=owner, json={"items": [
+            {"id": "beef1", "standardName": "牛腩", "totalAmount": 300, "unit": "g", "displayAmount": "300g"},
+            {"id": "egg1", "standardName": "鸡蛋", "totalAmount": 6, "unit": "个", "displayAmount": "6个"},
+        ]}).raise_for_status()
+        request = {
+            "destination": "fridge", "itemIds": ["beef1", "egg1"],
+            "fridgeIds": {"鸡蛋": "egg"}, "zoneOverrides": {"牛腩": "冷冻", "鸡蛋": "冷藏"},
+        }
+        assert client.post(path, headers=owner, json=request).json()["restockedCount"] == 2
+        result = client.post(path, headers=owner, json=request).json()
+        assert result["stockedIds"] == [] and result["shoppingItems"] == []
+        stock = {item["id"]: item for item in result["fridgeItems"]}
+        assert set(stock) == {"beef", "egg"}
+        assert stock["egg"]["quantity"] == 6 and stock["egg"]["unit"] == "个"
+        beef = stock["beef"]
+        assert beef["zone"] == "冷冻" and beef["quantity"] == 500 and beef["note"] == "500g"
+        assert beef["urgent"] and beef["expireDate"] == "2027-01-15"
+
+        client.put("/api/kitchen/shopping/beef2", headers=owner, json={
+            "standardName": "牛腩", "totalAmount": 1, "unit": "盒", "displayAmount": "1盒",
+        }).raise_for_status()
+        data = client.post(path, headers=owner, json={"destination": "fridge", "itemIds": ["beef2"]}).json()
+        beef = next(item for item in data["fridgeItems"] if item["id"] == "beef")
+        assert beef["note"] == "500g + 1盒" and beef["zone"] == "冷冻" and beef["quantity"] is None
+
+
 def test_only_explicitly_shared_gathering_is_visible(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         owner, _ = bootstrap_owner(client)

@@ -163,6 +163,15 @@ class RestockShoppingRequest(BaseModel):
     zoneOverrides: dict[str, str] = Field(default_factory=dict)
 
 
+class PutAwayShoppingRequest(RestockShoppingRequest):
+    # Explicit selection never falls back to "all checked", even for an empty list.
+    itemIds: list[str] = Field(min_length=1)
+    destination: Literal["pantry", "fridge"]
+    starchType: Literal["玉米淀粉", "红薯淀粉", "土豆淀粉"] | None = None
+    # Keep IDs stable for subsequent offline edits to a newly stocked item.
+    fridgeIds: dict[str, str] = Field(default_factory=dict)
+
+
 class KitchenSettingsPatchRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

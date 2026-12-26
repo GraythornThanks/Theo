@@ -15,6 +15,7 @@ import type {
   InviteEvent,
   KitchenSettings,
   MealEvent,
+  PutAwayShopping,
   Recipe,
   ShoppingItem,
   SpaceSnapshotPayload,
@@ -58,6 +59,7 @@ let unauthorizedHandler: UnauthorizedHandler | null = null;
 let taskConflictHandler: ((id: string, current: Task | null, attempted: Partial<Task>) => void) | null = null;
 const habitKey = "planner:habit:";
 const habitBulkKey = "planner:habits:bulk";
+const putAwayKey = "shopping:put-away";
 let habitSyncHandler: ((id: string, habit: Habit | null, conflict: boolean) => void) | null = null;
 
 function isLastHabitWrite(key: string): boolean {
@@ -244,10 +246,21 @@ export async function enqueueMutation(item: {
   // Never fold a conditional write into the operation it is checking.
   const taskWrite = item.key.startsWith("planner:task:");
   const listWrite = item.key.startsWith("planner:list:");
-  const startIdx = flushing ? 1 : 0;
+  let startIdx = flushing ? 1 : 0;
+  // An offline transfer consumes shopping rows and creates stock. A later edit
+  // or replenishment must not be folded into a write preceding that transfer.
+  const transfer = item.key === putAwayKey;
+  if (!transfer && /^(shopping:|fridge:|kitchen:settings$)/.test(item.key)) {
+    for (let index = queue.length - 1; index >= startIdx; index--) {
+      if (queue[index].key === putAwayKey) {
+        startIdx = index + 1;
+        break;
+      }
+    }
+  }
   // Habit commands are ordered, including deletion, restore and bulk import.
   const habitWrite = item.key.startsWith(habitKey) || item.key === habitBulkKey;
-  const existingIdx = habitWrite ? -1 : taskWrite || listWrite
+  const existingIdx = habitWrite || transfer ? -1 : taskWrite || listWrite
     ? queue.length - 1
     : queue.findIndex((entry, idx) => idx >= startIdx && entry.key === item.key);
   const nextEntry: PendingMutation = {
@@ -811,19 +824,26 @@ export const apiRepository = {
     });
   },
 
-  restockShoppingToFridge(payload?: {
-    itemIds?: string[];
-    zoneOverrides?: Record<string, string>;
-  }): Promise<{
-    ok: boolean;
-    restockedCount: number;
-    fridgeItems: FridgeItem[];
-    shoppingItems: ShoppingItem[];
-  }> {
-    return requestJson("/kitchen/shopping/restock", {
-      method: "POST",
-      body: payload ?? {},
-    });
+  async putAwayShopping(payload: PutAwayShopping) {
+    const token = storage.getAuthToken();
+    const path = "/kitchen/shopping/put-away";
+    await flushQueue();
+    if (token !== storage.getAuthToken()) throw new Error("登录状态已变化");
+    if (!queue.length) {
+      try {
+        const result = await requestJson<{ ok: boolean; stockedIds: string[]; fridgeItems: FridgeItem[] }>(
+          path, { method: "POST", body: payload },
+        );
+        if (!result?.ok || !Array.isArray(result.stockedIds) || !Array.isArray(result.fridgeItems)) {
+          throw new ApiError("入库结果异常，请刷新清单", 502);
+        }
+        return result;
+      } catch (err) {
+        if (err instanceof ApiError || token !== storage.getAuthToken()) throw err;
+      }
+    }
+    await enqueueMutation({ key: putAwayKey, method: "POST", path, body: payload });
+    return null;
   },
 
   patchKitchenSettings(

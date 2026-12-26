@@ -27,6 +27,7 @@ import {
 } from "@/core/kitchen/exporter";
 import { formatMealDate } from "@/core/kitchen/formatDate";
 import { matchRecipesByFridge } from "@/core/kitchen/matcher";
+import { createPantryMatcher } from "@/core/kitchen/pantry";
 import { isOnGuestMenu } from "@/core/kitchen/menuVisibility";
 import {
   deriveIngredientsFromBowls,
@@ -134,6 +135,38 @@ afterEach(() => {
 });
 
 describe("Phase 4 Kitchen Core Engines", () => {
+  it.each(["玉米淀粉", "红薯淀粉", "土豆淀粉", "木薯淀粉"])("only substitutes %s for generic starch", (type) => {
+    const match = createPantryMatcher([type]);
+    expect(match("淀粉")).toBe(type);
+    expect(match(type)).toBe(type);
+    expect(match(type === "土豆淀粉" ? "玉米淀粉" : "土豆淀粉")).toBeUndefined();
+    expect(match("面粉")).toBeUndefined();
+    expect(normalizeIngredient(type).category).toBe("粮油调味");
+    expect(normalizeIngredient(type).standardName).toBe(type);
+    expect(DEFAULT_PANTRY_STAPLES).not.toContain(type);
+  });
+
+  it("keeps generic and specific starch quantities separate even on old recipes", () => {
+    const match = createPantryMatcher(["面粉", "玉米面", "淀粉面粉", "土豆粉", "淀粉肠", "花生粉"]);
+    expect(match("淀粉")).toBeUndefined();
+    expect(createPantryMatcher(["淀粉"])("红薯淀粉")).toBeUndefined();
+    expect(createPantryMatcher(["马铃薯淀粉"])("土豆淀粉")).toBe("马铃薯淀粉");
+    const bowls = [{ id: "b", name: "腌料", items: ["牛腩 500g", "淀粉 2勺", "玉米淀粉 3勺", "红薯淀粉 4勺"] }];
+    const recipe = makeSampleRecipe({ ingredientBowls: bowls });
+    recipe.ingredients[1].standardName = "淀粉面粉";
+    recipe.ingredients[2].standardName = "淀粉面粉";
+    const shopping = aggregateShoppingList([{ recipe }], ["淀粉面粉", "红薯淀粉"]);
+    expect(shopping).toEqual(expect.arrayContaining([
+      expect.objectContaining({ standardName: "淀粉", displayAmount: "2勺", isStaple: true }),
+      expect.objectContaining({ standardName: "玉米淀粉", displayAmount: "3勺", isStaple: false }),
+      expect.objectContaining({ standardName: "红薯淀粉", displayAmount: "4勺", isStaple: true }),
+    ]));
+    const fridge = [{ id: "beef", standardName: "牛腩", category: "肉禽蛋" }];
+    expect(matchRecipesByFridge([recipe], fridge, ["红薯淀粉"])[0].missingMain).toEqual(["玉米淀粉"]);
+    expect(matchRecipesByFridge([recipe], fridge, ["红薯淀粉", "玉米淀粉"])[0].status).toBe("ready");
+    expect(recipe.ingredients[2].standardName).toBe("淀粉面粉");
+  });
+
   it("normalizes ingredients, classifies misc items, and parses free-form recipe text", () => {
     expect(normalizeIngredient("番茄").category).toBe("蔬果区");
     expect(normalizeIngredient("鸡粉").isDefaultStaple).toBe(true);
@@ -434,6 +467,34 @@ describe("Phase 4 Kitchen Core Engines", () => {
 });
 
 describe("Phase 4 API Repository & Kitchen Stores", () => {
+  it("rechecks starch requirements on shelf edits, put-away and reload without hiding manual purchases", async () => {
+    const recipe = makeSampleRecipe({
+      ingredientBowls: [{ id: "b", name: "用料", items: ["淀粉 2勺", "玉米淀粉 3勺"] }],
+    });
+    useRecipeStore.setState({ recipes: [recipe] });
+    useKitchenStore.setState({ events: [makeSampleEvent()], pantryStaples: [] });
+    const kitchen = useKitchenStore.getState();
+    kitchen.rebuildShoppingFromEvent();
+    expect(kitchen.getPendingShoppingCount()).toBe(2);
+    await kitchen.addPantryStaple("红薯淀粉");
+    expect(kitchen.getPendingShoppingCount()).toBe(1);
+    expect(kitchen.getGroupedShopping()[0].items[0].standardName).toBe("玉米淀粉");
+    await kitchen.addPantryStaple("土豆淀粉");
+    await kitchen.removePantryStaple("红薯淀粉");
+    expect(kitchen.getPendingShoppingCount()).toBe(1);
+    await kitchen.removePantryStaple("土豆淀粉");
+    expect(kitchen.getPendingShoppingCount()).toBe(2);
+    await kitchen.putAwayShopping(["shop-淀粉"], { destination: "pantry", starchType: "玉米淀粉" });
+    expect(kitchen.getPendingShoppingCount()).toBe(0);
+    expect(useKitchenStore.getState().pantryStaples).toEqual(["玉米淀粉"]);
+    kitchen.addManualShoppingItem("淀粉 1包");
+    await kitchen.addPantryStaple("红薯淀粉");
+    kitchen.rebuildShoppingFromEvent();
+    await kitchen.loadCached();
+    expect(kitchen.getPendingShoppingCount()).toBe(1);
+    expect(kitchen.buildShoppingShareText()).toContain("淀粉 1包");
+  });
+
   it("shallow-merges coalesced offline PATCH mutations on kitchen:settings and keeps enterInvite zero-trust", async () => {
     storage.setAuthToken("ths_owner_token");
     const failFetch = vi.fn().mockRejectedValue(new TypeError("offline"));
@@ -465,6 +526,84 @@ describe("Phase 4 API Repository & Kitchen Stores", () => {
     expect(headers?.Authorization).toBeUndefined();
     expect(headers["X-Invite-Token"]).toBe("inv_public_token");
     expect(inviteFetch.mock.calls[0][0]).not.toContain("inv_public_token");
+  });
+
+  it("keeps pantry additions through a rebuild and leaves non-food purchases checked", async () => {
+    const recipe = makeSampleRecipe();
+    const event = makeSampleEvent(recipe.id);
+    useRecipeStore.setState({ recipes: [recipe], loaded: true });
+    useKitchenStore.setState({ events: [event], pantryStaples: [] });
+    const kitchen = useKitchenStore.getState();
+    kitchen.rebuildShoppingFromEvent(event.id);
+    kitchen.addManualShoppingItem("厨房纸");
+    const find = (name: string) => useKitchenStore.getState().shoppingItems.find(i => i.standardName === name)!;
+    kitchen.toggleShoppingCheck(find("厨房纸").id);
+    const moved = await kitchen.putAwayShopping([find("生抽").id, find("厨房纸").id], { destination: "pantry" });
+    expect(moved).toEqual({ addedCount: 1, skippedMisc: 1 });
+    expect(find("厨房纸").checked).toBe(true);
+    expect(find("生抽")).toBeUndefined();
+    expect((await storage.getKitchenSnapshot())?.pantryStaples).toEqual(["生抽"]);
+    kitchen.rebuildShoppingFromEvent(event.id);
+    expect(find("生抽").isStaple).toBe(true);
+    expect(find("牛腩").isStaple).toBe(false);
+  });
+
+  it("replays offline purchases, transfers and fridge edits in order with a stable id", async () => {
+    storage.setAuthToken("ths_owner_token");
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("offline"));
+    const kitchen = useKitchenStore.getState();
+    kitchen.addManualShoppingItem("牛腩 300g");
+    await apiRepository.flushQueue();
+    const item = useKitchenStore.getState().shoppingItems[0];
+    await kitchen.putAwayShopping([item.id], { destination: "fridge", zone: "冷冻" });
+    const stock = useKitchenStore.getState().fridgeItems[0];
+    expect(stock).toMatchObject({ standardName: "牛腩", quantity: 300, unit: "g", zone: "冷冻" });
+    kitchen.toggleFridgeUrgent(stock.id);
+    kitchen.upsertShoppingItem({ ...item, totalAmount: 200, displayAmount: "200g" });
+    await kitchen.putAwayShopping([item.id], { destination: "fridge" });
+    await apiRepository.flushQueue();
+    expect(useKitchenStore.getState().fridgeItems).toEqual([
+      expect.objectContaining({ id: stock.id, quantity: 500, note: "500g", urgent: true, zone: "冷冻" }),
+    ]);
+    const queue = await storage.getSyncQueue();
+    expect(queue.map(entry => entry.path)).toEqual([
+      `/kitchen/shopping/${item.id}`, "/kitchen/shopping/put-away", `/kitchen/fridge/${stock.id}`,
+      `/kitchen/shopping/${item.id}`, "/kitchen/shopping/put-away",
+    ]);
+    expect(queue[0].body).toMatchObject({ totalAmount: 300 });
+    expect(queue[1].body).toMatchObject({ fridgeIds: { 牛腩: stock.id } });
+    const online = vi.fn().mockImplementation(async () => Response.json({ ok: true }));
+    globalThis.fetch = online;
+    await apiRepository.flushQueue();
+    expect(online.mock.calls.map(([url]) => url)).toEqual(queue.map(entry => "/api" + entry.path));
+    expect(await storage.getSyncQueue()).toHaveLength(0);
+  });
+
+  it("adds to a legacy amount-only note and keeps mixed units separate", async () => {
+    const kitchen = useKitchenStore.getState();
+    useKitchenStore.setState({
+      fridgeItems: [{ id: "old", standardName: "鸡蛋", category: "肉禽蛋", note: "3个", zone: "冷藏" }],
+    });
+    for (const amount of ["2个", "1盒"]) {
+      kitchen.addManualShoppingItem("鸡蛋 " + amount);
+      await kitchen.putAwayShopping([useKitchenStore.getState().shoppingItems[0].id], { destination: "fridge" });
+    }
+    expect(useKitchenStore.getState().fridgeItems).toEqual([
+      expect.objectContaining({ id: "old", note: "5个 + 1盒", quantity: null, zone: "冷藏" }),
+    ]);
+  });
+
+  it("keeps the shopping row and edited amount if the server rejects storage", async () => {
+    const kitchen = useKitchenStore.getState();
+    kitchen.addManualShoppingItem("牛腩 300g");
+    const item = useKitchenStore.getState().shoppingItems[0];
+    kitchen.updateShoppingItem(item.id, { displayAmount: "2盒" });
+    storage.setAuthToken("ths_owner_token");
+    globalThis.fetch = vi.fn().mockResolvedValue(Response.json({ message: "入库失败" }, { status: 409 }));
+    await expect(kitchen.putAwayShopping([item.id], { destination: "fridge" })).rejects.toThrow("入库失败");
+    expect(useKitchenStore.getState().shoppingItems[0]).toMatchObject({ totalAmount: 2, unit: "盒" });
+    expect(useKitchenStore.getState().fridgeItems).toHaveLength(0);
+    expect(await storage.getSyncQueue()).toHaveLength(0);
   });
 
   it("supports kitchen shopping rebuild, offline restock fallback, and recipe timer toggling", async () => {

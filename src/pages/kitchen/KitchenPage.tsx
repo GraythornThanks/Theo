@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  Amphora,
   Check,
   ChevronDown,
   Copy,
   Flame,
   Minus,
   Package,
-  PackageCheck,
   Pencil,
   Plus,
   RefreshCw,
@@ -21,6 +21,13 @@ import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { QuickPickComboInput } from "@/components/kitchen/QuickPickComboInput";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -30,16 +37,17 @@ import { ScreenTitle } from "@/components/ui/screen-title";
 import { SegmentedControl } from "@/components/ui/segmented";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { createPantryMatcher, ingredientRequirement, starchName } from "@/core/kitchen/pantry";
+import { canStock, suggestedZone } from "@/core/kitchen/putAway";
 import { cn } from "@/lib/utils";
 import { useKitchenStore } from "@/stores/kitchenStore";
 import { useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
-import type { ShoppingItem, StorageZone } from "@/types/kitchen";
-
-const ZONES: StorageZone[] = ["冷藏", "冷冻", "常温"];
+import { STARCH_TYPES, STORAGE_ZONES as ZONES, type PutAwayTarget, type ShoppingItem, type StorageZone } from "@/types/kitchen";
 
 const ZONE_META: Record<
   StorageZone,
@@ -61,6 +69,115 @@ const ZONE_META: Record<
     topRule: "border-t-[var(--pastel-cream-edge)]",
   },
 };
+
+function StarchOptions({ onSelect }: { onSelect: (target: PutAwayTarget) => void }) {
+  return (
+    <>
+      {STARCH_TYPES.map(starchType => (
+        <DropdownMenuItem
+          key={starchType} className="min-h-11"
+          onSelect={() => onSelect({ destination: "pantry", starchType })}
+        >
+          <span className="ic-icon-tile grid size-7 place-items-center bg-[var(--pastel-cream)]">
+            <Amphora className="size-4" aria-hidden="true" />
+          </span>
+          {starchType}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuItem className="min-h-11 text-muted-foreground" onSelect={() => onSelect({ destination: "pantry" })}>
+        淀粉（不分种类）
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+function PantryButton({ items, disabled, onSelect, batch }: {
+  items: ShoppingItem[];
+  disabled: boolean;
+  onSelect: (target: PutAwayTarget) => void;
+  batch?: boolean;
+}) {
+  const chooseStarch = items.some(item => item.standardName === "淀粉");
+  const button = (
+    <Button
+      type="button" variant={batch ? "outline" : "secondary"} size={batch ? "sm" : "default"}
+      className={batch ? "flex-1" : undefined} disabled={disabled}
+      onClick={chooseStarch ? undefined : () => onSelect({ destination: "pantry" })}
+    >
+      {batch && <Amphora className="size-4" aria-hidden="true" />}
+      加入调料架
+    </Button>
+  );
+  if (!chooseStarch) return button;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-52">
+        <div className="px-2.5 py-1.5 text-xs text-muted-foreground">选择买到的淀粉</div>
+        <StarchOptions onSelect={onSelect} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function PutAwayMenu({ item, existingZone, suggested, onSelect, disabled }: {
+  item: ShoppingItem;
+  existingZone?: StorageZone;
+  suggested: StorageZone;
+  onSelect: (target: PutAwayTarget) => void;
+  disabled: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button" variant="ghost" size="sm" disabled={disabled}
+          aria-label={`入库 ${item.standardName}`}
+          className="gap-0.5 px-2 bg-[var(--pastel-mint)] text-foreground font-semibold"
+        >
+          入库 <ChevronDown className="size-3.5" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionPadding={12} className="w-52">
+        <div className="px-2.5 py-1.5 truncate text-xs text-muted-foreground">
+          {item.standardName} · {item.displayAmount}
+        </div>
+        {item.standardName === "淀粉" ? (
+          <>
+            <div className="px-2.5 pt-1 pb-0.5 text-xs text-muted-foreground">加入调料架</div>
+            <StarchOptions onSelect={onSelect} />
+          </>
+        ) : (
+          <DropdownMenuItem onSelect={() => onSelect({ destination: "pantry" })} className="min-h-11">
+            <span className="ic-icon-tile grid size-7 place-items-center bg-[var(--pastel-cream)]">
+              <Amphora className="size-4" aria-hidden="true" />
+            </span>
+            加入调料架
+            <span className="ml-auto text-xs text-muted-foreground">常备</span>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <div className="px-2.5 pt-1 pb-0.5 text-xs text-muted-foreground">放入冰箱</div>
+        {ZONES.map(zone => {
+          const { icon: ZoneIcon, tileBg } = ZONE_META[zone];
+          return (
+            <DropdownMenuItem key={zone} onSelect={() => onSelect({ destination: "fridge", zone })} className="min-h-11">
+              <span className={cn("ic-icon-tile grid size-7 place-items-center", tileBg)}>
+                <ZoneIcon className="size-4" aria-hidden="true" />
+              </span>
+              {zone}
+              {suggested === zone && (
+                <span className="ml-auto text-xs font-semibold text-primary">
+                  {existingZone ? "已有" : "推荐"}
+                </span>
+              )}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export function KitchenPage() {
   const navigate = useNavigate();
@@ -106,7 +223,7 @@ export function KitchenPage() {
   const promoteStapleToBuy = useKitchenStore((s) => s.promoteStapleToBuy);
   const demoteToStaple = useKitchenStore((s) => s.demoteToStaple);
   const clearCheckedShoppingItems = useKitchenStore((s) => s.clearCheckedShoppingItems);
-  const restockCheckedToFridge = useKitchenStore((s) => s.restockCheckedToFridge);
+  const putAwayShopping = useKitchenStore((s) => s.putAwayShopping);
   const buildShoppingShareText = useKitchenStore((s) => s.buildShoppingShareText);
   const setIngredientZone = useKitchenStore((s) => s.setIngredientZone);
 
@@ -141,13 +258,14 @@ export function KitchenPage() {
   const [editingShopItem, setEditingShopItem] = useState<ShoppingItem | null>(null);
   const [editItemAmount, setEditItemAmount] = useState("");
   const [editItemZone, setEditItemZone] = useState("");
-  const [restocking, setRestocking] = useState(false);
+  const [pendingIds, setPendingIds] = useState<Set<string> | null>(null);
+  const restocking = pendingIds !== null;
 
   const [selectedZone, setSelectedZone] = useState<StorageZone>("冷藏");
   const [fridgeInput, setFridgeInput] = useState("");
 
   const activeShoppingCount = shoppingItems.filter((i) => !i.isStaple && !i.checked).length;
-  const checkedShoppingCount = shoppingItems.filter((i) => !i.isStaple && i.checked).length;
+  const checkedItems = shoppingItems.filter((i) => !i.isStaple && i.checked);
   const stapleItems = useMemo(() => shoppingItems.filter((i) => i.isStaple), [shoppingItems]);
   const shopItemByName = useMemo(
     () => new Map(shoppingItems.map((i) => [i.standardName, i])),
@@ -168,7 +286,7 @@ export function KitchenPage() {
       }
     }
     for (const item of stapleItems) {
-      if (!seen.has(item.standardName)) {
+      if (!seen.has(item.standardName) && !starchName(item.standardName)) {
         seen.add(item.standardName);
         out.push(item.standardName);
       }
@@ -176,14 +294,14 @@ export function KitchenPage() {
     return out;
   }, [pantryStaples, stapleItems]);
 
-  const fridgeNameSet = useMemo(
-    () => new Set(fridgeItems.map((f) => f.standardName)),
+  const fridgeByName = useMemo(
+    () => new Map(fridgeItems.map((f) => [f.standardName, f])),
     [fridgeItems],
   );
 
   const eventStapleUses = useMemo(() => {
     if (!activeEvent) return [];
-    const shelfSet = new Set(shelfStapleNames);
+    const matchPantry = createPantryMatcher(shelfStapleNames);
     const dishUse = new Map<string, Set<string>>();
     for (const dish of activeEvent.orderedDishes) {
       const recipe = recipes.find((r) => r.id === dish.recipeId);
@@ -193,10 +311,11 @@ export function KitchenPage() {
           ? `${recipe.title}×${dish.portions}`
           : recipe.title;
       for (const ing of recipe.ingredients) {
-        if (!shelfSet.has(ing.standardName)) continue;
-        const usedBy = dishUse.get(ing.standardName) || new Set<string>();
+        const stocked = matchPantry(ingredientRequirement(ing));
+        if (!stocked) continue;
+        const usedBy = dishUse.get(stocked) || new Set<string>();
         usedBy.add(label);
-        dishUse.set(ing.standardName, usedBy);
+        dishUse.set(stocked, usedBy);
       }
     }
     return shelfStapleNames
@@ -258,26 +377,35 @@ export function KitchenPage() {
   };
 
   const handleToggleEditingStaples = () => {
-    setEditingStaples((v) => {
-      if (!v) setShowStaples(true);
-      else setShowOtherStaples(false);
-      return !v;
-    });
+    if (editingStaples) setShowOtherStaples(true);
+    else setShowStaples(true);
+    setEditingStaples(!editingStaples);
   };
 
-  const handleRestock = async () => {
+  const handleRestock = async (items: ShoppingItem[], target: PutAwayTarget) => {
     if (restocking) return;
-    setRestocking(true);
+    const ids = items.map(i => i.id);
+    setPendingIds(new Set(ids));
     try {
-      const res = await restockCheckedToFridge();
-      toast(
-        `已入库 ${res.addedCount} 项到冰箱${
-          res.skippedMisc > 0 ? `（跳过 ${res.skippedMisc} 项日用品）` : ""
-        }`,
-        "success",
-      );
+      const { addedCount, skippedMisc } = await putAwayShopping(ids, target);
+      if (!addedCount) {
+        toast("没有可入库的食材，请刷新清单");
+        return;
+      }
+      const starchType = target.destination === "pantry" ? target.starchType : undefined;
+      const label = items.length === 1 ? starchType ?? items[0].standardName : `${addedCount} 样食材`;
+      const where = target.destination === "pantry" ? "调料架" : target.zone ? `冰箱·${target.zone}` : "冰箱";
+      const skipped = skippedMisc ? `，${skippedMisc} 样日用品留在清单` : "";
+      toast(`${label}已放入${where}${skipped}`, "success");
+      if (target.destination === "pantry") {
+        setShowStaples(true);
+        if (items.some(item => !eventStapleNames.has(item.standardName))) setShowOtherStaples(true);
+      }
+      setEditingShopItem(current => current && ids.includes(current.id) ? null : current);
+    } catch {
+      toast("入库失败，请刷新清单后重试", "error");
     } finally {
-      setRestocking(false);
+      setPendingIds(null);
     }
   };
 
@@ -420,32 +548,35 @@ export function KitchenPage() {
               ) : (
                 <section aria-label="要买的东西" className="ic-card overflow-hidden">
                   {/* Checked Mint Action Bar */}
-                  {checkedShoppingCount > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)]">
-                      <p className="m-0 text-[13.5px] font-semibold text-foreground tabular-nums">
-                        已勾选 {checkedShoppingCount} 样
-                      </p>
-                      <div className="flex items-center gap-1.5">
+                  {checkedItems.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)]">
+                      <div className="flex flex-1 items-center justify-between gap-2">
+                        <span className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums">
+                          已勾选 {checkedItems.length} 样
+                        </span>
                         <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
+                          type="button" variant="ghost" size="sm" disabled={restocking}
                           onClick={() => clearCheckedShoppingItems()}
                         >
                           清掉已买
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={restocking}
-                          onClick={() => void handleRestock()}
-                        >
-                          <PackageCheck className="w-4 h-4" aria-hidden="true" />
-                          <span className="tabular-nums">
-                            {restocking ? "入库中…" : `已购入库 ${checkedShoppingCount}`}
-                          </span>
-                        </Button>
                       </div>
+                      {checkedItems.some(canStock) && (
+                        <div className="flex grow items-center gap-2">
+                          <PantryButton
+                            items={checkedItems} disabled={restocking} batch
+                            onSelect={target => void handleRestock(checkedItems, target)}
+                          />
+                          <Button
+                            type="button" size="sm" className="flex-1"
+                            disabled={restocking}
+                            onClick={() => void handleRestock(checkedItems, { destination: "fridge" })}
+                          >
+                            <Refrigerator className="size-4" aria-hidden="true" />
+                            放入冰箱
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -484,102 +615,119 @@ export function KitchenPage() {
                       </div>
 
                       <ul className="m-0 p-0 list-none divide-y divide-border/70">
-                        {group.items.map((item) => (
-                          <li
-                            key={item.id}
-                            className="flex items-center gap-1.5 pl-3 pr-2 sm:pr-3 py-1.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <button
-                                type="button"
-                                aria-pressed={item.checked}
-                                onClick={() => toggleShoppingCheck(item.id)}
-                                className="group flex items-center gap-2.5 w-full min-h-10 text-left cursor-pointer rounded-[6px]"
-                              >
-                                <span
+                        {group.items.map((item) => {
+                          const existing = fridgeByName.get(item.standardName);
+                          const pending = pendingIds?.has(item.id);
+                          return (
+                            <li
+                              key={item.id}
+                              inert={pending}
+                              aria-busy={pending}
+                              className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-3 pr-2 sm:pr-3 py-1.5 aria-busy:opacity-60"
+                            >
+                              <div className="min-w-0 flex-[1_1_6.25rem]">
+                                <button
+                                  type="button"
+                                  aria-pressed={item.checked}
+                                  onClick={() => toggleShoppingCheck(item.id)}
+                                  className="group flex items-center gap-2.5 w-full min-h-10 text-left cursor-pointer rounded-[6px]"
+                                >
+                                  <span
+                                    className={cn(
+                                      "w-5 h-5 rounded-[4px] border-[1.5px] flex items-center justify-center shrink-0 transition-colors",
+                                      item.checked
+                                        ? "bg-primary border-primary text-primary-foreground"
+                                        : "bg-card border-border group-hover:border-primary",
+                                    )}
+                                  >
+                                    {item.checked && (
+                                      <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
+                                    )}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "min-w-0 [overflow-wrap:anywhere] text-[14.5px] font-semibold leading-snug",
+                                      item.checked
+                                        ? "line-through text-muted-foreground/75"
+                                        : "text-foreground",
+                                    )}
+                                  >
+                                    {item.standardName}
+                                  </span>
+                                </button>
+                                {(item.sources.length > 0 || item.inFridgeHint) && (
+                                  <div className="pb-0.5 pl-[1.9rem] text-[12px] leading-snug truncate text-muted-foreground">
+                                    {item.sources.length > 0 && (
+                                      <span>{item.sources.join("、")}</span>
+                                    )}
+                                    {item.inFridgeHint && (
+                                      <span className="ml-1.5 font-semibold text-primary">
+                                        {item.inFridgeHint}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                                {/* 6px Quantity Stepper */}
+                                <div
                                   className={cn(
-                                    "w-5 h-5 rounded-[4px] border-[1.5px] flex items-center justify-center shrink-0 transition-colors",
-                                    item.checked
-                                      ? "bg-primary border-primary text-primary-foreground"
-                                      : "bg-card border-border group-hover:border-primary",
+                                    "flex items-center shrink-0 rounded-[6px] border border-border bg-background",
+                                    item.checked && "opacity-50",
                                   )}
                                 >
-                                  {item.checked && (
-                                    <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
-                                  )}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "min-w-0 text-[14.5px] font-semibold leading-snug",
-                                    item.checked
-                                      ? "line-through text-muted-foreground/75"
-                                      : "text-foreground",
-                                  )}
-                                >
-                                  {item.standardName}
-                                </span>
-                              </button>
-                              {(item.sources.length > 0 || item.inFridgeHint) && (
-                                <div className="-mt-1 pb-0.5 pl-[1.9rem] text-[12px] leading-snug truncate text-muted-foreground">
-                                  {item.sources.length > 0 && (
-                                    <span>{item.sources.join("、")}</span>
-                                  )}
-                                  {item.inFridgeHint && (
-                                    <span className="ml-1.5 font-semibold text-primary">
-                                      {item.inFridgeHint}
-                                    </span>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustShoppingItemAmount(item.id, -1)}
+                                    aria-label={`${item.standardName} 减量`}
+                                    className="w-8 h-8 rounded-l-[5px] flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingShopItem(item);
+                                      setEditItemAmount(item.displayAmount);
+                                      setEditItemZone(group.category);
+                                    }}
+                                    title="改数量或分区"
+                                    className="min-w-10 max-w-[5.5rem] h-8 px-1.5 text-[13px] font-semibold tabular-nums text-foreground text-center truncate hover:text-primary cursor-pointer"
+                                  >
+                                    {item.displayAmount}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustShoppingItemAmount(item.id, 1)}
+                                    aria-label={`${item.standardName} 加量`}
+                                    className="w-8 h-8 rounded-r-[5px] flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
                                 </div>
-                              )}
-                            </div>
 
-                            {/* 6px Quantity Stepper */}
-                            <div
-                              className={cn(
-                                "flex items-center shrink-0 rounded-[6px] border border-border bg-background",
-                                item.checked && "opacity-50",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => adjustShoppingItemAmount(item.id, -1)}
-                                aria-label={`${item.standardName} 减量`}
-                                className="w-8 h-8 rounded-l-[5px] flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                              >
-                                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingShopItem(item);
-                                  setEditItemAmount(item.displayAmount);
-                                  setEditItemZone(group.category);
-                                }}
-                                title="改数量或分区"
-                                className="min-w-10 max-w-[5.5rem] h-8 px-1.5 text-[13px] font-semibold tabular-nums text-foreground text-center truncate hover:text-primary cursor-pointer"
-                              >
-                                {item.displayAmount}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => adjustShoppingItemAmount(item.id, 1)}
-                                aria-label={`${item.standardName} 加量`}
-                                className="w-8 h-8 rounded-r-[5px] flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => removeShoppingItem(item.id)}
-                              aria-label={`从清单移除 ${item.standardName}`}
-                              className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </li>
-                        ))}
+                                {canStock(item) && (
+                                  <PutAwayMenu
+                                    item={item}
+                                    disabled={restocking}
+                                    existingZone={existing?.zone}
+                                    suggested={suggestedZone(item, existing, quickFridgePicks)}
+                                    onSelect={target => void handleRestock([item], target)}
+                                  />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => removeShoppingItem(item.id)}
+                                  aria-label={`从清单移除 ${item.standardName}`}
+                                  className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </section>
                   ))}
@@ -653,7 +801,7 @@ export function KitchenPage() {
                 dropdownLabel={`展开${selectedZone}常用食材`}
                 panelTitle={`${selectedZone}常用食材`}
                 options={quickFridgePicks[selectedZone] || []}
-                isOptionActive={(name) => fridgeNameSet.has(name)}
+                isOptionActive={(name) => fridgeByName.has(name)}
                 onPickOption={(name) => {
                   const action = toggleQuickFridgeChip(name, selectedZone);
                   toast(action === "added" ? `已入库：${name}` : `已消耗移除：${name}`);
@@ -1024,14 +1172,13 @@ export function KitchenPage() {
               >
                 <Pencil className="w-4 h-4" aria-hidden="true" />
               </button>
-              <button
+              <SheetClose
                 type="button"
                 aria-label="关闭"
-                onClick={() => setShelfSheetOpen(false)}
                 className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              </SheetClose>
             </div>
           </div>
           {editingStaples ? (
@@ -1097,18 +1244,13 @@ export function KitchenPage() {
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    demoteToStaple(editingShopItem.id);
-                    setEditingShopItem(null);
-                    toast("已折叠为家中常备");
-                  }}
-                >
-                  设为常备
-                </Button>
-                <Button type="button" onClick={() => void handleSaveShopEdit()} className="px-6">
+                {canStock(editingShopItem) && (
+                  <PantryButton
+                    items={[editingShopItem]} disabled={restocking}
+                    onSelect={target => void handleRestock([editingShopItem], target)}
+                  />
+                )}
+                <Button type="button" disabled={pendingIds?.has(editingShopItem.id)} onClick={() => void handleSaveShopEdit()} className="ml-auto px-6">
                   保存
                 </Button>
               </div>
@@ -1164,7 +1306,7 @@ function StapleChip({
       )}
     >
       {added && <Check className="w-3.5 h-3.5 text-primary" aria-hidden="true" />}
-      <span>{name}</span>
+      <span>{name}{name === "淀粉面粉" && "（旧分类）"}</span>
     </button>
   );
 }
@@ -1242,12 +1384,36 @@ function PantryEditForm({
   PantryShelfProps,
   "pantryStaples" | "onRemoveStaple" | "onAddStaple" | "newStaple" | "onNewStapleChange"
 >) {
+  const otherNames = pantryStaples.filter(name => !STARCH_TYPES.some(type => type === starchName(name)));
   return (
     <div className="pt-2">
-      <div className="shelf">
-        {pantryStaples.map((name) => (
+      <div role="group" aria-label="常备淀粉" className="mb-4">
+        <p className="m-0 mb-2 text-[13px] font-semibold">常备淀粉</p>
+        <div className="flex flex-wrap gap-1.5">
+          {STARCH_TYPES.map(type => {
+            const stocked = pantryStaples.find(name => starchName(name) === type);
+            const Icon = stocked ? Check : Plus;
+            return (
+              <Button
+                key={type} type="button" size="sm" variant="outline"
+                aria-pressed={!!stocked}
+                className={cn("h-9 flex-1 gap-1 px-1.5", stocked && "ic-selected bg-[var(--pastel-mint)]")}
+                onClick={() => stocked ? onRemoveStaple(stocked) : onAddStaple(type)}
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {type}
+              </Button>
+            );
+          })}
+        </div>
+        <p className="m-0 mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          菜谱只写「淀粉」时，备有任一种就够了。
+        </p>
+      </div>
+      <div className="shelf empty:hidden">
+        {otherNames.map((name) => (
           <span key={name} className="shelf-item inline-flex items-center gap-0.5 !pr-1">
-            <span>{name}</span>
+            <span>{name}{name === "淀粉面粉" && "（旧分类）"}</span>
             <button
               type="button"
               onClick={() => onRemoveStaple(name)}

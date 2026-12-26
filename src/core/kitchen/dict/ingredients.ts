@@ -1,4 +1,4 @@
-import type { AisleCategory, IngredientDictEntry, StorageZone } from "@/types/kitchen";
+import { STARCH_TYPES, type AisleCategory, type IngredientDictEntry, type StorageZone } from "@/types/kitchen";
 
 export const INITIAL_RECIPE_TAGS: string[] = [
   "🐷 猪肉",
@@ -237,7 +237,7 @@ export const INGREDIENT_DICT: IngredientDictEntry[] = [
   {
     standardName: "淀粉面粉",
     aliases: [
-      "淀粉", "生粉", "玉米淀粉", "水淀粉",
+      "淀粉", "生粉", "水淀粉", ...STARCH_TYPES, "马铃薯淀粉", "地瓜淀粉", "甘薯淀粉",
       "面粉", "中筋面粉", "低筋面粉", "粘面粉", "糯米粉", "澄面", "脆炸粉", "炸粉",
       "小苏打", "苏打粉", "泡打粉", "食用碱", "清水", "水", "开水",
     ],
@@ -317,7 +317,8 @@ export function normalizeIngredient(rawName: string): {
 }
 
 export const DEFAULT_PANTRY_STAPLES: string[] = INGREDIENT_DICT
-  .filter((item) => item.isDefaultStaple)
+  // The old mixed aisle label doesn't identify any actual starch in stock.
+  .filter((item) => item.isDefaultStaple && item.standardName !== "淀粉面粉")
   .map((item) => item.standardName);
 
 export const AISLE_ORDER: AisleCategory[] = [

@@ -134,6 +134,12 @@ export type StorageZone = "冷藏" | "冷冻" | "常温";
 
 export const STORAGE_ZONES: readonly StorageZone[] = ["冷藏", "冷冻", "常温"] as const;
 
+export const STARCH_TYPES = ["玉米淀粉", "红薯淀粉", "土豆淀粉"] as const;
+export type StarchType = typeof STARCH_TYPES[number];
+export type PutAwayTarget =
+  | { destination: "pantry"; starchType?: StarchType }
+  | { destination: "fridge"; zone?: StorageZone };
+
 export interface FridgeItem {
   id: string;
   standardName: string;
@@ -162,6 +168,14 @@ export interface ShoppingItem {
   checked: boolean;
   sortOrder?: number;
   updatedAt?: string;
+}
+
+export interface PutAwayShopping {
+  itemIds: string[];
+  destination: "pantry" | "fridge";
+  starchType?: StarchType;
+  zoneOverrides?: Record<string, StorageZone>;
+  fridgeIds?: Record<string, string>;
 }
 
 export interface KitchenSettings {

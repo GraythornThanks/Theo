@@ -47,7 +47,6 @@ DEFAULT_PANTRY_STAPLES: list[str] = [
     "香油",
     "复合酱料",
     "香辛干料",
-    "淀粉面粉",
 ]
 
 DEFAULT_QUICK_MISC_ITEMS: list[str] = ["水", "纸", "牛奶", "时蔬"]

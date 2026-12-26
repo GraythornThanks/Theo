@@ -1,4 +1,5 @@
 import type { FridgeItem, Recipe, ShoppingItem } from "@/types/kitchen";
+import { createPantryMatcher, ingredientRequirement } from "./pantry";
 import { formatScaledNumber, scaleIngredients, scaleIngredientsByMultiplier } from "./scaler";
 
 function formatFridgeHint(f: FridgeItem): string {
@@ -22,7 +23,7 @@ export function aggregateShoppingList(
   pantryStaples: string[],
   fridgeItems: FridgeItem[] = [],
 ): ShoppingItem[] {
-  const stapleSet = new Set(pantryStaples);
+  const matchPantry = createPantryMatcher(pantryStaples);
   const fridgeMap = new Map<string, FridgeItem>();
   for (const f of fridgeItems) {
     fridgeMap.set(f.standardName, f);
@@ -50,7 +51,7 @@ export function aggregateShoppingList(
       dishPortions && dishPortions > 1 ? `${recipe.title}×${dishPortions}` : recipe.title;
 
     for (const ing of scaledList) {
-      const key = ing.standardName;
+      const key = ingredientRequirement(ing);
       let bucket = buckets.get(key);
       if (!bucket) {
         bucket = {
@@ -59,7 +60,7 @@ export function aggregateShoppingList(
           unitAmounts: new Map(),
           fuzzyNotes: new Set(),
           sources: new Set(),
-          isStaple: stapleSet.has(key),
+          isStaple: !!matchPantry(key),
         };
         buckets.set(key, bucket);
       }

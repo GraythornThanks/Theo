@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlmodel import Session, delete, select
@@ -18,6 +20,7 @@ from ..schemas import (
     FridgeItemPatchRequest,
     FridgeItemPayload,
     KitchenSettingsPatchRequest,
+    PutAwayShoppingRequest,
     RestockShoppingRequest,
     ShoppingItemPatchRequest,
     ShoppingItemPayload,
@@ -125,6 +128,31 @@ def _upsert_shopping_record(
     return rec
 
 
+def _set_pantry(session: Session, cfg: KitchenSettingsRecord, names: list[str]) -> None:
+    """Refresh recipe requirements in the same transaction as the pantry edit."""
+    cfg.pantry_staples = normalize_string_list(names)
+
+    # Match the offline pantry rules in src/core/kitchen/pantry.ts.
+    aliases = {"马铃薯淀粉": "土豆淀粉", "地瓜淀粉": "红薯淀粉", "甘薯淀粉": "红薯淀粉", "生粉": "淀粉"}
+    def starch(name: str) -> str | None:
+        value = aliases.get(name, name)
+        return value if value.endswith("淀粉") and value != "水淀粉" else None
+
+    available = {kind for name in cfg.pantry_staples if (kind := starch(name))}
+    rows = session.exec(select(ShoppingItemRecord).where(
+        ShoppingItemRecord.checked.is_(False),
+        ShoppingItemRecord.is_manual.is_(False),
+    ))
+    for row in rows:
+        kind = starch(row.standard_name)
+        if not kind:
+            continue
+        covered = bool(available) if kind == "淀粉" else kind in available
+        if row.is_staple != covered:
+            row.is_staple = covered
+            row.updated_at = iso_now()
+
+
 def apply_kitchen_settings_patch(
     session: Session,
     settings: Settings,
@@ -156,7 +184,7 @@ def apply_kitchen_settings_patch(
     if body.friendTaboos is not None:
         cfg.friend_taboos = normalize_string_list(body.friendTaboos)
     if body.pantryStaples is not None:
-        cfg.pantry_staples = normalize_string_list(body.pantryStaples)
+        _set_pantry(session, cfg, body.pantryStaples)
     if body.aisleCategories is not None:
         clean_aisles = normalize_string_list(body.aisleCategories)
         if clean_aisles:
@@ -337,22 +365,39 @@ def restock_checked_to_fridge(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    req = body or RestockShoppingRequest()
-    stmt = select(ShoppingItemRecord).where(
-        ShoppingItemRecord.checked.is_(True),
-        ShoppingItemRecord.is_staple.is_(False),
-    )
-    if req.itemIds:
+    return _put_away(session, settings, body or RestockShoppingRequest())
+
+
+@router.post("/shopping/put-away")
+def put_away_shopping(
+    body: PutAwayShoppingRequest,
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    return _put_away(session, settings, body)
+
+
+def _put_away(session: Session, settings: Settings, req: RestockShoppingRequest) -> dict:
+    explicit = isinstance(req, PutAwayShoppingRequest)
+    pantry = explicit and req.destination == "pantry"
+    stmt = select(ShoppingItemRecord).where(ShoppingItemRecord.is_staple.is_(False))
+    if not explicit:
+        # Older clients only transfer checked rows and clear non-food purchases.
+        stmt = stmt.where(ShoppingItemRecord.checked.is_(True))
+    if req.itemIds is not None:
         stmt = stmt.where(ShoppingItemRecord.id.in_(req.itemIds))
 
-    checked_items = session.exec(stmt).all()
+    selected = session.exec(stmt).all()
     kcfg = ensure_kitchen_settings(session, settings)
     picks = kcfg.quick_fridge_picks or {}
     now = iso_now()
 
-    def _infer_zone(name: str, category: str) -> str:
+    def _infer_zone(name: str, category: str, existing: FridgeItemRecord | None) -> str:
         if name in req.zoneOverrides:
             return _normalize_zone(req.zoneOverrides[name])
+        if existing:
+            return existing.zone
         for z in FRIDGE_ZONES:
             if name in (picks.get(z) or []):
                 return z
@@ -364,34 +409,43 @@ def restock_checked_to_fridge(
         f.standard_name: f for f in session.exec(select(FridgeItemRecord)).all()
     }
 
-    restocked_count = 0
-    for shop_item in checked_items:
-        if not shop_item.non_stockable:
-            zone = _infer_zone(shop_item.standard_name, shop_item.category)
-            existing = existing_fridge_by_name.get(shop_item.standard_name)
+    stocked_ids = []
+    pantry_names = []
+    for shop_item in selected:
+        if shop_item.non_stockable:
+            if not explicit:
+                session.delete(shop_item)
+            continue
+        name = shop_item.standard_name
+        if pantry:
+            pantry_names.append(req.starchType if name == "淀粉" and req.starchType else name)
+        else:
+            existing = existing_fridge_by_name.get(name)
+            zone = _infer_zone(name, shop_item.category, existing)
             if existing:
                 existing.zone = zone
-                existing.urgent = False
-                if shop_item.display_amount and shop_item.display_amount != "适量":
-                    existing.note = shop_item.display_amount
                 existing.updated_at = now
-                session.add(existing)
             else:
-                new_f = FridgeItemRecord(
-                    id=generate_id("fr"),
-                    standard_name=shop_item.standard_name,
+                existing = FridgeItemRecord(
+                    id=(req.fridgeIds.get(name) if explicit else None) or generate_id("fr"),
+                    standard_name=name,
                     category=shop_item.category,
                     zone=zone,
                     urgent=False,
-                    note=shop_item.display_amount if shop_item.display_amount != "适量" else None,
                     created_at=now,
                     updated_at=now,
                 )
-                session.add(new_f)
-                existing_fridge_by_name[shop_item.standard_name] = new_f
-            restocked_count += 1
+                existing_fridge_by_name[name] = existing
+            if shop_item.display_amount and shop_item.display_amount != "适量":
+                _merge_fridge_amount(existing, shop_item)
+            session.add(existing)
+        stocked_ids.append(shop_item.id)
         session.delete(shop_item)
 
+    if pantry_names:
+        _set_pantry(session, kcfg, [*(kcfg.pantry_staples or []), *pantry_names])
+        kcfg.updated_at = now
+        session.add(kcfg)
     session.commit()
 
     fridge_rows = session.exec(
@@ -402,10 +456,37 @@ def restock_checked_to_fridge(
     ).all()
     return {
         "ok": True,
-        "restockedCount": restocked_count,
+        "restockedCount": len(stocked_ids),
+        "stockedIds": stocked_ids,
+        "pantryStaples": list(kcfg.pantry_staples or []),
         "fridgeItems": [serialize_fridge_item(r) for r in fridge_rows],
         "shoppingItems": [serialize_shopping_item(r) for r in shopping_rows],
     }
+
+
+def _merge_fridge_amount(existing: FridgeItemRecord, item: ShoppingItemRecord) -> None:
+    """Combine compatible amounts and keep free-form notes and unlike units readable."""
+    # Earlier restocks only stored a note, e.g. "3个". Parse complete amounts only.
+    def parse_amount(text: str | None) -> tuple[float, str] | None:
+        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z\u4e00-\u9fa5]*)", (text or "").strip())
+        return (float(match[1]), match[2]) if match else None
+
+    old_amount = parse_amount(existing.note)
+    quantity, unit = old_amount or (existing.quantity, existing.unit or "")
+    added, added_unit = parse_amount(item.display_amount) or (item.total_amount, item.unit)
+    prior = f"{quantity:.12g}{unit}" if quantity is not None else ""
+    note = existing.note or prior
+    if quantity is not None and added is not None and unit == added_unit:
+        existing.quantity = round(quantity + added, 6)
+        existing.unit = unit or None
+        if old_amount or not existing.note:
+            existing.note = f"{existing.quantity:.12g}{unit}"
+            return
+    elif not note:
+        existing.quantity, existing.unit = added, added_unit or None
+    else:
+        existing.quantity, existing.unit = None, None
+    existing.note = " + ".join(filter(None, (note, item.display_amount)))
 
 
 @router.put("/shopping/{item_id}")

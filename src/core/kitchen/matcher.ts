@@ -1,4 +1,5 @@
 import type { FridgeItem, Recipe } from "@/types/kitchen";
+import { createPantryMatcher, ingredientRequirement, starchName } from "./pantry";
 
 export interface RecipeMatchResult {
   recipe: Recipe;
@@ -17,10 +18,8 @@ export function matchRecipesByFridge(
   // Backend SQLModel serializes unset quantity as null; treat both null and undefined as available.
   const isAvailable = (i: FridgeItem) => i.quantity == null || i.quantity > 0;
 
-  const availableSet = new Set<string>([
-    ...pantryStaples,
-    ...fridgeItems.filter(isAvailable).map((i) => i.standardName),
-  ]);
+  const matchPantry = createPantryMatcher(pantryStaples);
+  const availableSet = new Set(fridgeItems.filter(isAvailable).map((i) => i.standardName));
 
   const expiringSoonSet = new Set<string>(
     fridgeItems
@@ -36,22 +35,20 @@ export function matchRecipesByFridge(
   );
 
   const results: RecipeMatchResult[] = recipes.map((recipe) => {
-    const mainList = recipe.ingredients.filter(
-      (ing) => ing.role === "main" && !pantryStaples.includes(ing.standardName),
-    );
-
     const matchedMain: string[] = [];
     const missingMain: string[] = [];
     let usesExpiringSoon = false;
 
-    for (const ing of mainList) {
-      if (availableSet.has(ing.standardName)) {
-        matchedMain.push(ing.standardName);
-        if (expiringSoonSet.has(ing.standardName)) {
+    for (const ing of recipe.ingredients) {
+      const name = ingredientRequirement(ing);
+      if ((ing.role !== "main" && !starchName(name)) || matchPantry(name)) continue;
+      if (availableSet.has(name)) {
+        matchedMain.push(name);
+        if (expiringSoonSet.has(name)) {
           usesExpiringSoon = true;
         }
       } else {
-        missingMain.push(ing.standardName);
+        missingMain.push(name);
       }
     }
 

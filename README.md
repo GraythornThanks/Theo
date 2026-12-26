@@ -22,7 +22,7 @@
 - **私房菜本与分碗编辑（`/recipes`、`/recipes/:id`、`/recipes/new`、`/tags`）**：容器查询响应式卡片网格、四色物理备菜碗（`Bowls`）与调料台、粘贴整篇菜谱文本自动拆解、成品图前端压缩 + `POST /api/media` 内容哈希去重上传、`@dnd-kit` 分碗/步骤/分类拖拽排序、随机抽菜弹窗。
 - **无导航暗色常亮跟做（`/recipes/:id/cook`）**：独立 `.cook-theme` 深墨青高对比防油污界面、屏幕常亮（Web `WakeLock` / Capacitor `KeepAwake`）、卡片流与单步大字翻页双模式、行内可点击倒计时标签联动跨页常驻 `GlobalTimerBar`。
 - **聚餐与点菜**。李娃在 `/events` 管理聚餐、分享或撤销链接，在 `/events/match` 自己选菜。好友凭 `/invite?eventId=…&token=…` 查看本场菜单、点菜、附议、报忌口及确认后加菜。截单后只读，归档后链接失效。
-- **采购清单与三温区虚拟冰箱（`/kitchen?tab=shopping|fridge`）**：按自定义超市动线分组的买菜清单、两层「家里的调料」货架、**事务化「已购入库」**（`POST /api/kitchen/shopping/restock` 自动跳过日用非食材）；三温区（冷藏/冷冻/常温）冰箱卡片、临期急吃标记与「用冰箱里的能做」智能配菜匹配。
+- **采购清单与三温区虚拟冰箱（`/kitchen?tab=shopping|fridge`）** 支持按超市动线分组，单项或批量加入调料架、冰箱（`POST /api/kitchen/shopping/put-away`）。冰箱支持冷藏、冷冻、常温分区、临期标记与「用冰箱里的能做」配菜匹配。
 
 ### 统一壳层、安全与系统设置（`/settings`）
 - **一体化导航壳层**：桌面端 `68px` 分区导航轨（`1–8` 跨模块快捷键 + 在线同步状态点）；移动端「效率 ⇄ 厨房」双面底栏，并在 `/recipes/*`、`/events/match`、`/tags` 二级子流自动隐藏底栏以让位页面底部操作栏。
