@@ -1,197 +1,140 @@
 import type { Recipe } from "@/types/kitchen";
+import { foodKey, foodMentions, tabooFoods } from "./dict/taboos";
+
+interface TabooTerm {
+  term: string;
+  sensitivity: string;
+  family: Set<string>;
+  seasonings: Set<string>;
+}
 
 export interface ParsedTabooRule {
   raw: string;
   person: string;
   reason: string;
-  keywords: string[];
-  matchAquaticCategory: boolean;
+  terms: TabooTerm[];
 }
 
 export interface TabooConflict {
   ruleText: string;
   person: string;
   reason: string;
+  term: string;
+  sensitivity: string;
+  level: "confirmed" | "review";
+  source: "ingredient" | "seasoning" | "category" | "title" | "tag";
   matchedItems: string[];
 }
 
-const EXPANSION_MAP: Array<{
-  triggers: string[];
-  keywords: string[];
-  matchAquatic?: boolean;
-}> = [
-  {
-    triggers: ["海鲜", "水产", "鱼虾", "河鲜"],
-    keywords: ["鱼", "虾", "蟹", "贝", "蛤", "蚝", "鱿", "鲍", "海鲜", "紫菜", "海带"],
-    matchAquatic: true,
-  },
-  {
-    triggers: ["香菜", "芫荽"],
-    keywords: ["香菜", "芫荽"],
-  },
-  {
-    triggers: ["辣", "辣椒", "辛辣"],
-    keywords: [
-      "辣椒",
-      "青椒",
-      "小米辣",
-      "干辣椒",
-      "线椒",
-      "泡椒",
-      "剁椒",
-      "豆瓣酱",
-      "辣酱",
-      "辣椒面",
-      "辣椒油",
-      "酸辣",
-      "麻辣",
-      "香辣",
-    ],
-  },
-  {
-    triggers: ["葱"],
-    keywords: ["小葱", "大葱", "葱花", "葱段", "香葱", "洋葱", "葱"],
-  },
-  {
-    triggers: ["蒜", "大蒜"],
-    keywords: ["大蒜", "蒜子", "蒜末", "蒜蓉", "蒜瓣", "蒜苗", "蒜"],
-  },
-  {
-    triggers: ["姜", "生姜"],
-    keywords: ["生姜", "姜片", "姜丝", "姜末", "老姜", "姜"],
-  },
-  {
-    triggers: ["牛肉", "牛"],
-    keywords: ["牛肉", "牛腩", "肥牛", "牛腱", "牛里脊"],
-  },
-  {
-    triggers: ["羊肉", "羊"],
-    keywords: ["羊肉", "羊排", "肥羊", "羊腩"],
-  },
-  {
-    triggers: ["猪肉", "猪"],
-    keywords: ["猪肉", "五花肉", "梅花肉", "排骨", "里脊", "叉烧"],
-  },
-  {
-    triggers: ["花生", "坚果"],
-    keywords: ["花生", "腰果", "核桃", "白芝麻", "黑芝麻"],
-  },
-];
+const preferencePrefix = /^(?:不能吃|不吃|忌口|忌|少放|不要放|不要|不放|不加|免|拒绝)+/;
+
+// Common shorthand, only when it accounts for the entire name.
+function splitAromatics(name: string): string[] {
+  return /^[葱姜蒜]{2,3}$/.test(name) ? [...name] : [name];
+}
+
+function parseClause(clause: string): TabooTerm[] {
+  const sensitivity = clause.match(/过敏|不耐受/)?.[0] ?? "";
+  const core = clause.replace(preferencePrefix, "")
+    .replace(/^(?:过敏|不耐受|对(?=.+(?:过敏|不耐受)$))/, "")
+    .replace(/(?:过敏|不耐受|忌口)$/, "");
+  // Preserve 和牛 and 调和油 while accepting phrases such as 姜和蒜.
+  return core.split(/(?<=\S)(?:和(?!油)|与)(?=\S)/)
+    .map(part => part.replace(preferencePrefix, ""))
+    .filter(term => term && term !== "和" && term !== "与")
+    .flatMap(splitAromatics)
+    .map(term => ({ term, sensitivity, ...tabooFoods(term, !!sensitivity) }));
+}
 
 export function parseTabooRule(rawRule: string): ParsedTabooRule | null {
-  const trimmed = rawRule.trim();
-  if (!trimmed) return null;
+  const raw = rawRule.trim();
+  const named = raw.match(/^([^：:]+?)\s*[：:]\s*(.+)$/);
+  const person = named ? named[1].trim() : "好友";
+  const reason = named ? named[2].trim() : raw;
+  const terms = reason.normalize("NFKC")
+    .replace(/\s+(过敏|不耐受)/g, "$1")
+    .replace(/([a-z])\s+酱/gi, "$1酱")
+    .split(/[、/,;。!！\s]+/)
+    .flatMap(parseClause);
+  return terms.length ? { raw, person, reason, terms } : null;
+}
 
-  const sepMatch = trimmed.match(/^([^：::\s]{1,10})\s*[：:]\s*(.+)$/);
-  const person = sepMatch ? sepMatch[1].trim() : "好友";
-  const reason = sepMatch ? sepMatch[2].trim() : trimmed;
+// Match whole ingredient names, including unfamiliar ones. Do not look for
+// individual dictionary words inside a new compound name.
+const amount = /(?:\d+(?:[./~～-]\d+)?|[一二两三四五六七八九十半几]+)\s*(?:ml|kg|g|l|调味勺|调料勺|饭勺|小勺|大勺|[勺片滴块根个瓣克斤两颗段把粒条只盖])/i;
+const notes = /[:(]|适量|少许|少量|切[丝片段末块粒]|拍碎|拍扁/;
 
-  const cleanedCore = reason
-    .replace(/^(不吃|不能吃|忌口|忌|少放|不要|免|拒绝)/g, "")
-    .replace(/(过敏|不耐受|忌口)$/g, "")
-    .trim();
+function ingredientNames(line: string): string[] {
+  return line.normalize("NFKC").split(/[、,;+\n]|(?<!\d)\/(?!\d)/)
+    .map(part => part.split(notes, 1)[0].split(amount, 1)[0].trim())
+    .filter(Boolean)
+    .flatMap(splitAromatics);
+}
 
-  const kwSet = new Set<string>();
-  let matchAquaticCategory = false;
-
-  for (const group of EXPANSION_MAP) {
-    if (group.triggers.some((t) => reason.includes(t) || cleanedCore === t)) {
-      for (const k of group.keywords) kwSet.add(k);
-      if (group.matchAquatic) matchAquaticCategory = true;
+function collectEvidence(recipe: Recipe) {
+  const ingredients = new Set<string>();
+  const aquatic = new Set<string>();
+  function add(line: string, isAquatic = false) {
+    for (const name of ingredientNames(line)) {
+      ingredients.add(name);
+      if (isAquatic) aquatic.add(name);
     }
   }
-
-  if (cleanedCore.length >= 1) {
-    const parts = cleanedCore
-      .split(/[、/，,\s和与]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    for (const p of parts) {
-      kwSet.add(p);
-      for (const group of EXPANSION_MAP) {
-        if (group.triggers.includes(p)) {
-          for (const k of group.keywords) kwSet.add(k);
-          if (group.matchAquatic) matchAquaticCategory = true;
-        }
-      }
-    }
+  for (const ing of recipe.ingredients ?? []) {
+    if (ing.standardName) add(ing.standardName, ing.category === "水产区");
+    if (ing.rawName) add(ing.rawName);
   }
-
+  for (const bowl of recipe.ingredientBowls ?? []) {
+    for (const line of bowl.items ?? []) add(line);
+  }
+  for (const line of recipe.condiments ?? []) add(line);
   return {
-    raw: trimmed,
-    person,
-    reason,
-    keywords: Array.from(kwSet),
-    matchAquaticCategory,
+    ingredients: [...ingredients],
+    aquatic: [...aquatic],
+    title: foodMentions(recipe.title),
+    tags: (recipe.tags ?? []).flatMap(foodMentions),
   };
 }
 
-export function detectRecipeTabooConflicts(
-  recipe: Recipe,
-  tabooRules: string[],
-): TabooConflict[] {
-  if (!tabooRules || tabooRules.length === 0) return [];
+function matchTerm(term: TabooTerm, evidence: ReturnType<typeof collectEvidence>) {
+  const matches = (name: string) => term.family.has(foodKey(name));
+  const direct = evidence.ingredients.filter(matches);
+  if (direct.length) return { level: "confirmed", source: "ingredient", matchedItems: direct } as const;
 
-  const conflicts: TabooConflict[] = [];
-
-  for (const rawRule of tabooRules) {
-    const parsed = parseTabooRule(rawRule);
-    if (!parsed) continue;
-
-    const hits = new Set<string>();
-
-    for (const ing of recipe.ingredients) {
-      if (parsed.matchAquaticCategory && ing.category === "水产区") {
-        hits.add(ing.standardName);
-      }
-      for (const kw of parsed.keywords) {
-        if (ing.standardName.includes(kw) || ing.rawName.includes(kw)) {
-          if (
-            parsed.matchAquaticCategory &&
-            (ing.standardName === "蚝油" || ing.rawName.includes("蚝油")) &&
-            !parsed.reason.includes("蚝")
-          ) {
-            continue;
-          }
-          hits.add(ing.standardName);
-        }
-      }
-    }
-
-    const textPool: string[] = [
-      recipe.title,
-      ...recipe.tags,
-      ...(recipe.ingredientBowls?.flatMap((b) => b.items) || []),
-    ];
-
-    for (const text of textPool) {
-      for (const kw of parsed.keywords) {
-        if (kw.length >= 1 && text.includes(kw)) {
-          if (
-            parsed.matchAquaticCategory &&
-            text.includes("蚝油") &&
-            !parsed.reason.includes("蚝")
-          ) {
-            continue;
-          }
-          hits.add(kw);
-        }
-      }
-    }
-
-    if (hits.size > 0) {
-      const arr = Array.from(hits);
-      const concise = arr.filter(
-        (item) => !arr.some((other) => other !== item && other.includes(item)),
-      );
-      conflicts.push({
-        ruleText: parsed.raw,
-        person: parsed.person,
-        reason: parsed.reason,
-        matchedItems: concise.slice(0, 3),
-      });
-    }
+  const sauces = evidence.ingredients.filter(name => term.seasonings.has(foodKey(name)));
+  if (sauces.length) return { level: "review", source: "seasoning", matchedItems: sauces } as const;
+  if (term.family.has("海鲜") && evidence.aquatic.length) {
+    return { level: "review", source: "category", matchedItems: evidence.aquatic } as const;
   }
+  const title = evidence.title.filter(matches);
+  if (title.length) return { level: "review", source: "title", matchedItems: title } as const;
+  const tags = evidence.tags.filter(matches);
+  if (tags.length) return { level: "review", source: "tag", matchedItems: tags } as const;
+}
 
-  return conflicts;
+// Prepare once per menu. One person's rule may contain both a confirmed
+// ingredient and another term that still needs checking.
+export function createTabooChecker(rules: string[]) {
+  const parsed = [...new Set(rules)].map(parseTabooRule).filter((rule): rule is ParsedTabooRule => !!rule);
+  return (recipe: Recipe): TabooConflict[] => {
+    if (!parsed.length) return [];
+    const evidence = collectEvidence(recipe);
+    const hits: TabooConflict[] = [];
+    for (const rule of parsed) {
+      for (const term of rule.terms) {
+        const match = matchTerm(term, evidence);
+        if (!match) continue;
+        hits.push({
+          ruleText: rule.raw, person: rule.person, reason: rule.reason,
+          term: term.term, sensitivity: term.sensitivity, ...match,
+          matchedItems: [...new Set(match.matchedItems)].slice(0, 3),
+        });
+      }
+    }
+    return hits;
+  };
+}
+
+export function detectRecipeTabooConflicts(recipe: Recipe, tabooRules: string[]): TabooConflict[] {
+  return createTabooChecker(tabooRules)(recipe);
 }

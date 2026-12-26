@@ -519,7 +519,7 @@ export function SettingsPage() {
               title="好友忌口清单"
               subtitle={
                 friendTaboos.length > 0
-                  ? `已记录 ${friendTaboos.length} 条，聚餐点菜自动红字提醒`
+                  ? `已记录 ${friendTaboos.length} 条，聚餐时提示忌口和待确认用料`
                   : "记录好友忌口，聚餐菜单自动检测冲突"
               }
               onClick={() => setModal("taboo")}

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Archive,
+  CircleHelp,
   Copy,
   Link2,
   Lock,
@@ -30,9 +31,10 @@ import {
 } from "@/components/ui/dialog";
 import { ScreenTitle } from "@/components/ui/screen-title";
 import { formatMealDate } from "@/core/kitchen/formatDate";
+import type { TabooConflict } from "@/core/kitchen/taboo";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
-import { useKitchenStore } from "@/stores/kitchenStore";
+import { useKitchenStore, type ActiveEventTabooItem } from "@/stores/kitchenStore";
 import { useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
 
@@ -40,6 +42,57 @@ function tomorrowIso(): string {
   const d = new Date();
   d.setDate(d.getDate() + 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const tabooStyle = {
+  confirmed: {
+    icon: AlertTriangle, label: "忌口", heading: "道菜碰到了朋友的忌口",
+    color: "text-[#B83B32] dark:text-[#F89C94]", background: "pastel-blush",
+  },
+  review: {
+    icon: CircleHelp, label: "待确认", heading: "道菜需要确认用料",
+    color: "text-[#90590C] dark:text-[#F4C46A]", background: "pastel-cream",
+  },
+};
+
+function describeHit(hit: TabooConflict) {
+  const names = hit.matchedItems.join("、");
+  const explanation = {
+    ingredient: `用料有${names}`,
+    seasoning: `请核对${names}的配料`,
+    category: `${names}归在水产区`,
+    title: `菜名提到${names}`,
+    tag: `分类标有${names}`,
+  };
+  return `${hit.person} · ${hit.term}${hit.sensitivity}（${explanation[hit.source]}）`;
+}
+
+function TabooNotice({ items, level }: { items: ActiveEventTabooItem[]; level: TabooConflict["level"] }) {
+  const rows = items.map(item => ({
+    ...item, hits: item.hits.filter(hit => hit.level === level),
+  })).filter(item => item.hits.length);
+  if (!rows.length) return null;
+
+  const { icon: Icon, heading, color, background } = tabooStyle[level];
+  return (
+    <section
+      role={level === "confirmed" ? "alert" : "status"}
+      aria-label={level === "confirmed" ? "明确忌口" : "用料待确认"}
+      className={cn("px-5 py-3.5 border-b", background, color)}
+    >
+      <p className="m-0 flex items-center gap-2 font-semibold text-[13.5px]">
+        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+        {rows.length} {heading}
+      </p>
+      <ul className="list-none m-0 mt-1.5 p-0 pl-6 flex flex-col gap-1 text-[12.5px]">
+        {rows.map(item => (
+          <li key={item.recipeId} className="break-words">
+            <strong>{item.recipeTitle}</strong>　{item.hits.map(describeHit).join("，")}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export function EventsPage() {
@@ -299,28 +352,8 @@ export function EventsPage() {
                 </section>
               )}
 
-              {/* Taboo Conflict Alert */}
-              {tabooSummary.length > 0 && (
-                <div
-                  role="alert"
-                  className="px-5 py-3.5 bg-[var(--pastel-blush)] border-b border-[var(--pastel-blush-edge)] text-[#B83B32] dark:text-[#F89C94]"
-                >
-                  <p className="m-0 flex items-center gap-2 font-semibold text-[13.5px]">
-                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    {tabooSummary.length} 道菜碰到了朋友的忌口
-                  </p>
-                  <ul className="list-none m-0 mt-1.5 p-0 pl-6 flex flex-col gap-0.5 text-[12.5px]">
-                    {tabooSummary.map((item) => (
-                      <li key={item.recipeId}>
-                        <strong>{item.recipeTitle}</strong>：
-                        {item.hits
-                          .map((h) => `${h.ruleText}（含${h.matchedItems.join("、")}）`)
-                          .join("；")}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <TabooNotice items={tabooSummary} level="confirmed" />
+              <TabooNotice items={tabooSummary} level="review" />
 
               {/* Ordered Dishes */}
               <div className="px-5">
@@ -334,6 +367,7 @@ export function EventsPage() {
                     {activeEvent.orderedDishes.map((dish) => {
                       const recipe = recipeMap.get(dish.recipeId);
                       const conflict = tabooSummary.find((c) => c.recipeId === dish.recipeId);
+                      const warning = conflict && tabooStyle[conflict.hits.some(h => h.level === "confirmed") ? "confirmed" : "review"];
                       const editable = activeEvent.status === "open";
                       return (
                         <li key={dish.recipeId} className="py-3.5 flex items-center gap-3">
@@ -344,16 +378,16 @@ export function EventsPage() {
                                 onClick={() => navigate(`/recipes/${dish.recipeId}`)}
                                 className={cn(
                                   "text-[16px] font-semibold leading-snug text-left cursor-pointer hover:text-primary",
-                                  conflict ? "text-[#C4483E]" : "text-foreground",
+                                  warning?.color ?? "text-foreground",
                                 )}
                               >
                                 {recipe?.title || dish.recipeId}
                               </button>
                               <RecipeSpice level={recipe?.spiceLevel} />
-                              {conflict && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
-                                  <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                                  忌口
+                              {warning && (
+                                <span className={cn("inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-semibold", warning.background, warning.color)}>
+                                  <warning.icon className="w-3 h-3" aria-hidden="true" />
+                                  {warning.label}
                                 </span>
                               )}
                             </div>

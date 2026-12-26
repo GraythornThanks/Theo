@@ -173,8 +173,11 @@ describe("Phase 4 Kitchen Core Engines", () => {
       expect(timerSeg.seconds).toBe(300);
     }
 
-    // Seafood taboo ignores 蚝油 unless 蚝 is explicitly mentioned
-    expect(detectRecipeTabooConflicts(recipe, ["小明：海鲜过敏"])).toHaveLength(0);
+    // Keep the oyster sauce exception for preferences, but ask about the label for allergies.
+    expect(detectRecipeTabooConflicts(recipe, ["小明：不吃海鲜"])).toHaveLength(0);
+    expect(detectRecipeTabooConflicts(recipe, ["小明：海鲜过敏"])).toMatchObject([
+      { level: "review", source: "seasoning", matchedItems: ["蚝油"] },
+    ]);
     // Beef taboo catches 牛腩
     const beefHits = detectRecipeTabooConflicts(recipe, ["小红：不吃牛肉"]);
     expect(beefHits).toHaveLength(1);

@@ -16,7 +16,7 @@ import {
 } from "@/core/kitchen/dict/ingredients";
 import { matchRecipesByFridge, type RecipeMatchResult } from "@/core/kitchen/matcher";
 import { parseFreeIngredientLine } from "@/core/kitchen/parser";
-import { detectRecipeTabooConflicts, type TabooConflict } from "@/core/kitchen/taboo";
+import { createTabooChecker, type TabooConflict } from "@/core/kitchen/taboo";
 import type {
   EventStatus,
   FridgeItem,
@@ -334,14 +334,15 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       useAuthStore.getState().friendTaboos.length > 0
         ? useAuthStore.getState().friendTaboos
         : get().friendTaboos;
-    const taboos = [...new Set([...savedTaboos, ...(evt.guestTaboos || [])])];
+    const taboos = [...savedTaboos, ...(evt.guestTaboos || [])];
     if (taboos.length === 0) return [];
+    const checkTaboos = createTabooChecker(taboos);
     const recipes = useRecipeStore.getState().recipes;
     const out: ActiveEventTabooItem[] = [];
     for (const d of evt.orderedDishes) {
       const r = recipes.find((item) => item.id === d.recipeId);
       if (!r) continue;
-      const hits = detectRecipeTabooConflicts(r, taboos);
+      const hits = checkTaboos(r);
       if (hits.length > 0) {
         out.push({ recipeId: r.id, recipeTitle: r.title, hits });
       }
