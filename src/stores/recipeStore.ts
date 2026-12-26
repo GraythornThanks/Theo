@@ -370,15 +370,12 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     let updated = 0;
 
     for (const incoming of incomingRecipes) {
-      // A private idea can share a name with a finished recipe. Keep both on restore.
-      let idx = current.findIndex(r => r.id === incoming.id);
-      if (idx < 0 && !isPendingRecipe(incoming)) {
-        idx = current.findIndex(r => !isPendingRecipe(r) && r.title === incoming.title);
-      }
+      // Titles can repeat. Meal orders reference the original recipe ID.
+      const idx = current.findIndex((r) => r.id === incoming.id);
       if (idx >= 0) {
         const previous = current[idx];
         current[idx] = {
-          ...incoming, id: previous.id,
+          ...incoming,
           showOnMenu: incoming.showOnMenu === undefined ? previous.showOnMenu : incoming.showOnMenu,
         };
         updated += 1;

@@ -251,6 +251,40 @@ describe("Phase 4 Kitchen Core Engines", () => {
     expect(useRecipeStore.getState().recipes).toHaveLength(1);
   });
 
+  it("keeps same-name variants and their event references when restoring a Theo backup", async () => {
+    const local = makeSampleRecipe({ id: "local", note: "本地做法", showOnMenu: false });
+    const first = makeSampleRecipe({ id: "braised", note: "小火慢炖" });
+    const second = makeSampleRecipe({ id: "pressure", note: "高压锅" });
+    const parsed = parseBackupPayload(buildFullBackupJson({
+      recipes: [first, second], events: [makeSampleEvent(second.id)],
+      tags: [], pantryStaples: [], friendTaboos: [],
+    }));
+    useRecipeStore.setState({ recipes: [local] });
+    const store = useRecipeStore.getState();
+    expect(await store.mergeImportedData(parsed.recipes)).toEqual({ added: 2, updated: 0 });
+    expect(store.getById(local.id)).toEqual(local);
+    expect(store.getById(first.id)?.note).toBe(first.note);
+    const orderedId = parsed.events![0].orderedDishes[0].recipeId;
+    expect(store.getById(orderedId)?.note).toBe(second.note);
+
+    const renamed = { ...parsed.recipes[1], title: "高压锅焖牛腩" };
+    expect(await store.mergeImportedData([parsed.recipes[0], renamed])).toEqual({ added: 0, updated: 2 });
+    expect(store.getById(orderedId)?.title).toBe(renamed.title);
+    expect(store.getCompletedRecipes()).toHaveLength(3);
+  });
+
+  it("imports same-name legacy drafts without replacing a finished dish", async () => {
+    const dish = makeSampleRecipe();
+    useRecipeStore.setState({ recipes: [dish] });
+    const store = useRecipeStore.getState();
+    const parsed = parseBackupPayload(JSON.stringify({
+      version: 1, recipes: [{ title: dish.title, note: "第一稿" }, { title: dish.title, note: "第二稿" }],
+    }));
+    expect(await store.mergeImportedData(parsed.recipes)).toEqual({ added: 2, updated: 0 });
+    expect(store.getCompletedRecipes()).toEqual([dish]);
+    expect(store.getDraftRecipes()).toHaveLength(2);
+  });
+
   it("restores same-name ideas without overwriting recipes or importing unsafe links", async () => {
     const dish = makeSampleRecipe({ title: "XO 酱" });
     const idea = newIdea([], "record", "ＸＯ酱");
