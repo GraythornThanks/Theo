@@ -1,3 +1,4 @@
+import type { ShoppingChange } from "@/core/kitchen/shoppingPlan";
 import type { ParsedBackupResult } from "@/core/kitchen/exporter";
 import {
   normalizeServerOrigin,
@@ -29,7 +30,8 @@ export class ApiError extends Error {
 
   constructor(
     message: string, status: number, code?: string,
-    readonly currentTask?: Task, readonly currentHabit?: Habit
+    readonly currentTask?: Task, readonly currentHabit?: Habit,
+    readonly currentRecord?: Record<string, unknown> | null
   ) {
     super(message);
     this.name = "ApiError";
@@ -49,8 +51,63 @@ export interface SyncStateSnapshot {
 type SyncListener = (state: SyncStateSnapshot) => void;
 type UnauthorizedHandler = () => void;
 
+interface EditConflict {
+  key: string;
+  label: string;
+  current: Record<string, unknown> | null;
+}
+
+let editConflict: EditConflict | null = null;
+// Server timestamps are authoritative. Client clocks can differ from the server.
+const recipeVersions = new Map<string, string>();
+const ownRecipeVersions = new Map<string, string>();
+
+function observeRecipes(recipes: Recipe[]) {
+  recipeVersions.clear();
+  for (const recipe of recipes) {
+    if (recipe.updatedAt) recipeVersions.set(recipe.id, recipe.updatedAt);
+  }
+}
+
+function acceptRecipeSave(recipe: Recipe, key: string) {
+  if (!recipe.updatedAt) return;
+  recipeVersions.set(recipe.id, recipe.updatedAt);
+  ownRecipeVersions.set(recipe.id, recipe.updatedAt);
+  // A second draft may have been queued while the first was in flight.
+  const next = queue.find(entry => entry.key === key);
+  if (next?.method === "PUT") {
+    next.body = { ...next.body as Recipe, ifCurrent: { updatedAt: recipe.updatedAt } };
+  }
+}
+
+async function resolveEditConflict(keepLocal: boolean): Promise<void> {
+  const conflict = editConflict;
+  if (!conflict || queue[0]?.key !== conflict.key) return;
+  if (keepLocal) {
+    const body = queue[0].body as { ifCurrent?: Record<string, unknown> };
+    const current = conflict.current;
+    const base = queue[0].textBase ?? body.ifCurrent;
+    const latest = current
+      ? Object.fromEntries(Object.keys(base ?? {}).map(k => [k, current[k] ?? null]))
+      : undefined;
+    if (queue[0].textBase) queue[0].textBase = latest;
+    else body.ifCurrent = latest;
+  } else {
+    const textOnly = !!queue[0].textBase;
+    queue = queue.filter(item => item.key !== conflict.key || (textOnly && !item.textBase));
+  }
+  editConflict = null;
+  lastSyncError = null;
+  syncStatus = "idle";
+  await storage.setSyncQueue([...queue]);
+  notifySyncListeners();
+  await flushQueue();
+}
+
 let queue: PendingMutation[] = [];
 let queueHydrated = false;
+// Invalidate a snapshot if an edit starts (and even finishes) during its request.
+let writeSequence = 0;
 let flushing = false;
 let flushPromise: Promise<void> | null = null;
 let syncStatus: SyncStatus = "idle";
@@ -61,6 +118,8 @@ let taskConflictHandler: ((id: string, current: Task | null, attempted: Partial<
 const habitKey = "planner:habit:";
 const habitBulkKey = "planner:habits:bulk";
 const putAwayKey = "shopping:put-away";
+const reconcileKey = "shopping:reconcile";
+const shoppingBarrier = (key: string) => key === putAwayKey || key === reconcileKey || key === "shopping:bulk";
 let habitSyncHandler: ((id: string, habit: Habit | null, conflict: boolean) => void) | null = null;
 
 function isLastHabitWrite(key: string): boolean {
@@ -160,11 +219,16 @@ async function requestJson<T>(
     fetchBody = JSON.stringify(body);
   }
 
-  const res = await fetch(buildUrl(path), {
-    method,
-    headers: reqHeaders,
-    body: fetchBody,
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), method === "GET" ? 15_000 : 45_000);
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path), {
+      method, headers: reqHeaders, body: fetchBody, signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 
   let data: unknown = null;
   const contentType = res.headers.get("content-type") || "";
@@ -180,7 +244,7 @@ async function requestJson<T>(
   }
 
   if (res.status === 401) {
-    if (auth && unauthorizedHandler) {
+    if (auth && unauthorizedHandler && reqHeaders.Authorization === `Bearer ${storage.getAuthToken()}`) {
       unauthorizedHandler();
     }
     const errObj = data as { message?: string; code?: string } | null;
@@ -192,7 +256,7 @@ async function requestJson<T>(
   }
 
   if (!res.ok) {
-    const errObj = data as { message?: string; detail?: string; code?: string; task?: Task; habit?: Habit } | null;
+    const errObj = data as { message?: string; detail?: string; code?: string; task?: Task; habit?: Habit; current?: Record<string, unknown> | null } | null;
     const detail = typeof errObj?.detail === "string" ? errObj.detail : undefined;
     const fallback = path === "/space/import" && res.status === 422
       ? "备份内容格式有误，未导入。请检查文件后重试"
@@ -202,7 +266,8 @@ async function requestJson<T>(
       res.status,
       errObj?.code,
       errObj?.task,
-      errObj?.habit
+      errObj?.habit,
+      errObj?.current
     );
   }
 
@@ -227,6 +292,9 @@ export async function hydrateQueueFromStorage(): Promise<PendingMutation[]> {
 
 export async function clearSyncQueue(): Promise<void> {
   queue = [];
+  editConflict = null;
+  recipeVersions.clear();
+  ownRecipeVersions.clear();
   queueHydrated = true;
   syncStatus = "idle";
   lastSyncError = null;
@@ -243,7 +311,10 @@ export async function enqueueMutation(item: {
   method: PendingMutation["method"];
   path: string;
   body?: unknown;
+  textBase?: PendingMutation["textBase"];
 }): Promise<void> {
+  // Habit responses are merged independently in refreshSnapshot.
+  if (!item.key.startsWith(habitKey) && item.key !== habitBulkKey) writeSequence += 1;
   if (!queueHydrated) {
     await hydrateQueueFromStorage();
   }
@@ -254,10 +325,10 @@ export async function enqueueMutation(item: {
   let startIdx = flushing ? 1 : 0;
   // An offline transfer consumes shopping rows and creates stock. A later edit
   // or replenishment must not be folded into a write preceding that transfer.
-  const transfer = item.key === putAwayKey;
+  const transfer = shoppingBarrier(item.key);
   if (!transfer && /^(shopping:|fridge:|kitchen:settings$)/.test(item.key)) {
     for (let index = queue.length - 1; index >= startIdx; index--) {
-      if (queue[index].key === putAwayKey) {
+      if (shoppingBarrier(queue[index].key)) {
         startIdx = index + 1;
         break;
       }
@@ -274,6 +345,7 @@ export async function enqueueMutation(item: {
     method: item.method,
     path: item.path,
     body: item.body,
+    textBase: item.textBase,
     createdAt: new Date().toISOString(),
     attempts: 0,
   };
@@ -282,6 +354,7 @@ export async function enqueueMutation(item: {
   if (
     existingIdx >= startIdx && existing.key === item.key &&
     !isGuardedPatch(item) && !isGuardedPatch(existing) &&
+    (existing.method === "PUT" || Boolean(existing.textBase) === Boolean(item.textBase)) &&
     !(listWrite && existing.method === "DELETE")
   ) {
     const shouldMergePatch =
@@ -294,9 +367,18 @@ export async function enqueueMutation(item: {
       typeof item.body === "object" &&
       !Array.isArray(item.body);
 
+    // Only the first precondition describes the server state before this
+    // series of offline edits (including creation followed by editing).
+    if (existing.method === "PUT" && item.method === "PUT" && item.body && typeof item.body === "object"
+        && "ifCurrent" in item.body) {
+      item.body = { ...item.body, ifCurrent: (existing.body as { ifCurrent?: unknown })?.ifCurrent };
+    }
     queue[existingIdx] = {
       ...existing,
       method: shouldMergePatch ? existing.method : item.method,
+      textBase: existing.method === "PATCH" && item.textBase
+        ? { ...item.textBase, ...existing.textBase }
+        : undefined,
       path: item.path,
       body: shouldMergePatch
         ? {
@@ -315,6 +397,7 @@ export async function enqueueMutation(item: {
 }
 
 export function flushQueue(): Promise<void> {
+  if (editConflict) return Promise.resolve();
   if (flushPromise) return flushPromise;
   flushPromise = (async () => {
     if (!queueHydrated) {
@@ -341,13 +424,16 @@ export function flushQueue(): Promise<void> {
       while (queue.length > 0) {
         const current = queue[0];
         try {
-          const result = await requestJson<{ habit?: Habit }>(current.path, {
+          const result = await requestJson<{ habit?: Habit; recipe?: Recipe }>(current.path, {
             method: current.method,
-            body: current.body,
+            body: current.textBase
+              ? { ...current.body as Partial<Task>, ifCurrent: current.textBase }
+              : current.body,
             auth: true,
           });
           if (queue[0] !== current) continue;
           queue.shift();
+          if (result?.recipe) acceptRecipeSave(result.recipe, current.key);
           if (result?.habit && isLastHabitWrite(current.key)) {
             habitSyncHandler?.(current.key.slice(habitKey.length), result.habit, false);
           }
@@ -356,6 +442,18 @@ export function flushQueue(): Promise<void> {
         } catch (err) {
           if (queue[0] !== current) continue;
           if (err instanceof ApiError) {
+            if (err.code === "EDIT_CONFLICT" || (current.textBase && err.code === "TASK_CHANGED")) {
+              const body = current.body as Record<string, unknown>;
+              editConflict = {
+                key: current.key,
+                label: String(body.title || body.standardName || err.currentTask?.title || "当前内容"),
+                current: err.currentTask ? { ...err.currentTask } : err.currentRecord ?? null,
+              };
+              syncStatus = "error";
+              lastSyncError = err.message;
+              notifySyncListeners();
+              return;
+            }
             if (err.status === 401) {
               syncStatus = "error";
               lastSyncError = err.message;
@@ -414,12 +512,6 @@ export function flushQueue(): Promise<void> {
   return flushPromise;
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("online", () => {
-    if (queueHydrated) void flushQueue();
-  });
-}
-
 // ── Repository API Methods ────────────────────────────────────────────────────
 
 export const apiRepository = {
@@ -437,6 +529,12 @@ export const apiRepository = {
   hydrateQueueFromStorage,
   clearSyncQueue,
   getSyncState,
+  getWriteSequence: () => writeSequence,
+  observeRecipes,
+  recipeVersion: (id: string) => recipeVersions.get(id),
+  isOwnVersion: (id: string, version: string) => ownRecipeVersions.get(id) === version,
+  getEditConflict: () => editConflict,
+  resolveEditConflict,
   subscribeSyncState,
   setUnauthorizedHandler,
   setTaskConflictHandler(fn: typeof taskConflictHandler) {
@@ -541,6 +639,10 @@ export const apiRepository = {
     return requestJson<SpaceSnapshotPayload>("/space/snapshot");
   },
 
+  fetchUpdates(since: number): Promise<SpaceSnapshotPayload | { unchanged: true; revision: number }> {
+    return requestJson(`/space/snapshot?since=${since}`);
+  },
+
   async importBackup(data: ParsedBackupResult, updateExisting = false) {
     const token = storage.getAuthToken();
     await flushQueue();
@@ -629,12 +731,15 @@ export const apiRepository = {
     });
   },
 
-  patchPlannerTask(taskId: string, patch: Partial<Task>, ifCurrent?: Partial<Task>): Promise<void> {
+  patchPlannerTask(
+    taskId: string, patch: Partial<Task>, ifCurrent?: Partial<Task>, textBase?: PendingMutation["textBase"],
+  ): Promise<void> {
     return enqueueMutation({
       key: `planner:task:${taskId}`,
       method: "PATCH",
       path: `/planner/tasks/${encodeURIComponent(taskId)}`,
       body: ifCurrent ? { ...patch, ifCurrent } : patch,
+      textBase,
     });
   },
 
@@ -704,11 +809,12 @@ export const apiRepository = {
 
   // Recipes
   upsertRecipe(recipe: Recipe): Promise<void> {
+    const updatedAt = recipeVersions.get(recipe.id);
     return enqueueMutation({
       key: `recipe:${recipe.id}`,
       method: "PUT",
       path: `/recipes/${encodeURIComponent(recipe.id)}`,
-      body: recipe,
+      body: updatedAt ? { ...recipe, ifCurrent: { updatedAt } } : recipe,
     });
   },
 
@@ -761,12 +867,19 @@ export const apiRepository = {
     });
   },
 
-  upsertEvent(event: MealEvent): Promise<void> {
+  upsertEvent(event: MealEvent, before?: MealEvent): Promise<void> {
     return enqueueMutation({
       key: `event:${event.id}`,
       method: "PUT",
       path: `/events/${encodeURIComponent(event.id)}`,
-      body: event,
+      body: before ? { ...event, ifCurrent: {
+        orderedDishes: before.orderedDishes,
+        title: before.title,
+        mealDate: before.mealDate,
+        mealSlot: before.mealSlot,
+        status: before.status,
+        headcount: before.headcount,
+      } } : event,
     });
   },
 
@@ -788,12 +901,20 @@ export const apiRepository = {
   },
 
   // Kitchen (Fridge, Shopping, Settings)
-  upsertFridgeItem(item: FridgeItem): Promise<void> {
+  upsertFridgeItem(item: FridgeItem, before?: FridgeItem): Promise<void> {
     return enqueueMutation({
       key: `fridge:${item.id}`,
       method: "PUT",
       path: `/kitchen/fridge/${encodeURIComponent(item.id)}`,
-      body: item,
+      body: before ? { ...item, ifCurrent: {
+        standardName: before.standardName,
+        note: before.note ?? null,
+        quantity: before.quantity ?? null,
+        unit: before.unit ?? null,
+        urgent: before.urgent,
+        zone: before.zone,
+        expireDate: before.expireDate ?? null,
+      } } : item,
     });
   },
 
@@ -805,12 +926,18 @@ export const apiRepository = {
     });
   },
 
-  upsertShoppingItem(item: ShoppingItem): Promise<void> {
+  upsertShoppingItem(item: ShoppingItem, before?: ShoppingItem): Promise<void> {
     return enqueueMutation({
       key: `shopping:${item.id}`,
       method: "PUT",
       path: `/kitchen/shopping/${encodeURIComponent(item.id)}`,
-      body: item,
+      body: before ? { ...item, ifCurrent: {
+        checked: before.checked,
+        standardName: before.standardName,
+        displayAmount: before.displayAmount,
+        isStaple: before.isStaple,
+        sources: before.sources,
+      } } : item,
     });
   },
 
@@ -831,6 +958,13 @@ export const apiRepository = {
       method: "POST",
       path: "/kitchen/fridge/bulk",
       body: { mode, items },
+    });
+  },
+
+  reconcileShopping(changes: ShoppingChange[]): Promise<void> {
+    if (!changes.length) return Promise.resolve();
+    return enqueueMutation({
+      key: reconcileKey, method: "POST", path: "/kitchen/shopping/reconcile", body: changes,
     });
   },
 
@@ -859,6 +993,7 @@ export const apiRepository = {
         if (!result?.ok || !Array.isArray(result.stockedIds) || !Array.isArray(result.fridgeItems)) {
           throw new ApiError("入库结果异常，请刷新清单", 502);
         }
+        writeSequence += 1;
         return result;
       } catch (err) {
         if (err instanceof ApiError || token !== storage.getAuthToken()) throw err;

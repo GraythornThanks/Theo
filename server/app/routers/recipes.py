@@ -8,7 +8,7 @@ from ..deps import get_session, require_auth
 from ..models import RecipeRecord, RecipeTagRecord
 from ..schemas import BulkRecipesRequest, RecipePayload, SaveRecipeTagsRequest
 from ..security import generate_id, iso_now
-from ..services import AuthContext, list_ordered_tags, normalize_string_list, serialize_recipe
+from ..services import AuthContext, guard_edit, list_ordered_tags, normalize_string_list, serialize_recipe
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
 
@@ -145,6 +145,7 @@ def upsert_recipe(
     rid = (recipe_id or (body.id or "")).strip()
     if not rid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的菜谱 ID"})
+    guard_edit(session, body.ifCurrent, RecipeRecord, rid, serialize_recipe)
     rec = _upsert_recipe_record(session, rid, body)
     session.commit()
     session.refresh(rec)

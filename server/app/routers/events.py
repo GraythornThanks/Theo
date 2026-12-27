@@ -14,7 +14,7 @@ from ..models import MealEventRecord
 from ..schemas import ActiveEventRequest, MealEventPayload, SaveEventsRequest
 from ..security import generate_id, generate_invite_token, iso_now
 from ..seed import ensure_kitchen_settings
-from ..services import AuthContext, serialize_event
+from ..services import AuthContext, guard_edit, serialize_event
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -107,6 +107,7 @@ def upsert_event(
     eid = event_id.strip()
     if not eid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的聚餐 ID"})
+    guard_edit(session, body.ifCurrent, MealEventRecord, eid, serialize_event)
     rec = _upsert_event_record(session, eid, body)
     session.commit()
     session.refresh(rec)

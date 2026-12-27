@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef } from "react";
+import React, { Suspense, useEffect } from "react";
 import {
   BrowserRouter,
   matchPath,
@@ -12,6 +12,7 @@ import {
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { applyThemeToDocument, storage } from "@/adapters/storage";
+import { SyncConflictDialog } from "@/components/shell/SyncConflictDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TheoShell } from "@/components/shell/TheoShell";
 import { PlannerNotices } from "@/components/planner/PlannerNotices";
@@ -149,7 +150,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const initApp = useAuthStore((s) => s.initApp);
   const refreshSnapshot = useAuthStore((s) => s.refreshSnapshot);
-  const lastForegroundSyncRef = useRef(0);
+  const authenticated = useAuthStore((s) => s.authenticated);
 
   const isPublicInvite = /^\/invite\/?$/i.test(location.pathname);
 
@@ -167,41 +168,37 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     return () => scheme?.removeEventListener("change", syncTheme);
   }, [initApp, isPublicInvite]);
 
-  // Foreground resume sync (5s throttle) for Web visibilitychange + Capacitor appStateChange
+  // Poll only authenticated foreground views. Guest links have a separate,
+  // restricted API. Never run the owner's timer on that route.
   useEffect(() => {
-    if (isPublicInvite) return;
-
-    const triggerSync = () => {
-      const { authenticated, syncStatus } = useAuthStore.getState();
-      if (!authenticated || syncStatus === "syncing") return;
-      const now = Date.now();
-      if (now - lastForegroundSyncRef.current < 5000) return;
-      lastForegroundSyncRef.current = now;
-      void refreshSnapshot();
+    if (isPublicInvite || !authenticated) return;
+    let active = true;
+    const sync = () => {
+      if (active && !document.hidden && navigator.onLine !== false) void refreshSnapshot();
     };
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        triggerSync();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibility);
-
-    let stateHandle: { remove: () => Promise<void> } | null = null;
-    if (Capacitor.isNativePlatform()) {
-      void CapApp.addListener("appStateChange", ({ isActive }) => {
-        if (isActive) triggerSync();
-      }).then((h) => {
-        stateHandle = h;
-      });
-    }
-
+    const interval = window.setInterval(() => {
+      const state = useAuthStore.getState();
+      // Legacy servers lack the lightweight cursor. Avoid a full download every five seconds.
+      if (state.revision != null || !state.lastSyncedAt || state.pendingMutations || state.lastSyncError) sync();
+    }, 5000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("focus", sync);
+    const listener = Capacitor.isNativePlatform()
+      ? CapApp.addListener("appStateChange", ({ isActive }) => {
+          active = isActive;
+          if (isActive) sync();
+        })
+      : null;
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      void stateHandle?.remove();
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("focus", sync);
+      void listener?.then(handle => handle.remove());
     };
-  }, [isPublicInvite, refreshSnapshot]);
+  }, [authenticated, isPublicInvite, refreshSnapshot]);
 
   // Capacitor Android hardware back button handling
   useEffect(() => {
@@ -223,7 +220,12 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     };
   }, [navigate]);
 
-  return isPublicInvite ? children : <PlannerNotices>{children}</PlannerNotices>;
+  return isPublicInvite ? children : (
+    <PlannerNotices>
+      {children}
+      {authenticated && <SyncConflictDialog />}
+    </PlannerNotices>
+  );
 }
 
 export default function App() {

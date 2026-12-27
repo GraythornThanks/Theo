@@ -19,10 +19,11 @@ router.include_router(backup.router)
 
 @router.get("/snapshot")
 def get_snapshot(
+    since: int | None = None,
     auth: AuthContext = Depends(require_auth),
     session: Session = Depends(get_session),
 ) -> dict:
-    return build_snapshot_payload(session, auth)
+    return build_snapshot_payload(session, auth, since)
 
 
 @router.patch("/meta")

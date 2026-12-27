@@ -49,7 +49,7 @@ test("an anniversary keeps one original date through navigation, editing, deleti
   await dialog.getByLabel("纪念日名称").fill("初见");
   const patch = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith(saved.id));
   await dialog.getByRole("button", { name: "保存" }).click();
-  expect((await patch).postDataJSON()).toEqual({ title: "初见" });
+  expect((await patch).postDataJSON()).toEqual({ title: "初见", ifCurrent: { title: "相识" } });
   await page.getByRole("button", { name: "月", exact: true }).click();
   await day.getByText("初见 · 6 周年").click();
   await dialog.getByRole("button", { name: "删除纪念日" }).click();

@@ -51,6 +51,7 @@ export interface PendingMutation {
   method: "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   body?: unknown;
+  textBase?: { title?: string; notes?: string };
   createdAt: string;
   attempts: number;
 }

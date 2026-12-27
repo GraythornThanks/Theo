@@ -130,6 +130,7 @@ test.describe("touchscreen", () => {
     await handle.evaluate(el => el.scrollIntoView({ block: "center" }));
     const second = page.getByLabel("红枣和干果：第 2 样");
     const session = await page.context().newCDPSession(page);
+    const moved = page.waitForResponse(r => r.url().endsWith("/api/recipes/prep") && r.request().method() === "PUT");
     const start = await point(handle);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...start, y: start.y + 12 }] });
@@ -137,6 +138,8 @@ test.describe("touchscreen", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect(second).toHaveValue("花生米 1把");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Let the drag finish and verify its autosave before starting a separate tap.
+    expect((await moved).request().postDataJSON().ingredientBowls[1].items[1]).toBe("花生米 1把");
     await handle.tap();
     await page.getByRole("dialog").getByRole("button", { name: "豆和花生" }).tap();
     await expect(page.getByLabel("豆和花生：第 2 样")).toHaveValue("花生米 1把");

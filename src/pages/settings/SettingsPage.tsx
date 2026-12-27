@@ -102,6 +102,8 @@ export function SettingsPage() {
   const authType = useAuthStore((s) => s.authType);
   const serverOrigin = useAuthStore((s) => s.serverOrigin);
   const syncStatus = useAuthStore((s) => s.syncStatus);
+  const lastSyncedAt = useAuthStore(s => s.lastSyncedAt);
+  const lastSyncError = useAuthStore(s => s.lastSyncError);
   const pendingMutations = useAuthStore((s) => s.pendingMutations);
   const friendTaboos = useAuthStore((s) => s.friendTaboos);
   const apiTokens = useAuthStore((s) => s.apiTokens);
@@ -550,6 +552,11 @@ export function SettingsPage() {
               />
               立即同步
             </Button>
+          </div>
+          <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground tabular-nums">
+            <span>上次同步 {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString("zh-CN", { hour12: false }) : "尚未同步"}</span>
+            <span>待同步 {pendingMutations} 项</span>
+            {lastSyncError && <span className="basis-full text-destructive">{lastSyncError}</span>}
           </div>
 
           <div className="divide-y divide-border">

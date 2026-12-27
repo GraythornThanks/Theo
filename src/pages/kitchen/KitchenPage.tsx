@@ -42,6 +42,8 @@ import {
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { amountBreakdown, useShoppingPreview } from "@/components/kitchen/ShoppingPreview";
+import { sameShoppingRow } from "@/core/kitchen/shoppingPlan";
 import { shoppingAddition } from "@/core/kitchen/aggregator";
 import { createPantryMatcher, ingredientRequirement, starchName } from "@/core/kitchen/pantry";
 import { canStock, suggestedZone } from "@/core/kitchen/putAway";
@@ -214,7 +216,7 @@ export function KitchenPage() {
     [getFridgeMatches, recipes, fridgeItems, pantryStaples],
   );
 
-  const rebuildShoppingFromEvent = useKitchenStore((s) => s.rebuildShoppingFromEvent);
+  const shopping = useShoppingPreview(activeEvent);
   const addManualShoppingItem = useKitchenStore((s) => s.addManualShoppingItem);
   const addMissingIngredientsToShopping = useKitchenStore((s) => s.addMissingIngredientsToShopping);
   const toggleShoppingCheck = useKitchenStore((s) => s.toggleShoppingCheck);
@@ -428,8 +430,15 @@ export function KitchenPage() {
     }
   };
 
+  const editedCurrent = editingShopItem && shoppingItems.find(row => row.id === editingShopItem.id);
+  const shopConflict = editingShopItem && !sameShoppingRow(editingShopItem, editedCurrent ?? undefined);
+  const openShoppingItem = (item: ShoppingItem, zone: string) => {
+    setEditingShopItem(item);
+    setEditItemAmount(item.displayAmount);
+    setEditItemZone(zone);
+  };
   const handleSaveShopEdit = async () => {
-    if (!editingShopItem) return;
+    if (!editingShopItem || shopConflict) return;
     updateShoppingItem(editingShopItem.id, {
       displayAmount: editItemAmount,
       category: editItemZone,
@@ -511,14 +520,11 @@ export function KitchenPage() {
                     type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={() => {
-                      rebuildShoppingFromEvent(activeEvent.id);
-                      toast(`已按「${activeEvent.title}」重算清单`, "success");
-                    }}
+                    onClick={shopping.open}
                     title={`按「${activeEvent.title}」的菜重新算一遍`}
                   >
                     <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>从聚餐重算</span>
+                    <span>{shopping.changed ? `核对 ${shopping.changed} 项变化` : "从聚餐重算"}</span>
                   </Button>
                 )}
                 <Button
@@ -551,10 +557,7 @@ export function KitchenPage() {
                   {activeEvent && (
                     <Button
                       type="button"
-                      onClick={() => {
-                        rebuildShoppingFromEvent(activeEvent.id);
-                        toast(`已按「${activeEvent.title}」重算清单`, "success");
-                      }}
+                      onClick={shopping.open}
                       className="mt-4"
                     >
                       按聚餐算清单
@@ -642,47 +645,35 @@ export function KitchenPage() {
                               className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-3 pr-2 sm:pr-3 py-1.5 aria-busy:opacity-60"
                             >
                               <div className="min-w-0 flex-[1_1_6.25rem]">
-                                <button
-                                  type="button"
-                                  aria-pressed={item.checked}
-                                  onClick={() => toggleShoppingCheck(item.id)}
-                                  className="group flex items-center gap-2.5 w-full min-h-10 text-left cursor-pointer rounded-[6px]"
-                                >
-                                  <span
-                                    className={cn(
-                                      "w-5 h-5 rounded-[4px] border-[1.5px] flex items-center justify-center shrink-0 transition-colors",
-                                      item.checked
-                                        ? "bg-primary border-primary text-primary-foreground"
-                                        : "bg-card border-border group-hover:border-primary",
-                                    )}
+                                <div className="flex items-start">
+                                  <button
+                                    type="button"
+                                    aria-pressed={item.checked}
+                                    aria-label={`${item.checked ? "改为待买" : "标记已买"} ${item.standardName}`}
+                                    onClick={() => toggleShoppingCheck(item.id)}
+                                    className="flex min-h-11 w-10 -ml-1.5 shrink-0 items-center justify-center rounded-md cursor-pointer hover:bg-muted"
                                   >
-                                    {item.checked && (
-                                      <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
-                                    )}
-                                  </span>
-                                  <span
-                                    className={cn(
-                                      "min-w-0 [overflow-wrap:anywhere] text-[14.5px] font-semibold leading-snug",
-                                      item.checked
-                                        ? "line-through text-muted-foreground/75"
-                                        : "text-foreground",
-                                    )}
+                                    <span className={cn("size-5 rounded border-[1.5px] flex items-center justify-center",
+                                      item.checked ? "bg-primary border-primary text-primary-foreground" : "bg-card border-muted-foreground")}>
+                                      {item.checked && <Check className="size-3.5" strokeWidth={3} />}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openShoppingItem(item, group.category)}
+                                    aria-label={`查看用量和来源 ${item.standardName}`}
+                                    className="text-left min-w-0 flex-1 cursor-pointer min-h-11 py-1.5"
                                   >
-                                    {item.standardName}
-                                  </span>
-                                </button>
-                                {(item.sources.length > 0 || item.inFridgeHint) && (
-                                  <div className="pb-0.5 pl-[1.9rem] text-[12px] leading-snug truncate text-muted-foreground">
-                                    {item.sources.length > 0 && (
-                                      <span>{item.sources.join("、")}</span>
+                                    <span className={cn("text-[14.5px] font-semibold [overflow-wrap:anywhere]",
+                                      item.checked && "line-through text-muted-foreground/75")}>{item.standardName}</span>
+                                    {!!item.sources.length && (
+                                      <span className="block truncate mt-0.5 text-xs text-muted-foreground">{item.sources.join("、")}</span>
                                     )}
-                                    {item.inFridgeHint && (
-                                      <span className="ml-1.5 font-semibold text-primary">
-                                        {item.inFridgeHint}
-                                      </span>
+                                    {amountBreakdown(item) && (
+                                      <span className="block text-xs leading-relaxed text-primary [overflow-wrap:anywhere]">{amountBreakdown(item)}</span>
                                     )}
-                                  </div>
-                                )}
+                                  </button>
+                                </div>
                               </div>
 
                               <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -703,11 +694,7 @@ export function KitchenPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setEditingShopItem(item);
-                                      setEditItemAmount(item.displayAmount);
-                                      setEditItemZone(group.category);
-                                    }}
+                                    onClick={() => openShoppingItem(item, group.category)}
                                     title="改数量或分区"
                                     className="min-w-10 max-w-[5.5rem] h-8 px-1.5 text-[13px] font-semibold tabular-nums text-foreground text-center truncate hover:text-primary cursor-pointer"
                                   >
@@ -1230,6 +1217,7 @@ export function KitchenPage() {
         </Dialog>
       )}
 
+      {shopping.dialog}
       {/* Edit Shopping Item Dialog */}
       <Dialog
         open={Boolean(editingShopItem)}
@@ -1241,6 +1229,22 @@ export function KitchenPage() {
           </DialogHeader>
           {editingShopItem && (
             <div className="flex flex-col gap-5">
+              {shopConflict && (
+                <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
+                  {editedCurrent ? `另一端已修改为 ${editedCurrent.displayAmount}，保留了你的输入。` : "另一端已移除此项，保留了你的输入。"}
+                  {editedCurrent && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <Button size="sm" variant="secondary" onClick={() => openShoppingItem(editedCurrent, editedCurrent.category)}>使用最新值</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingShopItem(editedCurrent)}>继续用我的输入</Button>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="rounded-md p-3 bg-muted text-[13px] leading-relaxed">
+                <div className="font-semibold mb-1">用量和来源</div>
+                <div>{amountBreakdown(editingShopItem)}</div>
+                <div className="text-muted-foreground [overflow-wrap:anywhere]">{editingShopItem.sources.join("、") || "手动添加"}</div>
+              </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="shop-edit-amount" className="text-[13px] font-semibold text-foreground">
                   买多少
@@ -1285,13 +1289,13 @@ export function KitchenPage() {
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                {canStock(editingShopItem) && (
+                {!shopConflict && canStock(editingShopItem) && (
                   <PantryButton
                     items={[editingShopItem]} disabled={restocking}
                     onSelect={target => void handleRestock([editingShopItem], target)}
                   />
                 )}
-                <Button type="button" disabled={pendingIds?.has(editingShopItem.id)} onClick={() => void handleSaveShopEdit()} className="ml-auto px-6">
+                <Button type="button" disabled={!!shopConflict || pendingIds?.has(editingShopItem.id)} onClick={() => void handleSaveShopEdit()} className="ml-auto px-6">
                   保存
                 </Button>
               </div>

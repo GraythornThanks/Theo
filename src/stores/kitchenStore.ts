@@ -3,7 +3,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 import { resolvePublicOrigin } from "@/adapters/updater";
-import { aggregateShoppingList, shoppingAddition } from "@/core/kitchen/aggregator";
+import { previewShopping, shoppingDiff, sameShoppingRow, withManualAmount, type ShoppingChange } from "@/core/kitchen/shoppingPlan";
+import { shoppingAddition } from "@/core/kitchen/aggregator";
 import {
   AISLE_ORDER,
   classifyShoppingMisc,
@@ -18,7 +19,7 @@ import {
 import { matchRecipesByFridge, type RecipeMatchResult } from "@/core/kitchen/matcher";
 import { refreshStarchItems, starchName } from "@/core/kitchen/pantry";
 import { parseFreeIngredientLine } from "@/core/kitchen/parser";
-import { canStock, putInFridge, shoppingAmount, suggestedZone } from "@/core/kitchen/putAway";
+import { canStock, putInFridge, suggestedZone } from "@/core/kitchen/putAway";
 import { createTabooChecker, type TabooConflict } from "@/core/kitchen/taboo";
 import { uid } from "@/lib/dates";
 import type {
@@ -117,7 +118,8 @@ interface KitchenStoreState {
   // Shopping
   upsertShoppingItem: (item: ShoppingItem) => void;
   deleteShoppingItem: (itemId: string) => void;
-  rebuildShoppingFromEvent: (eventId?: string) => void;
+  rebuildShoppingFromEvent: (eventId?: string) => ShoppingChange[];
+  undoShoppingChanges: (changes: ShoppingChange[]) => boolean;
   addManualShoppingItem: (input: string, mode?: "append" | "replace") => boolean;
   addMissingIngredientsToShopping: (names: string[], recipeTitle: string) => number;
   promoteStapleToBuy: (id: string) => void;
@@ -460,18 +462,19 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   },
 
   upsertEvent: (event) => {
-    const exists = get().events.some((e) => e.id === event.id);
-    const events = exists
+    const before = get().events.find((e) => e.id === event.id);
+    const events = before
       ? get().events.map((e) => (e.id === event.id ? event : e))
       : [event, ...get().events];
     set({ events });
     persistKitchenCache({ ...get(), events });
     if (storage.getAuthToken()) {
-      void apiRepository.upsertEvent(event);
+      void apiRepository.upsertEvent(event, before);
     }
   },
 
   updateEventMeta: async (id, patch) => {
+    const before = get().events.find(event => event.id === id);
     let updated: MealEvent | null = null;
     const events = get().events.map((e) => {
       if (e.id !== id) return e;
@@ -488,7 +491,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     set({ events });
     persistKitchenCache({ ...get(), events });
     if (storage.getAuthToken()) {
-      await apiRepository.upsertEvent(updated);
+      await apiRepository.upsertEvent(updated, before);
     }
   },
 
@@ -637,14 +640,14 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   // ── Shopping ───────────────────────────────────────────────────────────────
 
   upsertShoppingItem: (item) => {
-    const exists = get().shoppingItems.some((s) => s.id === item.id);
-    const shoppingItems = exists
+    const before = get().shoppingItems.find((s) => s.id === item.id);
+    const shoppingItems = before
       ? get().shoppingItems.map((s) => (s.id === item.id ? item : s))
       : [...get().shoppingItems, item];
     set({ shoppingItems });
     persistKitchenCache({ ...get(), shoppingItems });
     if (storage.getAuthToken()) {
-      void apiRepository.upsertShoppingItem(item);
+      void apiRepository.upsertShoppingItem(item, before);
     }
   },
 
@@ -659,40 +662,29 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
 
   rebuildShoppingFromEvent: (eventId) => {
     const evt = eventId ? get().events.find((e) => e.id === eventId) : get().getActiveEvent();
-    if (!evt) return;
-
-    const recipes = useRecipeStore.getState().recipes;
-    const plans = evt.orderedDishes
-      .map((d) => {
-        const recipe = recipes.find((r) => r.id === d.recipeId);
-        return recipe ? { recipe, portions: d.portions || 1 } : null;
-      })
-      .filter((p): p is { recipe: NonNullable<typeof p>["recipe"]; portions: number } =>
-        Boolean(p),
-      );
-
-    const prevManual = get().shoppingItems.filter((i) => i.isManual);
-    const prevCheckedMap = new Map(get().shoppingItems.map((i) => [i.standardName, i.checked]));
-    const aggregated = aggregateShoppingList(plans, get().pantryStaples, get().fridgeItems);
-    const zoneMap = get().ingredientZoneMap;
-
-    const merged = aggregated.map((item) => ({
-      ...item,
-      category: zoneMap[item.standardName] || item.category,
-      checked: prevCheckedMap.get(item.standardName) || false,
-    }));
-
-    for (const manual of prevManual) {
-      const index = merged.findIndex((m) => m.standardName === manual.standardName);
-      if (index < 0) merged.push(manual);
-      else if (starchName(manual.standardName)) merged[index] = manual;
+    if (!evt) return [];
+    const { changes, next } = previewShopping(evt, useRecipeStore.getState().recipes, get());
+    if (changes.length) {
+      set({ shoppingItems: next });
+      persistKitchenCache(get());
+      if (storage.getAuthToken()) void apiRepository.reconcileShopping(changes);
     }
+    return changes;
+  },
 
-    set({ shoppingItems: merged });
-    persistKitchenCache({ ...get(), shoppingItems: merged });
-    if (storage.getAuthToken()) {
-      void apiRepository.bulkShoppingItems(merged, "replace");
+  undoShoppingChanges: (changes) => {
+    const rows = new Map(get().shoppingItems.map(item => [item.id, item]));
+    const inverse = changes.map(({ before, after }) => ({ before: after, after: before }));
+    for (const { before, after } of inverse) {
+      const id = (after ?? before)!.id;
+      if (!sameShoppingRow(rows.get(id), before ?? undefined)) return false;
+      if (after) rows.set(id, after);
+      else rows.delete(id);
     }
+    set({ shoppingItems: Array.from(rows.values()) });
+    persistKitchenCache(get());
+    if (storage.getAuthToken()) void apiRepository.reconcileShopping(inverse);
+    return true;
   },
 
   addManualShoppingItem: (input, mode) => {
@@ -708,13 +700,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     if (existing) {
       if (!mode && !existing.isStaple) return false;
       const updated: ShoppingItem = {
-        ...existing,
-        isManual: starchName(existing.standardName) ? true : existing.isManual,
-        isStaple: false,
+        ...withManualAmount(existing, displayAmount, mode === "append", get().getActiveEvent()?.id),
         checked: false,
-        totalAmount: mode === "append" ? sum : parsed.amount,
-        unit: parsed.unit,
-        displayAmount,
         category,
         nonStockable: misc.nonStockable,
       };
@@ -792,8 +779,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     const target = get().shoppingItems.find((i) => i.id === id);
     if (!target) return;
     get().upsertShoppingItem({
-      ...target, isStaple: false, checked: false,
-      isManual: starchName(target.standardName) ? true : target.isManual,
+      ...withManualAmount(target, target.displayAmount), checked: false,
     });
   },
 
@@ -818,7 +804,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
         ? { standardName: patch.standardName.trim() || target.standardName }
         : {}),
       ...(patch.displayAmount?.trim() && patch.displayAmount.trim() !== target.displayAmount
-        ? shoppingAmount(patch.displayAmount.trim())
+        ? withManualAmount(target, patch.displayAmount.trim(), false, get().getActiveEvent()?.id)
         : {}),
       ...(patch.category !== undefined ? { category: patch.category } : {}),
     });
@@ -845,7 +831,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
         updated = { ...i, totalAmount: nextVal, unit: "份", displayAmount: `${nextVal}份` };
       }
     }
-    get().upsertShoppingItem(updated);
+    get().upsertShoppingItem(withManualAmount(i, updated.displayAmount, delta > 0, get().getActiveEvent()?.id));
   },
 
   removeShoppingItem: (id) => {
@@ -862,25 +848,27 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     set({ shoppingItems: next });
     persistKitchenCache({ ...get(), shoppingItems: next });
     if (storage.getAuthToken()) {
-      void apiRepository.bulkShoppingItems(next, "replace");
+      void apiRepository.reconcileShopping(shoppingDiff(shoppingItems, next));
     }
     return removed;
   },
 
   clearCheckedShoppingItems: () => {
-    const next = get().shoppingItems.filter((i) => !i.checked);
+    const { shoppingItems } = get();
+    const next = shoppingItems.filter((i) => !i.checked);
     set({ shoppingItems: next });
     persistKitchenCache({ ...get(), shoppingItems: next });
     if (storage.getAuthToken()) {
-      void apiRepository.bulkShoppingItems(next, "replace");
+      void apiRepository.reconcileShopping(shoppingDiff(shoppingItems, next));
     }
   },
 
   clearAllShoppingItems: () => {
+    const { shoppingItems } = get();
     set({ shoppingItems: [] });
     persistKitchenCache({ ...get(), shoppingItems: [] });
     if (storage.getAuthToken()) {
-      void apiRepository.bulkShoppingItems([], "replace");
+      void apiRepository.reconcileShopping(shoppingDiff(shoppingItems, []));
     }
   },
 
@@ -937,14 +925,14 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   // ── Fridge ─────────────────────────────────────────────────────────────────
 
   upsertFridgeItem: (item) => {
-    const exists = get().fridgeItems.some((f) => f.id === item.id);
-    const fridgeItems = exists
+    const before = get().fridgeItems.find((f) => f.id === item.id);
+    const fridgeItems = before
       ? get().fridgeItems.map((f) => (f.id === item.id ? item : f))
       : [item, ...get().fridgeItems];
     set({ fridgeItems });
     persistKitchenCache({ ...get(), fridgeItems });
     if (storage.getAuthToken()) {
-      void apiRepository.upsertFridgeItem(item);
+      void apiRepository.upsertFridgeItem(item, before);
     }
   },
 
@@ -964,7 +952,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       .split(/[、，,]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const fridge = [...get().fridgeItems];
+    const previous = get().fridgeItems;
+    const fridge = [...previous];
     const touched: FridgeItem[] = [];
 
     for (const part of parts) {
@@ -983,7 +972,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
         const updated: FridgeItem = {
           ...fridge[idx],
           zone: targetZone,
-          ...(note ? { note } : {}),
+          ...(note ? { note, quantity: parsed.amount ?? null, unit: parsed.unit || null } : {}),
         };
         fridge[idx] = updated;
         touched.push(updated);
@@ -1007,10 +996,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       set({ fridgeItems: fridge });
       persistKitchenCache({ ...get(), fridgeItems: fridge });
       if (storage.getAuthToken()) {
-        if (touched.length === 1) {
-          void apiRepository.upsertFridgeItem(touched[0]);
-        } else {
-          void apiRepository.bulkFridgeItems(touched, "upsert");
+        for (const id of new Set(touched.map(row => row.id))) {
+          void apiRepository.upsertFridgeItem(fridge.find(row => row.id === id)!, previous.find(row => row.id === id));
         }
       }
       return true;
@@ -1165,7 +1152,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     for (const [k, v] of Object.entries(get().ingredientZoneMap)) {
       nextMap[k] = v === oldName ? clean : v;
     }
-    const nextShop = get().shoppingItems.map((i) =>
+    const { shoppingItems } = get();
+    const nextShop = shoppingItems.map((i) =>
       i.category === oldName ? { ...i, category: clean } : i,
     );
     set({ aisleCategories: nextAisles, ingredientZoneMap: nextMap, shoppingItems: nextShop });
@@ -1176,7 +1164,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       shoppingItems: nextShop,
     });
     if (storage.getAuthToken()) {
-      await apiRepository.bulkShoppingItems(nextShop, "replace");
+      await apiRepository.reconcileShopping(shoppingDiff(shoppingItems, nextShop));
       await apiRepository.patchKitchenSettings({
         aisleCategories: nextAisles,
         ingredientZoneMap: nextMap,
@@ -1193,7 +1181,8 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     for (const [k, v] of Object.entries(get().ingredientZoneMap)) {
       if (v !== name) nextMap[k] = v;
     }
-    const nextShop = get().shoppingItems.map((i) =>
+    const { shoppingItems } = get();
+    const nextShop = shoppingItems.map((i) =>
       i.category === name ? { ...i, category: fallback } : i,
     );
     set({ aisleCategories: nextAisles, ingredientZoneMap: nextMap, shoppingItems: nextShop });
@@ -1204,7 +1193,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       shoppingItems: nextShop,
     });
     if (storage.getAuthToken()) {
-      await apiRepository.bulkShoppingItems(nextShop, "replace");
+      await apiRepository.reconcileShopping(shoppingDiff(shoppingItems, nextShop));
       await apiRepository.patchKitchenSettings({
         aisleCategories: nextAisles,
         ingredientZoneMap: nextMap,
@@ -1226,13 +1215,14 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     const cleanZone = zoneName.trim();
     if (!cleanIng || !cleanZone) return;
     const nextMap = { ...get().ingredientZoneMap, [cleanIng]: cleanZone };
-    const nextShop = get().shoppingItems.map((i) =>
+    const { shoppingItems } = get();
+    const nextShop = shoppingItems.map((i) =>
       i.standardName === cleanIng ? { ...i, category: cleanZone } : i,
     );
     set({ ingredientZoneMap: nextMap, shoppingItems: nextShop });
     persistKitchenCache({ ...get(), ingredientZoneMap: nextMap, shoppingItems: nextShop });
     if (storage.getAuthToken()) {
-      await apiRepository.bulkShoppingItems(nextShop, "replace");
+      await apiRepository.reconcileShopping(shoppingDiff(shoppingItems, nextShop));
       await apiRepository.patchKitchenSettings({ ingredientZoneMap: nextMap });
     }
   },

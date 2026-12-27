@@ -91,6 +91,7 @@ class ShoppingItemRecord(SQLModel, table=True):
     display_amount: str = Field(default="适量")
     sources: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     is_staple: bool = Field(default=False, index=True)
+    plan: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     is_manual: bool = Field(default=False)
     non_stockable: bool = Field(default=False)
     in_fridge_hint: str | None = Field(default=None)

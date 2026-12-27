@@ -535,6 +535,7 @@ function SortableStepCard({
 
 export function RecipeEditPage() {
   const { id } = useParams();
+  const [reload, setReload] = useState(0);
   const loaded = useRecipeStore((s) => s.loaded);
   const found = useRecipeStore((s) => (id ? s.recipes.some((r) => r.id === id) : true));
   if (id && !found && !loaded) {
@@ -544,10 +545,10 @@ export function RecipeEditPage() {
       </div>
     );
   }
-  return <RecipeEditor key={id || "new"} />;
+  return <RecipeEditor key={`${id || "new"}-${reload}`} reload={() => setReload(n => n + 1)} />;
 }
 
-function RecipeEditor() {
+function RecipeEditor({ reload }: { reload: () => void }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const recipes = useRecipeStore((s) => s.recipes);
@@ -561,6 +562,16 @@ function RecipeEditor() {
   const originalIngredients = useRef(existing?.ingredients);
 
   const [editingId, setEditingId] = useState(existing?.id || "");
+  const [editBase, setEditBase] = useState(() => apiRepository.recipeVersion(editingId));
+  const remoteVersion = apiRepository.recipeVersion(editingId);
+  const staleEdit = useCallback(() => {
+    const version = apiRepository.recipeVersion(editingId);
+    return editBase !== version && (!version || !apiRepository.isOwnVersion(editingId, version));
+  }, [editingId, editBase]);
+  const conflict = staleEdit();
+  useEffect(() => {
+    if (!conflict && remoteVersion) setEditBase(remoteVersion);
+  }, [conflict, remoteVersion]);
   const [title, setTitle] = useState(existing?.title || "");
   const [coverImage, setCoverImage] = useState(existing?.coverImage || "");
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -693,10 +704,11 @@ function RecipeEditor() {
       return;
     }
     pendingSave.current = null;
-    if (snap === lastSnapRef.current || !trimmedTitle) return;
+    if (conflict || snap === lastSnapRef.current || !trimmedTitle) return;
 
     const save = () => {
       pendingSave.current = null;
+      if (staleEdit()) return;
       const targetId = editingId || `private-${Date.now()}`;
       if (!editingId) setEditingId(targetId);
       const draftRecipe: Recipe = {
@@ -742,6 +754,8 @@ function RecipeEditor() {
     note,
     collectParts,
     editingId,
+    conflict,
+    staleEdit,
     upsertRecipe,
   ]);
 
@@ -844,6 +858,7 @@ function RecipeEditor() {
 
   const handleSaveFinish = async () => {
     const finalTags = await commitPendingQuickTag();
+    if (staleEdit()) return;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
       toast("请先填写菜谱名称", "error");
@@ -891,6 +906,24 @@ function RecipeEditor() {
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-32">
       <div className="max-w-3xl mx-auto">
+        {conflict && (
+          <div role="alert" className="ic-card sticky top-0 z-30 mb-3 p-3 text-sm">
+            <p className="mt-0 mb-2">
+              其他设备已{remoteVersion ? "修改" : "删除"}此菜谱。已暂停自动保存，当前输入仍在这里。
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => {
+                if (!remoteVersion) navigate("/recipes", { replace: true });
+                else if (!id) navigate(`/recipes/${editingId}/edit`, { replace: true });
+                else reload();
+              }}>{remoteVersion ? "使用云端版本" : "放弃并返回"}</Button>
+              <Button size="sm" onClick={() => {
+                lastSnapRef.current = "";
+                setEditBase(remoteVersion);
+              }}>{remoteVersion ? "用本机内容覆盖" : "恢复本机内容"}</Button>
+            </div>
+          </div>
+        )}
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2 -mx-1 mb-2">
           <Button
@@ -1224,10 +1257,11 @@ function RecipeEditor() {
       <div data-recipe-actions className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-3">
           <span className="text-[12px] text-muted-foreground">
-            输入菜名后 0.8 秒自动保存草稿
+            {conflict ? "自动保存已暂停，请选择版本" : "输入菜名后 0.8 秒自动保存草稿"}
           </span>
           <Button
             type="button"
+            disabled={conflict}
             onClick={() => void handleSaveFinish()}
             className="h-11 px-8 text-[15px]"
           >

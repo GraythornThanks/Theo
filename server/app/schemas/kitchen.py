@@ -15,6 +15,7 @@ class RecipeIdea(BaseModel):
 
 
 class RecipePayload(BaseModel):
+    ifCurrent: dict[str, Any] | None = None
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -53,6 +54,7 @@ class SaveRecipeTagsRequest(BaseModel):
 
 
 class MealEventPayload(BaseModel):
+    ifCurrent: dict[str, Any] | None = None
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -81,6 +83,7 @@ class ActiveEventRequest(BaseModel):
 
 
 class FridgeItemPayload(BaseModel):
+    ifCurrent: dict[str, Any] | None = None
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -114,7 +117,16 @@ class BulkFridgeRequest(BaseModel):
     items: list[FridgeItemPayload] = Field(default_factory=list)
 
 
+class ShoppingPlan(BaseModel):
+    eventId: str
+    demand: str
+    extra: str | None = None
+    override: bool = False
+    purchased: str | None = None
+
+
 class ShoppingItemPayload(BaseModel):
+    ifCurrent: dict[str, Any] | None = None
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -125,6 +137,7 @@ class ShoppingItemPayload(BaseModel):
     displayAmount: str = "适量"
     sources: list[str] = Field(default_factory=list)
     isStaple: bool = False
+    plan: ShoppingPlan | None = None
     isManual: bool = False
     nonStockable: bool = False
     inFridgeHint: str | None = None
@@ -142,6 +155,7 @@ class ShoppingItemPatchRequest(BaseModel):
     displayAmount: str | None = None
     sources: list[str] | None = None
     isStaple: bool | None = None
+    plan: ShoppingPlan | None = None
     isManual: bool | None = None
     nonStockable: bool | None = None
     inFridgeHint: str | None = None

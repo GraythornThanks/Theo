@@ -153,7 +153,17 @@ export interface FridgeItem {
   updatedAt?: string;
 }
 
+/** Provenance of a generated requirement, independent of the quantity left to buy. */
+export interface ShoppingPlan {
+  eventId: string;
+  demand: string;
+  extra?: string;
+  override?: boolean;
+  purchased?: string;
+}
+
 export interface ShoppingItem {
+  plan?: ShoppingPlan | null;
   id: string;
   standardName: string;
   category: AisleCategory;
@@ -190,6 +200,7 @@ export interface KitchenSettings {
 }
 
 export interface SpaceSnapshotPayload {
+  revision?: number;
   ok: boolean;
   authenticated: boolean;
   role: UserRole;

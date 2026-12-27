@@ -2,7 +2,23 @@ import type { FridgeItem, Recipe, ShoppingItem } from "@/types/kitchen";
 import { shoppingCategory } from "./dict/ingredients";
 import { parseFreeIngredientLine } from "./parser";
 import { createPantryMatcher, ingredientRequirement } from "./pantry";
-import { formatScaledNumber, scaleIngredients, scaleIngredientsByMultiplier } from "./scaler";
+import { scaleIngredients, scaleIngredientsByMultiplier } from "./scaler";
+
+const measures: Record<string, [string, number]> = {
+  g: ["g", 1], 克: ["g", 1], kg: ["g", 1000], 千克: ["g", 1000], 公斤: ["g", 1000],
+  mg: ["g", 0.001], 毫克: ["g", 0.001], 斤: ["g", 500], 两: ["g", 50],
+  ml: ["ml", 1], 毫升: ["ml", 1], l: ["ml", 1000], 升: ["ml", 1000],
+};
+
+const round = (value: number) => Number(value.toFixed(6));
+
+export function convertAmount(amount: number | null | undefined, from: string, to: string): number | null {
+  if (amount == null || !Number.isFinite(amount) || !from || !to) return null;
+  if (from === to) return amount;
+  const a = measures[from.toLowerCase()];
+  const b = measures[to.toLowerCase()];
+  return a && b && a[0] === b[0] ? round(amount * a[1] / b[1]) : null;
+}
 
 function formatFridgeHint(f: FridgeItem): string {
   if (f.note?.trim()) {
@@ -69,8 +85,25 @@ export function aggregateShoppingList(
 
       bucket.sources.add(sourceLabel);
       if (ing.scaledAmount !== null) {
-        const prev = bucket.unitAmounts.get(ing.unit) || 0;
-        bucket.unitAmounts.set(ing.unit, formatScaledNumber(prev + ing.scaledAmount));
+        // Combine compatible recipe units before subtracting inventory. Prefer
+        // the smaller measure so a 50 g top-up does not get rounded to 0.1 kg.
+        let unit = ing.unit;
+        // Cooking mode rounds for display. Keep the recorded precision for
+        // shopping, so e.g. 0.25 kg contributes 250 g, not 300 g.
+        let amount = dishPortions && ing.amount != null ? round(ing.amount * dishPortions) : ing.scaledAmount;
+        for (const [priorUnit, priorAmount] of bucket.unitAmounts) {
+          const ratio = convertAmount(1, priorUnit, unit);
+          if (ratio === null && priorUnit !== unit) continue;
+          if (ratio != null && ratio < 1) {
+            unit = priorUnit;
+            amount = priorAmount + convertAmount(amount, ing.unit, unit)!;
+          } else {
+            bucket.unitAmounts.delete(priorUnit);
+            amount += priorAmount * (ratio ?? 1);
+          }
+          break;
+        }
+        bucket.unitAmounts.set(unit, round(amount));
       } else {
         bucket.fuzzyNotes.add(ing.displayText);
       }
@@ -90,7 +123,9 @@ export function aggregateShoppingList(
         primaryUnit = unit;
       }
     }
-    if (amountParts.length === 0 && bucket.fuzzyNotes.size > 0) {
+    if (bucket.fuzzyNotes.size > 0) {
+      primaryAmount = null;
+      primaryUnit = "";
       amountParts.push(...bucket.fuzzyNotes);
     }
 
@@ -117,7 +152,10 @@ export function aggregateShoppingList(
 export function shoppingAddition(input: string, items: ShoppingItem[]) {
   const parsed = parseFreeIngredientLine(input);
   if (!parsed) return null;
-  const existing = items.find(item => item.standardName === parsed.standardName);
+  const matches = items.filter(item => item.standardName === parsed.standardName);
+  const existing = matches.find(item => !item.checked && !item.isStaple && item.unit === parsed.unit)
+    ?? matches.find(item => !item.checked && !item.isStaple)
+    ?? matches.find(item => !item.checked || parsed.amount == null);
   const amount = parsed.amount != null ? `${parsed.amount}${parsed.unit}` : parsed.amountText || "适量";
   const sum = existing?.totalAmount != null && parsed.amount != null && existing.unit === parsed.unit
     ? Number((existing.totalAmount + parsed.amount).toFixed(6))

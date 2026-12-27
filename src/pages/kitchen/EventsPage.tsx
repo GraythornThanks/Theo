@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
+import { useShoppingPreview } from "@/components/kitchen/ShoppingPreview";
 import { copyText } from "@/adapters/device";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { MealDatePicker } from "@/components/kitchen/MealDatePicker";
@@ -115,7 +116,7 @@ export function EventsPage() {
   const adjustDishPortions = useKitchenStore((s) => s.adjustDishPortions);
   const updateDishOrderInfo = useKitchenStore((s) => s.updateDishOrderInfo);
   const removeDishFromEvent = useKitchenStore((s) => s.removeDishFromEvent);
-  const rebuildShoppingFromEvent = useKitchenStore((s) => s.rebuildShoppingFromEvent);
+  const shopping = useShoppingPreview(activeEvent, () => navigate("/kitchen?tab=shopping"));
   const shareEvent = useKitchenStore((s) => s.shareEvent);
   const revokeEventInvite = useKitchenStore((s) => s.revokeEventInvite);
   const [sharing, setSharing] = useState(false);
@@ -148,6 +149,10 @@ export function EventsPage() {
 
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [noteBase, setNoteBase] = useState("");
+  const currentDish = activeEvent?.orderedDishes.find(dish => dish.recipeId === editingNoteId);
+  const noteVersion = JSON.stringify([activeEvent?.id, currentDish?.orderedBy, currentDish?.note || ""]);
+  const noteChanged = noteBase !== noteVersion || activeEvent?.status !== "open";
   const [noteDraft, setNoteDraft] = useState("");
   const [ordererDraft, setOrdererDraft] = useState("");
 
@@ -203,13 +208,8 @@ export function EventsPage() {
   };
 
   const handleGenerateShopping = () => {
-    if (!activeEvent || activeEvent.orderedDishes.length === 0) {
-      toast("先给聚餐点几道菜");
-      return;
-    }
-    rebuildShoppingFromEvent(activeEvent.id);
-    toast("已按本场聚餐生成买菜清单", "success");
-    navigate("/kitchen?tab=shopping");
+    if (!activeEvent?.orderedDishes.length && !shopping.changed) return void toast("先给聚餐点几道菜");
+    shopping.open();
   };
 
   const statusLabel = (st: string) =>
@@ -401,6 +401,7 @@ export function EventsPage() {
                                   type="button"
                                   onClick={() => {
                                     setEditingNoteId(dish.recipeId);
+                                    setNoteBase(JSON.stringify([activeEvent.id, dish.orderedBy, dish.note || ""]));
                                     setOrdererDraft(dish.orderedBy);
                                     setNoteDraft(dish.note || "");
                                   }}
@@ -568,7 +569,7 @@ export function EventsPage() {
                   </Button>
                   <Button type="button" onClick={handleGenerateShopping}>
                     <ShoppingBasket className="w-4 h-4" aria-hidden="true" />
-                    生成买菜清单
+                    {shopping.changed ? `清单有 ${shopping.changed} 项变化` : "生成买菜清单"}
                   </Button>
                 </div>
               </section>
@@ -620,6 +621,7 @@ export function EventsPage() {
       </div>
 
       {/* Delete Confirmation Dialog */}
+      {shopping.dialog}
       <Dialog open={Boolean(confirmDeleteId)} onOpenChange={(open) => !open && setConfirmDeleteId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -714,7 +716,7 @@ export function EventsPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (editingNoteId) {
+              if (editingNoteId && !noteChanged) {
                 void updateDishOrderInfo(editingNoteId, {
                   orderedBy: ordererDraft,
                   note: noteDraft,
@@ -742,7 +744,19 @@ export function EventsPage() {
               autoFocus
               className="w-full h-10 rounded-[8px] border border-border bg-background px-3 text-[14px] text-foreground focus:outline-none focus:border-primary"
             />
-            <Button type="submit" className="w-full h-10">
+            {noteChanged && (
+              <div role="alert" className="text-sm text-destructive">
+                这道菜或聚餐已有变化，已保留输入。
+                {currentDish && activeEvent?.status === "open" && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => {
+                    setNoteBase(noteVersion);
+                    setOrdererDraft(currentDish.orderedBy);
+                    setNoteDraft(currentDish.note || "");
+                  }}>载入最新备注</Button>
+                )}
+              </div>
+            )}
+            <Button disabled={noteChanged} type="submit" className="w-full h-10">
               保存备注
             </Button>
           </form>

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
+from fastapi import HTTPException
+from sqlalchemy import text
 from sqlmodel import Session, func, select
 
 from .models import (
@@ -121,9 +123,10 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
         user = get_owner(session)
         if not user or user.id != sess_rec.user_id:
             return None
-        sess_rec.last_seen_at = now
-        session.add(sess_rec)
-        session.commit()
+        if not sess_rec.last_seen_at or sess_rec.last_seen_at[:16] != now[:16]:
+            sess_rec.last_seen_at = now
+            session.add(sess_rec)
+            session.commit()
         return AuthContext(
             auth_type="session",
             user_id=user.id,
@@ -141,9 +144,10 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
         user = get_owner(session)
         if not user or user.id != tok_rec.user_id:
             return None
-        tok_rec.last_used_at = now
-        session.add(tok_rec)
-        session.commit()
+        if not tok_rec.last_used_at or tok_rec.last_used_at[:16] != now[:16]:
+            tok_rec.last_used_at = now
+            session.add(tok_rec)
+            session.commit()
         return AuthContext(
             auth_type="api_token",
             user_id=user.id,
@@ -223,6 +227,22 @@ def serialize_habit(habit: PlannerHabit) -> dict[str, Any]:
     }
 
 
+def guard_edit(
+    session: Session, expected: dict | None, model: type, key: str, serialize: Callable,
+) -> None:
+    """Compare and write in the same SQLite transaction, including guest updates."""
+    if expected is None:
+        return
+    session.execute(text("BEGIN IMMEDIATE"))
+    record = session.get(model, key)
+    current = serialize(record) if record else None
+    if current is None or any(current.get(field) != value for field, value in expected.items()):
+        raise HTTPException(409, detail={
+            "code": "EDIT_CONFLICT", "message": "其他设备已修改此内容，请选择要保留的版本",
+            "current": current,
+        })
+
+
 def serialize_recipe(recipe: RecipeRecord) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "id": recipe.id,
@@ -290,6 +310,7 @@ def serialize_shopping_item(item: ShoppingItemRecord) -> dict[str, Any]:
         "displayAmount": item.display_amount,
         "sources": list(item.sources or []),
         "isStaple": item.is_staple,
+        "plan": item.plan,
         "isManual": item.is_manual,
         "nonStockable": item.non_stockable,
         "inFridgeHint": item.in_fridge_hint,
@@ -317,7 +338,14 @@ def list_ordered_tags(session: Session) -> list[str]:
     return [r.name for r in rows]
 
 
-def build_snapshot_payload(session: Session, auth: AuthContext) -> dict[str, Any]:
+def build_snapshot_payload(
+    session: Session, auth: AuthContext, since: int | None = None,
+) -> dict[str, Any]:
+    # Read the cursor first. A concurrent commit during the snapshot can
+    # cause another refresh, never an unseen change marked as already read.
+    revision = session.execute(text("SELECT value FROM space_revision")).scalar_one()
+    if since == revision:
+        return {"unchanged": True, "revision": revision}
     user = session.get(User, auth.user_id)
     planner_lists = session.exec(
         select(PlannerList)
@@ -362,6 +390,7 @@ def build_snapshot_payload(session: Session, auth: AuthContext) -> dict[str, Any
 
     return {
         "ok": True,
+        "revision": revision,
         "authenticated": True,
         "role": auth.role,
         "user": auth.user_dict,

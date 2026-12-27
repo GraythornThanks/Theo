@@ -26,6 +26,8 @@ interface AuthStoreState {
   authType: AuthType | null;
   serverOrigin: string;
   syncStatus: SyncStatus;
+  revision?: number;
+  lastSyncedAt: number | null;
   pendingMutations: number;
   lastSyncError: string | null;
   friendTaboos: string[];
@@ -88,7 +90,12 @@ type UseBoundClientStore<T> = {
 } & StoreApi<T>;
 
 const authStoreApi = createStore<AuthStoreState>((set, get) => {
+  let refreshing: { token: string; request: Promise<boolean> } | null = null;
+  let generation = 0;
+
   function clearWorkspace() {
+    generation += 1;
+    refreshing = null;
     set({
       authenticated: false,
       user: null,
@@ -97,6 +104,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       friendTaboos: [],
       apiTokens: [],
       syncStatus: "idle",
+      lastSyncedAt: null,
+      revision: undefined,
       pendingMutations: 0,
       lastSyncError: null,
     });
@@ -109,6 +118,10 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
   if (!listenersWired) {
     listenersWired = true;
     apiRepository.subscribeSyncState((snap) => {
+      if (snap.lastError && !snap.pendingCount && snap.status === "error") {
+        set({ revision: undefined });
+        toast(snap.lastError, "error");
+      }
       set({
         syncStatus: snap.status,
         pendingMutations: snap.pendingCount,
@@ -139,6 +152,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     authType: null,
     serverOrigin: apiRepository.resolveServerOrigin(),
     syncStatus: "idle",
+    lastSyncedAt: null,
     pendingMutations: 0,
     lastSyncError: null,
     friendTaboos: [],
@@ -158,6 +172,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       storage.setAuthRole(payload.role);
       storage.setAuthType(payload.authType ?? "session");
 
+      generation += 1;
+      apiRepository.observeRecipes(payload.recipes ?? []);
       hydrateAllDomainStores(payload);
 
       set({
@@ -168,6 +184,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         authType: payload.authType ?? "session",
         friendTaboos: payload.friendTaboos ?? payload.kitchenSettings?.friendTaboos ?? [],
         syncStatus: "synced",
+        revision: payload.revision,
+        lastSyncedAt: Date.now(),
         lastSyncError: null,
       });
     },
@@ -295,7 +313,9 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     setServerOrigin: async (origin) => {
       storage.setServerOrigin(origin);
       const serverOrigin = apiRepository.resolveServerOrigin();
-      set({ serverOrigin });
+      generation += 1;
+      refreshing = null;
+      set({ serverOrigin, revision: undefined, lastSyncedAt: null });
       await get().probeBootstrap();
       return serverOrigin;
     },
@@ -303,41 +323,81 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     refreshSnapshot: async (successMessage) => {
       const token = storage.getAuthToken();
       if (!token || !get().authenticated) return false;
-      const pending = () => {
-        const state = apiRepository.getSyncState();
-        if (!state.pendingCount && !state.lastError) return false;
-        const message = state.pendingCount
-          ? `仍有 ${state.pendingCount} 项变更未同步，请稍后重试`
-          : state.lastError || "有变更未能同步";
-        set({ syncStatus: state.status, lastSyncError: state.lastError || message });
-        if (successMessage) toast(message, "error");
-        return true;
-      };
-      set({ syncStatus: "syncing" });
-      try {
-        await apiRepository.flushQueue();
-        if (pending()) return false;
-        const habitsAtRequest = usePlannerStore.getState().habits;
-        const recipesAtRequest = useRecipeStore.getState().recipes;
-        const payload = await apiRepository.fetchSnapshot();
-        if (token !== storage.getAuthToken() || !get().authenticated || pending()) return false;
-        // A check-in or quick entry may finish while an older snapshot is in flight.
-        const habits = usePlannerStore.getState().habits;
-        const { recipes, managedTags } = useRecipeStore.getState();
-        if (recipes !== recipesAtRequest) {
-          payload.recipes = recipes;
-          payload.recipeTags = managedTags;
+      const origin = apiRepository.resolveServerOrigin();
+      const current = () => storage.getAuthToken() === token && get().authenticated &&
+        origin === apiRepository.resolveServerOrigin();
+      const refresh = async () => {
+        const started = generation;
+        if (successMessage) set({ syncStatus: "syncing" });
+        try {
+          await apiRepository.flushQueue();
+          if (!current() || started !== generation) return false;
+          const { pendingCount, lastError, status } = apiRepository.getSyncState();
+          if (pendingCount || lastError) {
+            set({
+              syncStatus: status,
+              lastSyncError: pendingCount ? `仍有 ${pendingCount} 项变更未同步，请稍后重试` : lastError,
+            });
+            return false;
+          }
+
+          const sequence = apiRepository.getWriteSequence();
+          const habitsAtRequest = usePlannerStore.getState().habits;
+          const recipesAtRequest = useRecipeStore.getState().recipes;
+          const eventsAtRequest = useKitchenStore.getState().events;
+          const revision = get().revision;
+          const payload = !successMessage && revision != null
+            ? await apiRepository.fetchUpdates(revision)
+            : await apiRepository.fetchSnapshot();
+          if (!current() || started !== generation) return false;
+          if (sequence !== apiRepository.getWriteSequence() || apiRepository.getSyncState().pendingCount ||
+              eventsAtRequest !== useKitchenStore.getState().events) {
+            // A completed local edit may have overtaken this older response.
+            // Leave the cursor untouched so we retry on the next foreground tick.
+            if (get().syncStatus === "syncing" && !apiRepository.getSyncState().pendingCount) {
+              set({ syncStatus: "idle" });
+            }
+            return false;
+          }
+          if ("unchanged" in payload) {
+            set({ syncStatus: "synced", lastSyncError: null, lastSyncedAt: Date.now() });
+            return true;
+          }
+          const habits = usePlannerStore.getState().habits;
+          const { recipes, managedTags } = useRecipeStore.getState();
+          if (recipes !== recipesAtRequest || habits !== habitsAtRequest) {
+            // Older servers have no cursor. Preserve optimistic edits before
+            // their queued writes are observable, then refetch on the next tick.
+            if (recipes !== recipesAtRequest) {
+              payload.recipes = recipes;
+              payload.recipeTags = managedTags;
+            }
+            if (habits !== habitsAtRequest) payload.plannerHabits = habits;
+            if (revision != null) payload.revision = revision;
+            else delete payload.revision;
+          }
+          get().hydrateFromSnapshot(payload);
+          return true;
+        } catch (err) {
+          if (!current() || started !== generation) return false;
+          const message = err instanceof ApiError ? err.message : "无法连接服务器，请检查网络后重试";
+          set({ syncStatus: err instanceof ApiError ? "error" : "offline", lastSyncError: message });
+          return false;
         }
-        get().hydrateFromSnapshot(habits === habitsAtRequest ? payload : { ...payload, plannerHabits: habits });
-        if (successMessage) toast(successMessage, "success");
-        return true;
-      } catch (err) {
-        if (token !== storage.getAuthToken() || !get().authenticated) return false;
-        const message = err instanceof ApiError ? err.message : "无法连接服务器，请检查网络后重试";
-        set({ syncStatus: err instanceof ApiError ? "error" : "offline", lastSyncError: message });
-        if (successMessage) toast(message, "error");
-        return false;
+      };
+
+      if (!refreshing || refreshing.token !== token) {
+        const request = refresh().finally(() => {
+          if (refreshing?.request === request) refreshing = null;
+        });
+        refreshing = { token, request };
       }
+      const ok = await refreshing.request;
+      if (successMessage && current()) {
+        if (ok) toast(successMessage, "success");
+        else toast(get().lastSyncError || "有新的变更，请稍后再同步", "error");
+      }
+      return ok;
     },
 
     setDinerNickname: (name) => {

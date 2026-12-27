@@ -22,10 +22,11 @@
 - **私房菜本与分碗编辑（`/recipes`、`/recipes/:id`、`/recipes/new`、`/tags`）**：容器查询响应式卡片网格、四色物理备菜碗（`Bowls`）与调料台、粘贴整篇菜谱文本自动拆解、成品图前端压缩 + `POST /api/media` 内容哈希去重上传、`@dnd-kit` 分碗/步骤/分类拖拽排序、随机抽菜弹窗。
 - **无导航暗色常亮跟做（`/recipes/:id/cook`）**：独立 `.cook-theme` 深墨青高对比防油污界面、屏幕常亮（Web `WakeLock` / Capacitor `KeepAwake`）、卡片流与单步大字翻页双模式、行内可点击倒计时标签联动跨页常驻 `GlobalTimerBar`。
 - **聚餐与点菜**。李娃在 `/events` 管理聚餐、分享或撤销链接，在 `/events/match` 自己选菜。好友凭 `/invite?eventId=…&token=…` 查看本场菜单、点菜、附议、报忌口及确认后加菜。截单后只读，归档后链接失效。
-- **采购清单与三温区虚拟冰箱（`/kitchen?tab=shopping|fridge`）** 支持按超市动线分组，单项或批量加入调料架、冰箱（`POST /api/kitchen/shopping/put-away`）。冰箱支持冷藏、冷冻、常温分区、临期标记与「用冰箱里的能做」配菜匹配。
+- **采购清单与三温区虚拟冰箱（`/kitchen?tab=shopping|fridge`）** 支持按超市动线分组，按聚餐核对食材差异、扣除已买和可换算库存、保留手动加项并撤销更新（`POST /api/kitchen/shopping/reconcile`）。支持单项或批量加入调料架、冰箱（`POST /api/kitchen/shopping/put-away`）。冰箱支持冷藏、冷冻、常温分区、临期标记与「用冰箱里的能做」配菜匹配。
 
 ### 统一壳层、安全与系统设置（`/settings`）
 - **一体化导航壳层**：桌面端 `68px` 分区导航轨（`1–8` 跨模块快捷键 + 在线同步状态点）；移动端「效率 ⇄ 厨房」双面底栏，并在 `/recipes/*`、`/events/match`、`/tags` 二级子流自动隐藏底栏以让位页面底部操作栏。
+- **前台自动同步**。主理人页面每 5 秒检查空间版本（`GET /api/space/snapshot?since=…`），版本相同只返回确认信息。恢复连接后先补传排队的修改。设置中可查看上次同步和待同步数量。
 - **主理人账号**。支持修改密码、管理本人的访问令牌和设置服务器地址。没有注册、添加成员或通用邀请入口。
 - **示例数据一键清空与恢复**：在 `/settings` 提供 **「清空示例数据」** 与 **「恢复示例数据」** 按钮（`POST /api/space/demo/clear` & `restore`），支持按 `全部（日程 + 厨房） / 仅日程 / 仅厨房` 范围操作，**完整保留用户自建的所有任务、清单、菜谱与记录**。
 - **全站备份与客户端更新**：支持 `TheoBackupBundle` v2 全站 JSON 备份导出、Markdown 食谱集导出、兼容旧版 `liwa-kitchen` v1 / `Recipe[]` / 日程 v1 JSON 导入，以及 Android APK 版本检测与签票下载更新。

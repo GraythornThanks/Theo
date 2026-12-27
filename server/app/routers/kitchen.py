@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import text
 from fastapi.responses import JSONResponse
 from sqlmodel import Session, delete, select
 
@@ -29,6 +31,7 @@ from ..security import generate_id, iso_now
 from ..seed import FRIDGE_ZONES, ensure_kitchen_settings
 from ..services import (
     AuthContext,
+    guard_edit,
     normalize_string_list,
     serialize_fridge_item,
     serialize_kitchen_settings,
@@ -98,6 +101,8 @@ def _upsert_shopping_record(
         existing.display_amount = body.displayAmount or "适量"
         existing.sources = sources
         existing.is_staple = bool(body.isStaple)
+        if "plan" in body.model_fields_set:
+            existing.plan = body.plan.model_dump(exclude_defaults=True) if body.plan else None
         existing.is_manual = bool(body.isManual)
         existing.non_stockable = bool(body.nonStockable)
         existing.in_fridge_hint = body.inFridgeHint
@@ -117,6 +122,7 @@ def _upsert_shopping_record(
         display_amount=body.displayAmount or "适量",
         sources=sources,
         is_staple=bool(body.isStaple),
+        plan=body.plan.model_dump(exclude_defaults=True) if body.plan else None,
         is_manual=bool(body.isManual),
         non_stockable=bool(body.nonStockable),
         in_fridge_hint=body.inFridgeHint,
@@ -253,6 +259,7 @@ def upsert_fridge_item(
     fid = item_id.strip()
     if not fid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的冰箱食材 ID"})
+    guard_edit(session, body.ifCurrent, FridgeItemRecord, fid, serialize_fridge_item)
     rec = _upsert_fridge_record(session, fid, body)
     session.commit()
     session.refresh(rec)
@@ -320,6 +327,51 @@ def list_shopping(
         select(ShoppingItemRecord).order_by(ShoppingItemRecord.sort_order, ShoppingItemRecord.standard_name)
     ).all()
     return {"ok": True, "shoppingItems": [serialize_shopping_item(r) for r in rows]}
+
+
+class ShoppingChange(BaseModel):
+    before: ShoppingItemPayload | None
+    after: ShoppingItemPayload | None
+
+
+def _same_shopping_row(record: ShoppingItemPayload | None, expected: ShoppingItemPayload | None) -> bool:
+    if record is None or expected is None:
+        return record is expected
+    # Sorting and automatic aisle corrections can differ from cached data.
+    ignore = {"sortOrder", "category"}
+    return record.model_dump(exclude=ignore) == expected.model_dump(exclude=ignore)
+
+
+@router.post("/shopping/reconcile")
+def reconcile_shopping(
+    changes: list[ShoppingChange],
+    _auth: AuthContext = Depends(require_auth),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Apply only previewed changes. A later purchase must survive stale undo."""
+    session.execute(text("BEGIN IMMEDIATE"))
+    seen = set()
+    for change in changes:
+        before, after = change.before, change.after
+        row = after or before
+        key = (row.id or "").strip() if row else ""
+        if not key or key in seen or (before and before.id != key):
+            raise HTTPException(422, "清单记录无效")
+        seen.add(key)
+        current = session.get(ShoppingItemRecord, key)
+        data = ShoppingItemPayload.model_validate(serialize_shopping_item(current)) if current else None
+        if _same_shopping_row(data, after) and (not data or data.category == after.category):
+            continue  # A retry after a lost response.
+        if not _same_shopping_row(data, before):
+            raise HTTPException(409, detail={
+                "code": "SHOPPING_CHANGED", "message": "清单已在其他设备更改，请查看最新清单后重新计算",
+            })
+        if after:
+            _upsert_shopping_record(session, key, after.model_copy(update={"plan": after.plan}))
+        elif current:
+            session.delete(current)
+    session.commit()
+    return {"ok": True}
 
 
 @router.post("/shopping/bulk")
@@ -499,6 +551,7 @@ def upsert_shopping_item(
     sid = item_id.strip()
     if not sid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的买菜项 ID"})
+    guard_edit(session, body.ifCurrent, ShoppingItemRecord, sid, serialize_shopping_item)
     rec = _upsert_shopping_record(session, sid, body)
     session.commit()
     session.refresh(rec)
@@ -531,6 +584,8 @@ def patch_shopping_item(
         rec.sources = normalize_string_list(body.sources)
     if "isStaple" in fields and body.isStaple is not None:
         rec.is_staple = bool(body.isStaple)
+    if "plan" in fields:
+        rec.plan = body.plan.model_dump(exclude_defaults=True) if body.plan else None
     if "isManual" in fields and body.isManual is not None:
         rec.is_manual = bool(body.isManual)
     if "nonStockable" in fields and body.nonStockable is not None:
