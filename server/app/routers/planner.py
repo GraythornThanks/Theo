@@ -217,30 +217,7 @@ def save_lists(
         if lid == "inbox":
             continue
         incoming_ids.add(lid)
-        existing = session.get(PlannerList, (auth.user_id, lid))
-        sections = normalize_string_list(item.sections)
-        sort_order = item.sortOrder if item.sortOrder is not None else idx
-        if existing:
-            existing.name = item.name.strip() or existing.name
-            existing.emoji = item.emoji or "📋"
-            existing.pastel = item.pastel or "ice"
-            existing.sections = sections
-            existing.sort_order = sort_order
-            existing.updated_at = now
-            session.add(existing)
-        else:
-            session.add(
-                PlannerList(
-                    user_id=auth.user_id,
-                    id=lid,
-                    name=item.name.strip() or "未命名清单",
-                    emoji=item.emoji or "📋",
-                    pastel=item.pastel or "ice",
-                    sections=sections,
-                    sort_order=sort_order,
-                    updated_at=now,
-                )
-            )
+        _upsert_list_record(session, auth.user_id, lid, item, idx)
 
     existing_all = session.exec(
         select(PlannerList).where(PlannerList.user_id == auth.user_id)
@@ -272,6 +249,38 @@ def save_lists(
     return {"ok": True, "lists": [serialize_list(x) for x in rows]}
 
 
+def _upsert_list_record(
+    session: Session, user_id: str, lid: str, body: TaskListPayload, fallback_order: int | None = None,
+) -> PlannerList:
+    now = iso_now()
+    existing = session.get(PlannerList, (user_id, lid))
+    sections = normalize_string_list(body.sections)
+    if existing:
+        existing.name = body.name.strip() or existing.name
+        existing.emoji = body.emoji or "📋"
+        existing.pastel = body.pastel or "ice"
+        existing.sections = sections
+        if body.sortOrder is not None or fallback_order is not None:
+            existing.sort_order = body.sortOrder if body.sortOrder is not None else fallback_order
+        existing.updated_at = now
+        session.add(existing)
+        rec = existing
+    else:
+        rec = PlannerList(
+            user_id=user_id,
+            id=lid,
+            name=body.name.strip() or "未命名清单",
+            emoji=body.emoji or "📋",
+            pastel=body.pastel or "ice",
+            sections=sections,
+            sort_order=body.sortOrder if body.sortOrder is not None else (fallback_order or 0),
+            updated_at=now,
+        )
+        session.add(rec)
+
+    return rec
+
+
 @router.put("/lists/{list_id}")
 def upsert_list(
     list_id: str,
@@ -283,32 +292,7 @@ def upsert_list(
     if not lid or lid == "inbox":
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的清单 ID"})
 
-    now = iso_now()
-    existing = session.get(PlannerList, (auth.user_id, lid))
-    sections = normalize_string_list(body.sections)
-    if existing:
-        existing.name = body.name.strip() or existing.name
-        existing.emoji = body.emoji or "📋"
-        existing.pastel = body.pastel or "ice"
-        existing.sections = sections
-        if body.sortOrder is not None:
-            existing.sort_order = body.sortOrder
-        existing.updated_at = now
-        session.add(existing)
-        rec = existing
-    else:
-        rec = PlannerList(
-            user_id=auth.user_id,
-            id=lid,
-            name=body.name.strip() or "未命名清单",
-            emoji=body.emoji or "📋",
-            pastel=body.pastel or "ice",
-            sections=sections,
-            sort_order=body.sortOrder if body.sortOrder is not None else 0,
-            updated_at=now,
-        )
-        session.add(rec)
-
+    rec = _upsert_list_record(session, auth.user_id, lid, body)
     session.commit()
     session.refresh(rec)
     return JSONResponse(status_code=200, content={"ok": True, "list": serialize_list(rec)})

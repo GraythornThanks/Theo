@@ -30,6 +30,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -41,6 +42,7 @@ import {
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { shoppingAddition } from "@/core/kitchen/aggregator";
 import { createPantryMatcher, ingredientRequirement, starchName } from "@/core/kitchen/pantry";
 import { canStock, suggestedZone } from "@/core/kitchen/putAway";
 import { cn } from "@/lib/utils";
@@ -341,10 +343,27 @@ export function KitchenPage() {
     }
   }, [eventStapleUses.length]);
 
-  const handleAddMisc = () => {
-    if (!miscInput.trim()) return;
-    addManualShoppingItem(miscInput);
-    setMiscInput("");
+  const [duplicateInput, setDuplicateInput] = useState("");
+  const duplicate = duplicateInput ? shoppingAddition(duplicateInput, shoppingItems) : null;
+  const handleAddMisc = (input: string) => {
+    const addition = shoppingAddition(input, shoppingItems);
+    if (!addition) return;
+    if (addition.existing && !addition.existing.isStaple) {
+      if (addition.amount === "适量") {
+        if (addition.existing.checked) toggleShoppingCheck(addition.existing.id);
+        toast(addition.existing.checked ? "已重新标为待买" : "清单里已有这项，保留原数量");
+      } else {
+        setDuplicateInput(input);
+        return;
+      }
+    } else {
+      addManualShoppingItem(input);
+    }
+    if (input === miscInput) setMiscInput("");
+  };
+  const confirmDuplicate = (mode: "append" | "replace") => {
+    if (addManualShoppingItem(duplicateInput, mode) && duplicateInput === miscInput) setMiscInput("");
+    setDuplicateInput("");
   };
 
   const handleToggleStapleBuy = (name: string) => {
@@ -467,7 +486,7 @@ export function KitchenPage() {
               <QuickPickComboInput
                 value={miscInput}
                 onChange={setMiscInput}
-                onSubmit={handleAddMisc}
+                onSubmit={() => handleAddMisc(miscInput)}
                 placeholder="随手添一样，比如葱"
                 inputAriaLabel="添加一项到清单"
                 submitLabel="添加"
@@ -475,10 +494,7 @@ export function KitchenPage() {
                 dropdownLabel="展开常买选项"
                 panelTitle="常买的东西"
                 options={quickMiscItems}
-                onPickOption={(item) => {
-                  addManualShoppingItem(item);
-                  toast(`已添加：${item}`);
-                }}
+                onPickOption={handleAddMisc}
                 onAddOption={(name) => addQuickMiscOption(name)}
                 onRemoveOption={(name) => removeQuickMiscOption(name)}
                 newOptionPlaceholder="新增常买的东西"
@@ -1188,6 +1204,31 @@ export function KitchenPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      {duplicate?.existing && (
+        <Dialog open onOpenChange={(open) => !open && setDuplicateInput("")}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>清单里已有「{duplicate.existing.standardName}」</DialogTitle>
+              <DialogDescription>
+                已有 {duplicate.existing.displayAmount}，本次输入 {duplicate.amount}。
+                {duplicate.sum === null && "数量或单位不兼容，无法直接相加。"}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDuplicateInput("")}>取消</Button>
+              <Button variant="secondary" onClick={() => confirmDuplicate("replace")}>
+                改为 {duplicate.amount}
+              </Button>
+              {duplicate.sum !== null && (
+                <Button onClick={() => confirmDuplicate("append")}>
+                  追加到 {duplicate.sum}{duplicate.parsed.unit}
+                </Button>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* Edit Shopping Item Dialog */}
       <Dialog

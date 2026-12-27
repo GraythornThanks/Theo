@@ -48,7 +48,7 @@ interface AuthStoreState {
   loginByToken: (accessToken: string) => Promise<SpaceSnapshotPayload>;
   logout: () => Promise<void>;
   setServerOrigin: (origin: string) => Promise<string>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (successMessage?: string) => Promise<boolean>;
   setDinerNickname: (name: string) => void;
   hydrateFromSnapshot: (payload: SpaceSnapshotPayload) => void;
   // Security & Account Management
@@ -300,17 +300,27 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       return serverOrigin;
     },
 
-    refreshSnapshot: async () => {
+    refreshSnapshot: async (successMessage) => {
       const token = storage.getAuthToken();
-      if (!token || !get().authenticated) return;
+      if (!token || !get().authenticated) return false;
+      const pending = () => {
+        const state = apiRepository.getSyncState();
+        if (!state.pendingCount && !state.lastError) return false;
+        const message = state.pendingCount
+          ? `仍有 ${state.pendingCount} 项变更未同步，请稍后重试`
+          : state.lastError || "有变更未能同步";
+        set({ syncStatus: state.status, lastSyncError: state.lastError || message });
+        if (successMessage) toast(message, "error");
+        return true;
+      };
       set({ syncStatus: "syncing" });
       try {
         await apiRepository.flushQueue();
-        if (apiRepository.getSyncState().pendingCount) return;
+        if (pending()) return false;
         const habitsAtRequest = usePlannerStore.getState().habits;
         const recipesAtRequest = useRecipeStore.getState().recipes;
         const payload = await apiRepository.fetchSnapshot();
-        if (token !== storage.getAuthToken() || !get().authenticated || apiRepository.getSyncState().pendingCount) return;
+        if (token !== storage.getAuthToken() || !get().authenticated || pending()) return false;
         // A check-in or quick entry may finish while an older snapshot is in flight.
         const habits = usePlannerStore.getState().habits;
         const { recipes, managedTags } = useRecipeStore.getState();
@@ -319,14 +329,14 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
           payload.recipeTags = managedTags;
         }
         get().hydrateFromSnapshot(habits === habitsAtRequest ? payload : { ...payload, plannerHabits: habits });
+        if (successMessage) toast(successMessage, "success");
+        return true;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          throw err;
-        }
-        set({
-          syncStatus: "offline",
-          lastSyncError: err instanceof Error ? err.message : "同步失败",
-        });
+        if (token !== storage.getAuthToken() || !get().authenticated) return false;
+        const message = err instanceof ApiError ? err.message : "无法连接服务器，请检查网络后重试";
+        set({ syncStatus: err instanceof ApiError ? "error" : "offline", lastSyncError: message });
+        if (successMessage) toast(message, "error");
+        return false;
       }
     },
 

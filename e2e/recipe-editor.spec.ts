@@ -150,3 +150,15 @@ test.describe("touchscreen", () => {
     await expect(page.getByLabel("豆和花生：第 1 样")).toHaveValue("红豆 35克");
   });
 });
+
+test("a detected timer does not move the add-step button during a click", async ({ page }) => {
+  await expect(page).toHaveTitle("五红汤 · 编辑菜谱 | Theo");
+  await page.getByLabel("第 2 步做法").fill("干贝泡水后上锅蒸20分钟。");
+  await page.getByRole("button", { name: "再加一步" }).click();
+  await expect(page.getByLabel("第 3 步做法")).toBeVisible();
+  const timer = page.getByRole("button", { name: "设置倒计时" }).nth(1);
+  await expect(timer).toHaveText("20分钟");
+  await expect(timer).toHaveAttribute("aria-expanded", "false");
+  await timer.click();
+  await expect(timer).toHaveAttribute("aria-expanded", "true");
+});

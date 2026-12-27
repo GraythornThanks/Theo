@@ -929,3 +929,63 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     expect(inviteHtml).not.toContain('aria-label="主导航"');
   });
 });
+
+describe("shopping and backup regressions", () => {
+  it("corrects old produce defaults when aggregating and keeps custom aisles", () => {
+    const items = ["火腿 10克", "干贝 15克"];
+    const bowls = [{ id: "b1", name: "配料", items }];
+    const recipe = makeSampleRecipe({
+      ingredientBowls: bowls,
+      ingredients: deriveIngredientsFromBowls(bowls).map(i => ({ ...i, category: "蔬果区" })),
+    });
+    const rows = aggregateShoppingList([{ recipe, portions: 2 }], [], []);
+    expect(rows.map(i => [i.standardName, i.category, i.displayAmount])).toEqual([
+      ["火腿", "肉禽蛋", "20克"], ["干贝", "水产区", "30克"],
+    ]);
+    expect(classifyShoppingMisc("金华火腿").category).toBe("肉禽蛋");
+    expect(classifyShoppingMisc("瑶柱").category).toBe("水产区");
+    expect(classifyShoppingMisc("未识别商品").category).toBe("酒水零食其他");
+    useRecipeStore.setState({ recipes: [recipe] });
+    useKitchenStore.setState({ events: [makeSampleEvent()], ingredientZoneMap: { 干贝: "干货" } });
+    useKitchenStore.getState().rebuildShoppingFromEvent();
+    expect(useKitchenStore.getState().shoppingItems.find(i => i.standardName === "干贝")?.category).toBe("干货");
+  });
+
+  it("requires a duplicate decision and never sums incompatible quantities", () => {
+    const { addManualShoppingItem } = useKitchenStore.getState();
+    const row = () => useKitchenStore.getState().shoppingItems[0];
+    expect(addManualShoppingItem("火腿 20克")).toBe(true);
+    const id = row().id;
+    expect(addManualShoppingItem("火腿 5克")).toBe(false);
+    expect(row().displayAmount).toBe("20克");
+    expect(addManualShoppingItem("火腿 5克", "append")).toBe(true);
+    expect(row()).toMatchObject({ id, totalAmount: 25, displayAmount: "25克" });
+    expect(addManualShoppingItem("火腿 1包", "append")).toBe(false);
+    expect(row().displayAmount).toBe("25克");
+    expect(addManualShoppingItem("火腿 1包", "replace")).toBe(true);
+    expect(row()).toMatchObject({ id, totalAmount: 1, displayAmount: "1包" });
+    expect(useKitchenStore.getState().shoppingItems).toHaveLength(1);
+  });
+
+  it("retains recipe portions and step metadata during backup normalization", () => {
+    const recipe = makeSampleRecipe({ baseServings: 3, cookMinutes: 35, sortOrder: 7 });
+    recipe.steps[0].imageFileId = "photo";
+    const parsed = parseBackupPayload(JSON.stringify([recipe]));
+    expect(parsed.recipes[0]).toMatchObject({ baseServings: 3, cookMinutes: 35, sortOrder: 7 });
+    expect(parsed.recipes[0].steps[0]).toMatchObject(recipe.steps[0]);
+  });
+
+  it("neither confirms sync nor imports over unsent changes", async () => {
+    setAuthedOwner();
+    storage.setAuthToken("local-test");
+    const offline = vi.fn().mockRejectedValue(new TypeError("offline"));
+    globalThis.fetch = offline;
+    useKitchenStore.getState().addManualShoppingItem("干贝 15克");
+    await vi.waitFor(() => expect(apiRepository.getSyncState().status).toBe("offline"));
+    expect(await useAuthStore.getState().refreshSnapshot("已完成云端同步")).toBe(false);
+    expect(useToastStore.getState().toasts.map(t => t.message)).toEqual(["仍有 1 项变更未同步，请稍后重试"]);
+    await expect(apiRepository.importBackup({ ok: true, recipes: [] })).rejects.toThrow("未成功同步");
+    expect(offline.mock.calls.every(([url]) => !url.includes("/space/"))).toBe(true);
+    expect(apiRepository.getSyncState().pendingCount).toBe(1);
+  });
+});

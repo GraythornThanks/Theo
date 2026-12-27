@@ -226,7 +226,7 @@ export function EventsPage() {
               variant="ghost"
               size="icon"
               onClick={() =>
-                void refreshSnapshot().then(() => toast("已拉取朋友们的最新点菜", "success"))
+                void refreshSnapshot("已拉取朋友们的最新点菜")
               }
               aria-label="刷新聚餐"
             >

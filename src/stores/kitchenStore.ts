@@ -3,7 +3,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 import { resolvePublicOrigin } from "@/adapters/updater";
-import { aggregateShoppingList } from "@/core/kitchen/aggregator";
+import { aggregateShoppingList, shoppingAddition } from "@/core/kitchen/aggregator";
 import {
   AISLE_ORDER,
   classifyShoppingMisc,
@@ -13,6 +13,7 @@ import {
   normalizeIngredient,
   QUICK_FRIDGE_PICKS,
   QUICK_SHOPPING_MISC,
+  shoppingCategory,
 } from "@/core/kitchen/dict/ingredients";
 import { matchRecipesByFridge, type RecipeMatchResult } from "@/core/kitchen/matcher";
 import { refreshStarchItems, starchName } from "@/core/kitchen/pantry";
@@ -117,7 +118,7 @@ interface KitchenStoreState {
   upsertShoppingItem: (item: ShoppingItem) => void;
   deleteShoppingItem: (itemId: string) => void;
   rebuildShoppingFromEvent: (eventId?: string) => void;
-  addManualShoppingItem: (input: string, preferredCategory?: string) => boolean;
+  addManualShoppingItem: (input: string, mode?: "append" | "replace") => boolean;
   addMissingIngredientsToShopping: (names: string[], recipeTitle: string) => number;
   promoteStapleToBuy: (id: string) => void;
   demoteToStaple: (id: string) => void;
@@ -165,19 +166,13 @@ interface KitchenStoreState {
   setIngredientZone: (ingredientName: string, zoneName: string) => Promise<void>;
   removeIngredientZone: (ingredientName: string) => Promise<void>;
   setFriendTaboos: (taboos: string[]) => void;
+}
 
-  // Backup import helper
-  replaceImportedKitchenData: (data: {
-    events?: MealEvent[];
-    fridgeItems?: FridgeItem[];
-    shoppingItems?: ShoppingItem[];
-    pantryStaples?: string[];
-    aisleCategories?: string[];
-    ingredientZoneMap?: Record<string, string>;
-    quickMiscItems?: string[];
-    quickFridgePicks?: Record<string, string[]>;
-    friendTaboos?: string[];
-  }) => Promise<void>;
+function loadShoppingItems(items: ShoppingItem[], staples: string[], zones: Record<string, string>) {
+  return refreshStarchItems(items, staples).map(item => {
+    const category = zones[item.standardName] || shoppingCategory(item.standardName, item.category);
+    return category === item.category ? item : { ...item, category };
+  });
 }
 
 function defaultQuickFridgePicks(): Record<StorageZone, string[]> {
@@ -245,16 +240,16 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     const incomingMisc = payload.quickMiscItems ?? payload.kitchenSettings?.quickMiscItems;
     const incomingPicks = payload.quickFridgePicks ?? payload.kitchenSettings?.quickFridgePicks;
 
+    const ingredientZoneMap = payload.ingredientZoneMap ?? payload.kitchenSettings?.ingredientZoneMap ?? {};
     const next = {
       events,
       activeEventId,
       fridgeItems: Array.isArray(payload.fridgeItems) ? payload.fridgeItems : [],
-      shoppingItems: refreshStarchItems(Array.isArray(payload.shoppingItems) ? payload.shoppingItems : [], pantryStaples),
+      shoppingItems: loadShoppingItems(payload.shoppingItems ?? [], pantryStaples, ingredientZoneMap),
       pantryStaples,
       aisleCategories:
         incomingAisles && incomingAisles.length > 0 ? incomingAisles : [...AISLE_ORDER],
-      ingredientZoneMap:
-        payload.ingredientZoneMap ?? payload.kitchenSettings?.ingredientZoneMap ?? {},
+      ingredientZoneMap,
       quickMiscItems:
         incomingMisc && incomingMisc.length > 0 ? incomingMisc : [...QUICK_SHOPPING_MISC],
       quickFridgePicks:
@@ -275,7 +270,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
       events: cached.events ?? [],
       activeEventId: cached.activeEventId ?? "",
       fridgeItems: cached.fridgeItems ?? [],
-      shoppingItems: refreshStarchItems(cached.shoppingItems ?? [], pantryStaples),
+      shoppingItems: loadShoppingItems(cached.shoppingItems ?? [], pantryStaples, cached.ingredientZoneMap ?? {}),
       pantryStaples,
       aisleCategories: cached.aisleCategories?.length ? cached.aisleCategories : [...AISLE_ORDER],
       ingredientZoneMap: cached.ingredientZoneMap ?? {},
@@ -700,26 +695,24 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     }
   },
 
-  addManualShoppingItem: (input, preferredCategory) => {
-    const clean = input.trim();
-    if (!clean) return false;
-    const parsed = parseFreeIngredientLine(clean);
-    if (!parsed) return false;
-
+  addManualShoppingItem: (input, mode) => {
+    const addition = shoppingAddition(input, get().shoppingItems);
+    if (!addition) return false;
+    const { parsed, existing, amount, sum } = addition;
     const misc = classifyShoppingMisc(parsed.standardName);
-    const zoneMap = get().ingredientZoneMap;
-    const category = preferredCategory || zoneMap[parsed.standardName] || misc.category;
-    const displayAmount =
-      parsed.amount !== null ? `${parsed.amount}${parsed.unit}` : parsed.amountText || "1份";
+    const category = get().ingredientZoneMap[parsed.standardName] || existing?.category || misc.category;
+    if (mode && !existing) return false;
+    if (mode === "append" && sum === null) return false;
+    const displayAmount = mode === "append" ? `${sum}${parsed.unit}` : amount;
 
-    const existing = get().shoppingItems.find((i) => i.standardName === parsed.standardName);
     if (existing) {
+      if (!mode && !existing.isStaple) return false;
       const updated: ShoppingItem = {
         ...existing,
         isManual: starchName(existing.standardName) ? true : existing.isManual,
         isStaple: false,
         checked: false,
-        totalAmount: parsed.amount,
+        totalAmount: mode === "append" ? sum : parsed.amount,
         unit: parsed.unit,
         displayAmount,
         category,
@@ -1257,68 +1250,6 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
   setFriendTaboos: (friendTaboos) => {
     set({ friendTaboos });
     persistKitchenCache({ ...get(), friendTaboos });
-  },
-
-  replaceImportedKitchenData: async (data) => {
-    const patchState: Partial<KitchenStoreState> = {};
-    const settingsPatch: Record<string, unknown> = {};
-
-    if (data.pantryStaples) {
-      patchState.pantryStaples = data.pantryStaples;
-      settingsPatch.pantryStaples = data.pantryStaples;
-    }
-    if (data.aisleCategories && data.aisleCategories.length > 0) {
-      patchState.aisleCategories = data.aisleCategories;
-      settingsPatch.aisleCategories = data.aisleCategories;
-    }
-    if (data.ingredientZoneMap) {
-      patchState.ingredientZoneMap = data.ingredientZoneMap;
-      settingsPatch.ingredientZoneMap = data.ingredientZoneMap;
-    }
-    if (data.quickMiscItems) {
-      patchState.quickMiscItems = data.quickMiscItems;
-      settingsPatch.quickMiscItems = data.quickMiscItems;
-    }
-    if (data.quickFridgePicks) {
-      patchState.quickFridgePicks = data.quickFridgePicks;
-      settingsPatch.quickFridgePicks = data.quickFridgePicks;
-    }
-    if (data.friendTaboos) {
-      patchState.friendTaboos = data.friendTaboos;
-      settingsPatch.friendTaboos = data.friendTaboos;
-      useAuthStore.setState({ friendTaboos: data.friendTaboos });
-    }
-    if (data.fridgeItems) {
-      patchState.fridgeItems = data.fridgeItems;
-    }
-    if (data.shoppingItems || data.pantryStaples) {
-      patchState.shoppingItems = refreshStarchItems(
-        data.shoppingItems ?? get().shoppingItems, data.pantryStaples ?? get().pantryStaples,
-      );
-    }
-    if (data.events) {
-      patchState.events = data.events;
-    }
-
-    set(patchState);
-    persistKitchenCache({ ...get(), ...patchState });
-
-    if (storage.getAuthToken()) {
-      if (Object.keys(settingsPatch).length > 0) {
-        await apiRepository.patchKitchenSettings(settingsPatch);
-      }
-      if (data.fridgeItems) {
-        await apiRepository.bulkFridgeItems(data.fridgeItems, "replace");
-      }
-      if (data.shoppingItems && patchState.shoppingItems) {
-        await apiRepository.bulkShoppingItems(patchState.shoppingItems, "replace");
-      }
-      if (data.events) {
-        for (const evt of data.events) {
-          await apiRepository.upsertEvent(evt);
-        }
-      }
-    }
   },
 }));
 

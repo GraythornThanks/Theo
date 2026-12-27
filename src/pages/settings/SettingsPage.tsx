@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { apiRepository, type DemoDataScope } from "@/adapters/apiRepository";
+import { exportDocument } from "@/adapters/backupExport";
 import { copyText } from "@/adapters/device";
 import {
   APP_PACKAGE_ID,
@@ -94,7 +95,7 @@ export function SettingsPage() {
   const plannerLists = usePlannerStore((s) => s.lists);
   const plannerTasks = usePlannerStore((s) => s.tasks);
   const plannerHabits = usePlannerStore((s) => s.habits);
-  const hydratePlanner = usePlannerStore((s) => s.hydrateFromSnapshot);
+  const hydrateFromSnapshot = useAuthStore((s) => s.hydrateFromSnapshot);
 
   // Auth store
   const user = useAuthStore((s) => s.user);
@@ -119,7 +120,6 @@ export function SettingsPage() {
   // Kitchen & Recipe stores
   const recipes = useRecipeStore((s) => s.recipes);
   const managedTags = useRecipeStore((s) => s.managedTags);
-  const mergeImportedData = useRecipeStore((s) => s.mergeImportedData);
 
   const events = useKitchenStore((s) => s.events);
   const fridgeItems = useKitchenStore((s) => s.fridgeItems);
@@ -129,7 +129,6 @@ export function SettingsPage() {
   const ingredientZoneMap = useKitchenStore((s) => s.ingredientZoneMap);
   const quickMiscItems = useKitchenStore((s) => s.quickMiscItems);
   const quickFridgePicks = useKitchenStore((s) => s.quickFridgePicks);
-  const replaceImportedKitchenData = useKitchenStore((s) => s.replaceImportedKitchenData);
 
   const [modal, setModal] = useState<ModalKey>(null);
   const [demoScope, setDemoScope] = useState<DemoDataScope>("all");
@@ -156,6 +155,9 @@ export function SettingsPage() {
   const [tabooContent, setTabooContent] = useState("");
 
   // Import form
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [updateExisting, setUpdateExisting] = useState(false);
   const [importJsonText, setImportJsonText] = useState("");
   const importFileRef = useRef<HTMLInputElement>(null);
 
@@ -193,14 +195,19 @@ export function SettingsPage() {
 
   const hasNewRelease = remoteRelease ? isRemoteNewer(remoteRelease, installedInfo) : false;
 
-  const downloadFile = (filename: string, content: string, mime: string) => {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+  const downloadFile = async (filename: string, content: string) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await exportDocument(filename, content);
+      if (result === "saved") toast("文件已保存到所选位置", "success");
+      if (result === "requested") toast("已发起下载，请在浏览器中查看");
+      if (result === "cancelled") toast("已取消导出");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "导出失败，请重试", "error");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleExportFullJson = () => {
@@ -223,80 +230,39 @@ export function SettingsPage() {
       friendTaboos,
     });
     const day = new Date().toISOString().slice(0, 10);
-    downloadFile(`theo-backup-v2-${day}.json`, json, "application/json");
-    toast("已导出全站 JSON 备份（效率 + 厨房）", "success");
+    void downloadFile(`theo-backup-v2-${day}.json`, json);
   };
 
   const handleExportMarkdown = () => {
-    const md = formatRecipesToMarkdown(recipes);
     const day = new Date().toISOString().slice(0, 10);
-    downloadFile(`theo-recipes-${day}.md`, md, "text/markdown");
-    toast("已导出 Markdown 食谱集", "success");
+    void downloadFile(`theo-recipes-${day}.md`, formatRecipesToMarkdown(recipes));
   };
 
   const handleImportSubmit = async () => {
-    const parsed = parseBackupPayload(importJsonText);
-    if (!parsed.ok) {
-      toast(parsed.message || "JSON 格式错误", "error");
-      return;
-    }
-
-    const parts: string[] = [];
-
-    if (parsed.planner) {
-      hydratePlanner({
-        plannerInitialized: true,
-        plannerLists: parsed.planner.lists,
-        plannerTasks: parsed.planner.tasks,
-        plannerHabits: parsed.planner.habits,
-      });
-      if (apiRepository.getAuthToken()) {
-        await apiRepository.savePlannerLists(parsed.planner.lists);
-        await apiRepository.bulkPlannerTasks(parsed.planner.tasks, "replace");
-        await apiRepository.bulkPlannerHabits(parsed.planner.habits, "replace");
+    if (importing) return;
+    setImporting(true);
+    try {
+      const parsed = parseBackupPayload(importJsonText);
+      if (!parsed.ok) {
+        toast(parsed.message || "JSON 格式错误", "error");
+        return;
       }
-      parts.push(
-        `日程 ${parsed.planner.tasks.length} 条任务 / ${parsed.planner.habits.length} 项习惯`,
-      );
+      const { snapshot, counts } = await apiRepository.importBackup(parsed, updateExisting);
+      hydrateFromSnapshot(snapshot);
+      setImportJsonText("");
+      setModal(null);
+      toast(`导入完成，新增 ${counts.added} 条，保留 ${counts.kept} 条，更新 ${counts.updated} 条`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "导入失败，请核对文件和网络", "error");
+    } finally {
+      setImporting(false);
     }
-
-    if (parsed.recipes.length > 0 || parsed.tags) {
-      const res = await mergeImportedData(parsed.recipes, parsed.tags);
-      parts.push(`菜谱新增 ${res.added} / 更新 ${res.updated}`);
-    }
-
-    if (
-      parsed.pantryStaples ||
-      parsed.quickMiscItems ||
-      parsed.quickFridgePicks ||
-      parsed.friendTaboos ||
-      parsed.fridgeItems ||
-      parsed.shoppingItems ||
-      parsed.events ||
-      parsed.aisleCategories ||
-      parsed.ingredientZoneMap
-    ) {
-      await replaceImportedKitchenData({
-        events: parsed.events,
-        fridgeItems: parsed.fridgeItems,
-        shoppingItems: parsed.shoppingItems,
-        pantryStaples: parsed.pantryStaples,
-        aisleCategories: parsed.aisleCategories,
-        ingredientZoneMap: parsed.ingredientZoneMap,
-        quickMiscItems: parsed.quickMiscItems,
-        quickFridgePicks: parsed.quickFridgePicks,
-        friendTaboos: parsed.friendTaboos,
-      });
-      parts.push("厨房配置已同步");
-    }
-
-    setImportJsonText("");
-    setModal(null);
-    toast(`导入完成：${parts.join("；") || "数据已合并"}`, "success");
   };
 
   const handleImportFileRead = async (file?: File) => {
     if (!file) return;
+    setUpdateExisting(false);
+    setImportJsonText("");
     try {
       const text = await file.text();
       setImportJsonText(text);
@@ -543,15 +509,15 @@ export function SettingsPage() {
             {plannerTasks.length} 条任务
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={handleExportFullJson}>
+            <Button type="button" variant="secondary" size="sm" disabled={exporting} onClick={handleExportFullJson}>
               <Download className="w-4 h-4" aria-hidden="true" />
               导出全站 JSON (v2)
             </Button>
-            <Button type="button" variant="secondary" size="sm" onClick={handleExportMarkdown}>
+            <Button type="button" variant="secondary" size="sm" disabled={exporting} onClick={handleExportMarkdown}>
               <Download className="w-4 h-4" aria-hidden="true" />
               导出 Markdown 菜谱集
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setModal("import")}>
+            <Button type="button" variant="outline" size="sm" onClick={() => { setUpdateExisting(false); setModal("import"); }}>
               <Upload className="w-4 h-4" aria-hidden="true" />
               导入备份 (v1 / v2)
             </Button>
@@ -575,7 +541,7 @@ export function SettingsPage() {
               variant="secondary"
               size="sm"
               onClick={() =>
-                void refreshSnapshot().then(() => toast("已完成云端同步", "success"))
+                void refreshSnapshot("已完成云端同步")
               }
             >
               <RefreshCw
@@ -778,12 +744,12 @@ export function SettingsPage() {
       </Dialog>
 
       {/* Modal: Import Backup */}
-      <Dialog open={modal === "import"} onOpenChange={(o) => !o && setModal(null)}>
+      <Dialog open={modal === "import"} onOpenChange={(o) => !o && !importing && setModal(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>导入备份 (Theo v2 / 厨房 v1 / 日程 v1)</DialogTitle>
             <DialogDescription>
-              支持粘贴 JSON 内容或直接选择导出的 .json 备份文件，自动识别格式并合并。
+              选择文件或粘贴 JSON。默认只补入缺少的记录，相同 ID 保留当前内容，同名不同 ID 分别保留。不会删除备份中没有的记录。
             </DialogDescription>
           </DialogHeader>
           <input
@@ -791,13 +757,17 @@ export function SettingsPage() {
             type="file"
             accept=".json,application/json"
             className="hidden"
-            onChange={(e) => void handleImportFileRead(e.target.files?.[0])}
+            onChange={(e) => {
+              void handleImportFileRead(e.target.files?.[0]);
+              e.target.value = "";
+            }}
           />
           <div className="flex flex-col gap-3">
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              disabled={importing}
               onClick={() => importFileRef.current?.click()}
               className="self-start"
             >
@@ -806,18 +776,34 @@ export function SettingsPage() {
             </Button>
             <textarea
               value={importJsonText}
-              onChange={(e) => setImportJsonText(e.target.value)}
-              rows={7}
+              disabled={importing}
+              onChange={(e) => { setUpdateExisting(false); setImportJsonText(e.target.value); }}
+              rows={5}
               placeholder="在此粘贴备份 JSON 文本…"
               aria-label="JSON 备份内容"
               className="w-full rounded-[8px] border border-border bg-background p-3 text-[12.5px] font-mono text-foreground resize-y focus:outline-none focus:border-primary"
             />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={updateExisting}
+                disabled={importing}
+                onChange={(e) => setUpdateExisting(e.target.checked)}
+              />
+              用备份更新相同 ID 的记录
+            </label>
+            {updateExisting && (
+              <p className="text-sm text-destructive" role="alert">
+                相同 ID 的记录会被覆盖，包括导出后修改的打卡次数、点单和库存。
+              </p>
+            )}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setModal(null)}>
+              <Button type="button" variant="secondary" disabled={importing} onClick={() => setModal(null)}>
                 取消
               </Button>
-              <Button type="button" onClick={() => void handleImportSubmit()}>
-                确认导入
+              <Button type="button" disabled={importing || !importJsonText.trim()} onClick={() => void handleImportSubmit()}>
+                {importing ? "导入中…" : updateExisting ? "确认覆盖并导入" : "确认导入"}
               </Button>
             </div>
           </div>
@@ -1058,8 +1044,8 @@ export function SettingsPage() {
             </DialogTitle>
             <DialogDescription>
               {modal === "clearDemo"
-                ? "仅移除所选范围内的系统内置示例条目（示例任务/清单/习惯、5 道示例菜谱、示例聚餐与冰箱/买菜示例项），你自行创建的数据会全部保留。"
-                : "重新载入所选范围内的系统内置示例条目，不会覆盖或删除你自己新建的任务与菜谱。"}
+                ? "仅清空所选范围的内置示例。自建聚餐（包括已归档）用到的示例菜谱和相关点单会保留。"
+                : "补回所选范围内缺少的示例，不覆盖已有记录。"}
             </DialogDescription>
           </DialogHeader>
 

@@ -29,10 +29,11 @@ analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
     exit 1
 }
 "$analyzer" dex code --class com.graythorn.theo.MainActivity "$temp/theo.apk" |
-    awk '/Lcom\/graythorn\/theo\/AppUpdaterPlugin;/ { found=1 }
-         found && /->registerPlugin\(/ { registered=1 }
-         END { exit !registered }' || {
-    echo "Cannot verify AppUpdater registration in the packaged MainActivity" >&2
+    awk '/Lcom\/graythorn\/theo\/AppUpdaterPlugin;/ { plugin="updater" }
+         /Lcom\/graythorn\/theo\/BackupExportPlugin;/ { plugin="backup" }
+         /->registerPlugin\(/ { registered[plugin]=1; plugin="" }
+         END { exit !(registered["updater"] && registered["backup"]) }' || {
+    echo "Cannot verify updater and backup export registration in the packaged MainActivity" >&2
     exit 1
 }
 mv "$temp/theo.apk" dist-release/theo.apk

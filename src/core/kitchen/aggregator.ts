@@ -1,4 +1,6 @@
 import type { FridgeItem, Recipe, ShoppingItem } from "@/types/kitchen";
+import { shoppingCategory } from "./dict/ingredients";
+import { parseFreeIngredientLine } from "./parser";
 import { createPantryMatcher, ingredientRequirement } from "./pantry";
 import { formatScaledNumber, scaleIngredients, scaleIngredientsByMultiplier } from "./scaler";
 
@@ -56,7 +58,7 @@ export function aggregateShoppingList(
       if (!bucket) {
         bucket = {
           standardName: key,
-          category: ing.category,
+          category: shoppingCategory(key, ing.category),
           unitAmounts: new Map(),
           fuzzyNotes: new Set(),
           sources: new Set(),
@@ -110,4 +112,15 @@ export function aggregateShoppingList(
   }
 
   return result.sort((a, b) => Number(a.isStaple) - Number(b.isStaple));
+}
+
+export function shoppingAddition(input: string, items: ShoppingItem[]) {
+  const parsed = parseFreeIngredientLine(input);
+  if (!parsed) return null;
+  const existing = items.find(item => item.standardName === parsed.standardName);
+  const amount = parsed.amount != null ? `${parsed.amount}${parsed.unit}` : parsed.amountText || "适量";
+  const sum = existing?.totalAmount != null && parsed.amount != null && existing.unit === parsed.unit
+    ? Number((existing.totalAmount + parsed.amount).toFixed(6))
+    : null;
+  return { parsed, existing, amount, sum };
 }

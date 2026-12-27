@@ -25,6 +25,8 @@ export const INGREDIENT_EMOJI_PALETTE: string[] = [
 ];
 
 export const INGREDIENT_DICT: IngredientDictEntry[] = [
+  { standardName: "火腿", aliases: ["金华火腿", "宣威火腿", "火腿片", "火腿粒", "火腿肠"], category: "肉禽蛋", defaultUnit: "克", defaultShelfDays: 5, isDefaultStaple: false },
+  { standardName: "干贝", aliases: ["瑶柱", "干瑶柱", "干贝丝", "扇贝干"], category: "水产区", defaultUnit: "克", defaultShelfDays: 5, isDefaultStaple: false },
   // ==================== 蔬果区（蔬菜 / 菌菇 / 水果） ====================
   { standardName: "番茄", aliases: ["西红柿", "洋柿子", "小番茄", "圣女果"], category: "蔬果区", defaultUnit: "个", defaultShelfDays: 5, isDefaultStaple: false },
   { standardName: "马铃薯", aliases: ["土豆", "洋芋", "黄心土豆"], category: "蔬果区", defaultUnit: "个", defaultShelfDays: 14, isDefaultStaple: false },
@@ -310,10 +312,17 @@ export function normalizeIngredient(rawName: string): {
 
   return {
     standardName: cleaned,
-    category: "蔬果区",
+    category: FRUIT_KEYWORDS.some((word) => cleaned.includes(word)) ? "蔬果区" : "酒水零食其他",
     isDefaultStaple: false,
     defaultShelfDays: 5,
   };
+}
+
+// Older recipes and generated lists persisted the old produce fallback.
+// Correct known misclassifications without rewriting a user's custom aisles.
+export function shoppingCategory(name: string, stored: AisleCategory): AisleCategory {
+  if (stored !== "蔬果区" || !/火腿|干贝|瑶柱|扇贝干/.test(name)) return stored;
+  return normalizeIngredient(name).category;
 }
 
 export const DEFAULT_PANTRY_STAPLES: string[] = INGREDIENT_DICT

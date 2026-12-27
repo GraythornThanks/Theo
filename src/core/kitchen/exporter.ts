@@ -188,6 +188,8 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
             text: String(s?.text || "").trim(),
             heat:
               typeof s?.heat === "string" && s.heat.trim() ? s.heat.trim() : undefined,
+            imageFileId: typeof s?.imageFileId === "string" ? s.imageFileId : undefined,
+            inlineIngredients: cleanStringArray(s?.inlineIngredients),
             timerSeconds:
               typeof s?.timerSeconds === "number" && s.timerSeconds > 0
                 ? s.timerSeconds
@@ -204,6 +206,9 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
       coverImage:
         typeof item.coverImage === "string" && item.coverImage ? item.coverImage : undefined,
       isPublicDemo: Boolean(item.isPublicDemo),
+      baseServings: item.baseServings,
+      cookMinutes: item.cookMinutes,
+      sortOrder: item.sortOrder,
       isDraft: isDraft || undefined,
       idea: readIdea(item.idea),
       isSignature: Boolean(item.isSignature),
@@ -214,7 +219,7 @@ function sanitizeRecipes(rawList: unknown[]): Recipe[] {
         ? item.tags.map((t) => String(t).trim()).filter(Boolean)
         : [],
       ingredientBowls: bowls,
-      ingredients: deriveIngredientsFromBowls(bowls),
+      ingredients: deriveIngredientsFromBowls(bowls, Array.isArray(item.ingredients) ? item.ingredients : []),
       steps,
       note: item.note || item.pinnedTip || undefined,
       updatedAt: item.updatedAt || today,

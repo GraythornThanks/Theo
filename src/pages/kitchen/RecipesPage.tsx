@@ -122,7 +122,7 @@ export function RecipesPage() {
               variant="ghost"
               size="icon"
               onClick={() =>
-                void refreshSnapshot().then(() => toast("已同步云端最新数据", "success"))
+                void refreshSnapshot("已同步云端最新数据")
               }
               aria-label="同步云端"
               title="刷新云端数据"

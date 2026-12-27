@@ -412,7 +412,8 @@ function SortableStepCard({
             if (step.timerSeconds !== "") return;
             const detected = extractTimerSeconds(step.text);
             if (detected) {
-              onChange({ ...step, timerSeconds: detected, showTimerOptions: true });
+              // Do not shift the next button between pointerdown and click.
+              onChange({ ...step, timerSeconds: detected });
             }
           }}
           rows={3}

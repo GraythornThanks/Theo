@@ -101,7 +101,9 @@ def _day_offset(days: int) -> str:
     return (date.today() + timedelta(days=days)).isoformat()
 
 
-def ensure_kitchen_settings(session: Session, settings: Settings) -> KitchenSettingsRecord:
+def ensure_kitchen_settings(
+    session: Session, settings: Settings, *, commit: bool = True
+) -> KitchenSettingsRecord:
     record = session.get(KitchenSettingsRecord, "default")
     if record:
         return record
@@ -119,8 +121,11 @@ def ensure_kitchen_settings(session: Session, settings: Settings) -> KitchenSett
         updated_at=now,
     )
     session.add(record)
-    session.commit()
-    session.refresh(record)
+    if commit:
+        session.commit()
+        session.refresh(record)
+    else:
+        session.flush()
     return record
 
 
@@ -693,43 +698,39 @@ def clear_demo_data(
                 )
             )
         ).all()
-        removed_recipe_ids = {r.id for r in demo_recipes}
-        for r in demo_recipes:
-            session.delete(r)
-
+        # A custom task can link to the sample meal. If it must stay, its
+        # order protects the recipes just like any other meal, including archives.
         demo_evt = session.get(MealEventRecord, DEMO_EVENT_ID)
-        if demo_evt:
+        if demo_evt and not session.exec(
+            select(PlannerTask.id).where(
+                PlannerTask.linked_event_id == DEMO_EVENT_ID,
+                PlannerTask.id.notin_(DEMO_TASK_IDS),
+            )
+        ).first():
             session.delete(demo_evt)
+            session.flush()
 
-        if removed_recipe_ids:
-            other_events = session.exec(
-                select(MealEventRecord).where(MealEventRecord.id != DEMO_EVENT_ID)
-            ).all()
-            for evt in other_events:
-                filtered = [
-                    d
-                    for d in (evt.ordered_dishes or [])
-                    if str(d.get("recipeId") or "") not in removed_recipe_ids
-                ]
-                if len(filtered) != len(evt.ordered_dishes or []):
-                    evt.ordered_dishes = filtered
-                    evt.updated_at = now
-                    session.add(evt)
+        in_use = {
+            dish.get("recipeId")
+            for dishes in session.exec(select(MealEventRecord.ordered_dishes))
+            for dish in dishes or []
+            if isinstance(dish, dict) and isinstance(dish.get("recipeId"), str)
+        }
+        for recipe in demo_recipes:
+            if recipe.id not in in_use:
+                session.delete(recipe)
 
         session.exec(delete(FridgeItemRecord).where(FridgeItemRecord.id.in_(DEMO_FRIDGE_IDS)))
         session.exec(delete(ShoppingItemRecord).where(ShoppingItemRecord.id.in_(DEMO_SHOPPING_IDS)))
 
-        kitchen_cfg = ensure_kitchen_settings(session, settings)
+        kitchen_cfg = ensure_kitchen_settings(session, settings, commit=False)
         kitchen_cfg.friend_taboos = [
             t for t in (kitchen_cfg.friend_taboos or []) if t != DEMO_TABOO_RULE
         ]
-        if kitchen_cfg.active_event_id == DEMO_EVENT_ID or (
-            kitchen_cfg.active_event_id
-            and session.get(MealEventRecord, kitchen_cfg.active_event_id) is None
-        ):
+        if kitchen_cfg.active_event_id and session.get(MealEventRecord, kitchen_cfg.active_event_id) is None:
             next_evt = session.exec(
                 select(MealEventRecord)
-                .where(MealEventRecord.id != DEMO_EVENT_ID, MealEventRecord.status != "done")
+                .where(MealEventRecord.status != "done")
                 .order_by(MealEventRecord.sort_order, MealEventRecord.meal_date.desc())
             ).first()
             kitchen_cfg.active_event_id = next_evt.id if next_evt else ""
@@ -749,7 +750,7 @@ def restore_demo_data(
 
     # Restore kitchen first so t-demo-prep.linked_event_id finds evt-demo-weekend under FK constraints
     if scope in ("all", "kitchen"):
-        kitchen_cfg = ensure_kitchen_settings(session, settings)
+        kitchen_cfg = ensure_kitchen_settings(session, settings, commit=False)
         existing_tags = {
             row.name for row in session.exec(select(RecipeTagRecord)).all()
         }
@@ -760,16 +761,23 @@ def restore_demo_data(
                 next_sort += 1
 
         demo_recipes, demo_event, demo_fridge, demo_shopping = _build_demo_kitchen_records(now)
-        for r in demo_recipes:
-            session.merge(r)
-        session.merge(demo_event)
-        for f in demo_fridge:
-            session.merge(f)
-        for s in demo_shopping:
-            session.merge(s)
+        restore_meal = session.get(MealEventRecord, DEMO_EVENT_ID) is None
+        if restore_meal:
+            session.add(demo_event)
+        # Restore missing examples only. Referenced or edited records may
+        # have survived cleanup, and their current contents take precedence.
+        for row in [*demo_recipes, *demo_fridge, *demo_shopping]:
+            if session.get(type(row), row.id) is None:
+                session.add(row)
 
-        # Flush so evt-demo-weekend exists before planner FK lookup below
         session.flush()
+        if restore_meal:
+            # Kitchen-only cleanup sets this FK to NULL. Restore just the
+            # missing sample link, preserving any edits and other links.
+            prep = session.get(PlannerTask, (user.id, "t-demo-prep"))
+            if prep and prep.linked_event_id is None:
+                prep.linked_event_id = DEMO_EVENT_ID
+                prep.updated_at = now
 
         taboos = list(kitchen_cfg.friend_taboos or [])
         if DEMO_TABOO_RULE not in taboos:
@@ -787,12 +795,9 @@ def restore_demo_data(
         linked_event = session.get(MealEventRecord, DEMO_EVENT_ID)
         linked_event_id = linked_event.id if linked_event else None
         lists, tasks, habits = _build_demo_planner_records(user.id, now, linked_event_id)
-        for lst in lists:
-            session.merge(lst)
-        for t in tasks:
-            session.merge(t)
-        for h in habits:
-            session.merge(h)
+        for row in [*lists, *tasks, *habits]:
+            if session.get(type(row), (user.id, row.id)) is None:
+                session.add(row)
         user.planner_initialized = True
         user.updated_at = now
         session.add(user)

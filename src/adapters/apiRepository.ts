@@ -1,3 +1,4 @@
+import type { ParsedBackupResult } from "@/core/kitchen/exporter";
 import {
   normalizeServerOrigin,
   storage,
@@ -192,8 +193,12 @@ async function requestJson<T>(
 
   if (!res.ok) {
     const errObj = data as { message?: string; detail?: string; code?: string; task?: Task; habit?: Habit } | null;
+    const detail = typeof errObj?.detail === "string" ? errObj.detail : undefined;
+    const fallback = path === "/space/import" && res.status === 422
+      ? "备份内容格式有误，未导入。请检查文件后重试"
+      : `请求失败 (${res.status})`;
     throw new ApiError(
-      errObj?.message || errObj?.detail || `请求失败 (${res.status})`,
+      errObj?.message || detail || fallback,
       res.status,
       errObj?.code,
       errObj?.task,
@@ -316,8 +321,9 @@ export function flushQueue(): Promise<void> {
       await hydrateQueueFromStorage();
     }
     if (queue.length === 0) {
-      if (syncStatus === "syncing" || syncStatus === "offline") {
-        syncStatus = "synced";
+      if (syncStatus === "syncing" || syncStatus === "offline" || syncStatus === "error") {
+        lastSyncError = null;
+        syncStatus = "idle";
         notifySyncListeners();
       }
       return;
@@ -393,9 +399,12 @@ export function flushQueue(): Promise<void> {
           return;
         }
       }
-      syncStatus = "synced";
-      lastSyncError = null;
-      notifySyncListeners();
+      // A rejected write may have been removed from the queue. An empty
+      // queue alone does not imply that the server accepted every change.
+      if (!lastSyncError) {
+        syncStatus = "synced";
+        notifySyncListeners();
+      }
     } finally {
       flushing = false;
     }
@@ -530,6 +539,19 @@ export const apiRepository = {
   // Space Snapshot & Demo Data
   fetchSnapshot(): Promise<SpaceSnapshotPayload> {
     return requestJson<SpaceSnapshotPayload>("/space/snapshot");
+  },
+
+  async importBackup(data: ParsedBackupResult, updateExisting = false) {
+    const token = storage.getAuthToken();
+    await flushQueue();
+    if (!token || token !== storage.getAuthToken()) throw new Error("请重新登录后导入");
+    if (queue.length || lastSyncError) throw new Error("还有变更未成功同步，请先检查同步状态再导入");
+    const result = await requestJson<{
+      snapshot: SpaceSnapshotPayload;
+      counts: { added: number; kept: number; updated: number };
+    }>("/space/import", { method: "POST", body: { ...data, updateExisting } });
+    if (token !== storage.getAuthToken()) throw new Error("登录状态已变化，请重新登录");
+    return result;
   },
 
   async clearDemoData(scope: DemoDataScope = "all"): Promise<SpaceSnapshotPayload> {

@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useRef } from "react";
 import {
   BrowserRouter,
+  matchPath,
   Navigate,
   Outlet,
   Route,
@@ -29,6 +30,7 @@ import { EventMatchPage } from "@/pages/kitchen/EventMatchPage";
 import { KitchenPage } from "@/pages/kitchen/KitchenPage";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 import { LoginPage } from "@/pages/public/LoginPage";
+import { useRecipeStore } from "@/stores/recipeStore";
 import { useAuthStore } from "@/stores/authStore";
 
 // Strict zero-trust lazy boundary for guest invite page
@@ -63,8 +65,37 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
+const pageTitles: Record<string, string> = {
+  "/recipes": "私房菜本",
+  "/recipes/new": "新建菜谱",
+  "/tags": "菜谱分类",
+  "/events": "聚餐点菜",
+  "/events/match": "聚餐选菜",
+  "/settings": "系统设置",
+  "/invite": "好友点菜",
+};
+
+function usePageTitle() {
+  const { pathname, search } = useLocation();
+  const path = pathname.replace(/\/$/, "");
+  const recipeId = matchPath("/recipes/:id/*", path)?.params.id;
+  const name = useRecipeStore((s) => recipeId && s.recipes.find((r) => r.id === recipeId)?.title);
+  useEffect(() => {
+    let title = pageTitles[path];
+    if (path === "/kitchen") {
+      title = new URLSearchParams(search).get("tab") === "fridge" ? "冰箱库存" : "买菜清单";
+    } else if (!title && recipeId) {
+      const action = path.endsWith("/edit") ? "编辑菜谱" : path.endsWith("/cook") ? "跟做" : "菜谱详情";
+      title = name ? `${name} · ${action}` : action;
+    }
+    // Login and planner pages set their own dynamic titles.
+    if (title) document.title = `${title} | Theo`;
+  }, [path, search, recipeId, name]);
+}
+
 export function AppRoutes() {
   const location = useLocation();
+  usePageTitle();
   return (
     <Routes>
       {/* Chromeless Public Routes */}
