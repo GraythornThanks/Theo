@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { annualReminderDays } from "@/lib/anniversaries";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage, type PlannerUiPrefs } from "@/adapters/storage";
 import {
@@ -203,7 +204,7 @@ export interface PlannerStoreState {
     id: string,
     patch: Partial<Task>,
     options?: { toastMsg?: string; withUndo?: boolean }
-  ) => void;
+  ) => (() => boolean) | undefined;
   toggleTask: (id: string) => void;
   rescheduleTask: (id: string, date: string | null) => void;
   deleteTask: (id: string) => void;
@@ -317,18 +318,34 @@ type UseBoundClientStore<T> = {
 
 let announceTimer: ReturnType<typeof setTimeout> | null = null;
 
+function annualFields(task: Partial<Task>) {
+  if (task.kind !== "event" || !task.anniversary) return {};
+  const reminderDays = annualReminderDays(task);
+  return {
+    anniversary: task.anniversary,
+    anniversaryKind: task.anniversaryKind ?? "anniversary",
+    reminderDays,
+    time: reminderDays.length ? task.time ?? null : null,
+    endDate: null,
+  };
+}
+
+function hydrateTask(task: Task): Task {
+  return { ...task, kind: task.kind ?? "todo", endDate: task.endDate ?? null, ...annualFields(task) };
+}
+
 function makeTask(partial: Partial<Task> & { title: string }): Task {
   const isEvent = partial.kind === "event";
   return {
     id: partial.id || uid(),
     kind: isEvent ? "event" : "todo",
-    ...(isEvent && partial.anniversary && { anniversary: partial.anniversary }),
     title: partial.title,
     list: partial.list ?? "inbox",
     section: partial.section ?? null,
     date: partial.date ?? (isEvent ? todayISO() : null),
     endDate: partial.endDate ?? null,
     time: partial.time ?? null,
+    ...annualFields(partial),
     dur: partial.dur ?? 60,
     pri: partial.pri ?? 0,
     tags: partial.tags ?? [],
@@ -505,7 +522,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     hydrateFromSnapshot: (payload) => {
       const lists = Array.isArray(payload.plannerLists) ? payload.plannerLists : [];
       const tasks = Array.isArray(payload.plannerTasks)
-        ? payload.plannerTasks.map((t) => ({ ...t, kind: t.kind ?? "todo", endDate: t.endDate ?? null }))
+        ? payload.plannerTasks.map(hydrateTask)
         : [];
       const habits = Array.isArray(payload.plannerHabits)
         ? payload.plannerHabits.map((h, index) => h.order == null ? { ...h, order: index } : h)
@@ -523,7 +540,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         initialized: cached.initialized,
         lists,
         ui: reconcileListPrefs(get().ui, lists),
-        tasks: (cached.tasks ?? []).map((t) => ({ ...t, kind: t.kind ?? "todo" })),
+        tasks: (cached.tasks ?? []).map(hydrateTask),
         habits: cached.habits ?? [],
       });
       return true;
@@ -713,9 +730,16 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         if (!next.date || !isValidDay(next.date)) return;
         next.done = false;
         next.doneAt = null;
-        if (next.anniversary) next.endDate = null;
+        if (next.anniversary) {
+          if (patch.time && !existing.time && patch.reminderDays === undefined) next.reminderDays = [0];
+          Object.assign(next, annualFields(next));
+        }
       } else if (next.anniversary) {
         next.anniversary = null;
+      }
+      if (existing.anniversary && !next.anniversary) {
+        next.anniversaryKind = null;
+        next.reminderDays = null;
       }
       if (!next.date) {
         next.endDate = null;
@@ -763,6 +787,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
           onUndo,
         });
       }
+      return onUndo;
     },
 
     rescheduleTask: (id, date) => {

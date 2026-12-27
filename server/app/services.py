@@ -188,10 +188,14 @@ def serialize_list(lst: PlannerList) -> dict[str, Any]:
 
 
 def serialize_task(task: PlannerTask) -> dict[str, Any]:
+    # Before birthdays were introduced, a time alone opted into a same-day reminder.
+    reminder_days = (task.reminder_days or [0]) if task.start_time else []
     return {
         "id": task.id,
         "kind": task.kind,
         "anniversary": task.anniversary,
+        "anniversaryKind": (task.anniversary_kind or "anniversary") if task.anniversary else None,
+        "reminderDays": reminder_days if task.anniversary else None,
         "title": task.title,
         "list": task.list_id,
         "section": task.section,

@@ -10,7 +10,7 @@ import {
   spanDays,
 } from "@/lib/dates";
 import { packTimelineLane } from "@/lib/timeline-layout";
-import { nextAnniversary, projectAnniversaries } from "@/lib/anniversaries";
+import { lunarDayISO, lunarParts, nextAnniversary, projectAnniversaries } from "@/lib/anniversaries";
 import type { Task } from "@/types/domain";
 
 function makeTask(partial: Partial<Task>): Task {
@@ -80,6 +80,29 @@ describe("Annual events", () => {
     expect(nextAnniversary("2025-07-25", "lunar", "2026-01-01")).toEqual({ date: "2026-07-14", years: 1 });
     expect(nextAnniversary("2024-02-09", "lunar", "2026-01-01")).toEqual({ date: "2026-02-16", years: 2 });
     expect(nextAnniversary("2024-02-09", "lunar", "2101-01-01")).toBeNull();
+  });
+
+  it("converts lunar input without shifting leap months, short months or the supported boundaries", () => {
+    for (const date of ["1901-01-01", "2000-02-05", "2025-07-25", "2100-12-31"]) {
+      const parts = lunarParts(date)!;
+      expect(lunarDayISO(parts.lYear, parts.lMonth, parts.lDay, parts.isLeap)).toBe(date);
+    }
+    expect(lunarDayISO(2025, 6, 1, false)).toBe("2025-06-25");
+    expect(lunarDayISO(2025, 6, 1, true)).toBe("2025-07-25");
+    expect(lunarDayISO(2025, 6, 30, true)).toBe("2025-08-22");
+    expect(lunarDayISO(2026, 6, 1, true)).toBe("2026-07-14");
+  });
+
+  it("uses the age on the observed birthday and hides an advance-only time on that day", () => {
+    const birthday: Task = { ...makeTask({}), title: "家人", kind: "event", anniversaryKind: "birthday",
+      anniversary: "lunar", date: "2024-02-09", time: "08:00", reminderDays: [1, 7] };
+    const [first] = projectAnniversaries([birthday], "2024-02-01");
+    expect(first.title).toBe("家人 · 出生当天");
+    const [second] = projectAnniversaries([birthday], "2025-01-01", "tasks");
+    expect(second).toMatchObject({ date: "2025-01-28", time: null, title: "家人 · 1 岁" });
+    const [third] = projectAnniversaries([{ ...birthday, reminderDays: [0, 7] }], "2026-02-16", "tasks");
+    expect(third).toMatchObject({ date: "2026-02-16", time: "08:00", title: "家人 · 2 岁" });
+    expect(birthday).toMatchObject({ date: "2024-02-09", time: "08:00", title: "家人" });
   });
 
   it("renders an all-day copy without changing the stored event, reminder or ordinary tasks", () => {

@@ -25,6 +25,9 @@ export interface ChecklistItem {
 
 export type TaskKind = "todo" | "event";
 export type AnniversaryCalendar = "solar" | "lunar";
+export type AnniversaryKind = "anniversary" | "birthday";
+export const REMINDER_DAYS = [0, 1, 7] as const;
+export type ReminderDay = typeof REMINDER_DAYS[number];
 
 export interface Task {
   id: string;
@@ -32,6 +35,9 @@ export interface Task {
   kind?: TaskKind;
   /** An annual event. The stored date is always its original civil date. */
   anniversary?: AnniversaryCalendar | null;
+  anniversaryKind?: AnniversaryKind | null;
+  /** Local calendar days before an annual event. Older timed events use [0]. */
+  reminderDays?: ReminderDay[] | null;
   title: string;
   list: string; // 'inbox' or TaskList.id
   section: string | null;

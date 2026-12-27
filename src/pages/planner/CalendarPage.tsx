@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, Heart, Menu, Plus } from "lucide-react";
-import { projectAnniversaries } from "@/lib/anniversaries";
+import { AnniversaryIcon, anniversaryPastel } from "@/components/planner/AnniversaryIcon";
+import { anniversaryLabel, projectAnniversaries } from "@/lib/anniversaries";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
@@ -315,7 +316,7 @@ export function CalendarPage() {
             className="touch-target hidden md:inline-flex"
             onClick={() => setDialog({ kind: "anniversaries", date: ui.calDate })}
           >
-            <Heart className="size-4" />纪念日
+            <Heart className="size-4" />生日与纪念日
           </Button>
           <Button
             variant="outline"
@@ -434,7 +435,8 @@ function DraggableMonthChip({
       onClick={onSelect}
       className={cn(
         "relative flex items-center gap-1 h-[20px] px-1.5 text-[11.5px] text-left text-foreground truncate transition-shadow",
-        task.anniversary ? "pastel-blush cursor-pointer" : `drag-handle pastel-${listPastel}`,
+        task.anniversary ? anniversaryPastel(task.anniversaryKind) : `drag-handle pastel-${listPastel}`,
+        task.anniversary && "cursor-pointer",
         multi
           ? cn(
               isStart && "rounded-l-[4px]",
@@ -448,7 +450,7 @@ function DraggableMonthChip({
         isDragging && "opacity-35"
       )}
     >
-      {task.anniversary ? <Heart aria-label="纪念日" className="size-3 shrink-0" />
+      {task.anniversary ? <AnniversaryIcon kind={task.anniversaryKind} className="size-3" />
         : task.kind === "event" && <Bell aria-label="事件" className="size-3 shrink-0" />}
       {task.time && (
         <span className="hidden sm:inline opacity-70 tabular-nums shrink-0">
@@ -628,7 +630,7 @@ function MonthAgenda({
           <p className="text-[13px] text-muted-foreground" aria-live="polite">{selectedLunar?.full}</p>
           <Button type="button" size="sm" variant="ghost" className="touch-target shrink-0 gap-1 px-2 md:hidden"
             aria-haspopup="dialog" onClick={() => setDialog({ kind: "anniversaries", date })}>
-            <Heart className="size-4" />纪念日
+            <Heart className="size-4" />生日与纪念日
           </Button>
         </div>
       )}
@@ -758,7 +760,7 @@ function MonthGrid({
                   <LunarLabel value={lu} className="text-[11.5px] leading-[15px] max-[350px]:text-[10.5px]" />
                   <span aria-hidden="true" className="flex h-2 items-center gap-[3px]">
                     {dayTasks.slice(0, 3).map((task) => task.anniversary ? (
-                      <Heart key={task.id} className="size-2 fill-current text-[var(--pri-3)]" />
+                      <AnniversaryIcon key={task.id} kind={task.anniversaryKind} className="size-2.5 stroke-[2.5]" />
                     ) : isIgnoredTask(task) ? (
                       <span key={task.id} className="h-0.5 w-1.5 rounded-full bg-[var(--pri-2)]" />
                     ) : (
@@ -865,13 +867,13 @@ function DroppableAllDayCell({
             onClick={() => onSelect(t.id)}
             className={cn(
               "h-[20px] shrink-0 px-1.5 rounded-[4px] text-[11.5px] text-left truncate text-foreground cursor-pointer",
-              t.anniversary ? "pastel-blush" : `pastel-${list.pastel}`,
+              t.anniversary ? anniversaryPastel(t.anniversaryKind) : `pastel-${list.pastel}`,
               selId === t.id && "ic-selected font-semibold",
               t.done && "opacity-45",
               mark.decoration
             )}
           >
-            {t.anniversary ? <Heart aria-label="纪念日" className="mr-1 inline size-3" />
+            {t.anniversary ? <AnniversaryIcon kind={t.anniversaryKind} className="mr-1 inline size-3" />
               : t.kind === "event" && <Bell aria-label="事件" className="mr-1 inline size-3" />}
             {t.title || "未命名任务"}
           </button>
@@ -1452,7 +1454,7 @@ function CalendarTaskList({
                 task.done && "text-muted-foreground"
               )}
             >
-              {task.anniversary ? <Heart className="ml-3 mr-1 size-5 shrink-0 text-[var(--pri-3)]" />
+              {task.anniversary ? <AnniversaryIcon kind={task.anniversaryKind} className="ml-3 mr-1 size-5" />
                 : isEvent && <Bell className="ml-3 mr-1 size-5 shrink-0 text-primary" />}
               {showDate ? (
                 <span className="flex w-[64px] shrink-0 flex-col items-center text-[13px] font-semibold tabular-nums">
@@ -1474,7 +1476,7 @@ function CalendarTaskList({
                   {title}
                 </span>
                 <span className="text-[12.5px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-                  {task.anniversary ? `纪念日 · 每年${task.anniversary === "lunar" ? "农历" : "公历"}`
+                  {task.anniversary ? `${anniversaryLabel(task.anniversaryKind)} · 每年${task.anniversary === "lunar" ? "农历" : "公历"}`
                     : <>{isEvent && "事件 · "}{list.name}{task.section && ` · ${task.section}`}</>}
                   {!isEvent && !showDate && !multi && ` · ${when}`}
                   {multi && (showDate ? ` · 至${mdLabel(task.endDate!)}` : ` · ${when}`)}

@@ -8,7 +8,9 @@ from alembic import command
 from sqlmodel import Session, create_engine
 
 from app.db import build_alembic_config
+from app.models import PlannerTask
 from app.routers.invite import menu_recipes
+from app.services import serialize_task
 from tests.conftest import bootstrap_owner, make_client
 
 
@@ -29,6 +31,29 @@ def test_existing_recipes_follow_guest_menu_defaults_after_upgrade(tmp_path: Pat
         assert db.execute("SELECT count(*) FROM recipes WHERE idea IS NULL").fetchone() == (2,)
     with Session(create_engine(url)) as session:
         assert [r.id for r in menu_recipes(session)] == ["dish"]
+
+
+def test_anniversary_upgrade_preserves_type_and_reminder_opt_in(tmp_path: Path):
+    path = tmp_path / "theo.db"
+    url = f"sqlite:///{path}"
+    command.upgrade(build_alembic_config(url), "0011")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO users (id,username,role,password_salt,password_hash,planner_initialized,created_at,updated_at) "
+            "VALUES ('owner','test','owner','','',1,'2026-01-01','2026-01-01')"
+        )
+        db.executemany(
+            "INSERT INTO planner_tasks (user_id,id,list_id,title,notes,duration_min,priority,done,tags,subtasks,"
+            "sort_order,created_at,updated_at,kind,anniversary,start_date,start_time) "
+            "VALUES ('owner',?,'inbox','妈妈生日','',60,0,0,'[]','[]',0,'2026-01-01','2026-01-01','event','lunar','1970-05-07',?)",
+            [("silent", None), ("timed", "12:30")],
+        )
+    command.upgrade(build_alembic_config(url), "head")
+    with Session(create_engine(url)) as session:
+        for key, time, days in [("silent", None, []), ("timed", "12:30", [0])]:
+            task = serialize_task(session.get(PlannerTask, ("owner", key)))
+            assert task["anniversaryKind"] == "anniversary" and task["anniversary"] == "lunar"
+            assert task["date"] == "1970-05-07" and task["time"] == time and task["reminderDays"] == days
 
 
 def test_habit_upgrade_preserves_existing_days(tmp_path: Path):

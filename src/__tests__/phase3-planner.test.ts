@@ -210,6 +210,21 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     expect(calendarMonthDate(anchor, 2026, 12)).toBe("2027-01-31");
   });
 
+  it("preserves legacy anniversaries and can undo a birthday edit after a snapshot refresh", () => {
+    const { tasks, lists, habits } = seedHydratedPlanner();
+    const store = usePlannerStore.getState();
+    const original: Task = { ...tasks[0], title: "妈妈生日", kind: "event", anniversary: "lunar" };
+    const refresh = (task: Task) => store.hydrateFromSnapshot({
+      plannerInitialized: true, plannerLists: lists, plannerTasks: [structuredClone(task)], plannerHabits: habits,
+    });
+    refresh(original);
+    expect(store.taskOf(original.id)).toMatchObject({ anniversaryKind: "anniversary", reminderDays: [0] });
+    store.updateTask(original.id, { anniversaryKind: "birthday", reminderDays: [1, 7] }, { withUndo: true });
+    refresh(store.taskOf(original.id)!);
+    expect(store.undoLast()).toBe(true);
+    expect(store.taskOf(original.id)).toMatchObject({ ...original, anniversaryKind: "anniversary", reminderDays: [0] });
+  });
+
   it("reschedules timed and multi-day tasks without changing completed items or losing undo", () => {
     const { td } = seedHydratedPlanner();
     const store = usePlannerStore.getState();

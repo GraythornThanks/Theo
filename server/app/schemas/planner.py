@@ -40,6 +40,8 @@ class TaskPayload(BaseModel):
 
     kind: Literal["todo", "event"] = "todo"
     anniversary: Literal["solar", "lunar"] | None = None
+    anniversaryKind: Literal["anniversary", "birthday"] | None = None
+    reminderDays: List[Literal[0, 1, 7]] | None = None
     id: str | None = None
     title: str = ""
     list: str | None = None
@@ -117,6 +119,8 @@ class TaskPatchRequest(BaseModel):
 
     kind: Literal["todo", "event"] | None = None
     anniversary: Literal["solar", "lunar"] | None = None
+    anniversaryKind: Literal["anniversary", "birthday"] | None = None
+    reminderDays: List[Literal[0, 1, 7]] | None = None
     ifCurrent: dict[str, Any] | None = None
     title: str | None = None
     list: str | None = None

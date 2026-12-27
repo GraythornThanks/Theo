@@ -56,8 +56,11 @@ def _normalize_task(
     elif previous_dates != (task.start_date, task.end_date):
         task.carryover_ignored = False
 
-    if task.kind != "event":
+    if task.kind != "event" or not task.anniversary:
         task.anniversary = None
+        task.anniversary_kind = None
+        task.reminder_days = None
+    if task.kind != "event":
         return
     try:
         day = task.start_date or ""
@@ -72,6 +75,11 @@ def _normalize_task(
             raise HTTPException(status_code=422, detail="纪念日需要名称和单个日期")
         if task.anniversary == "lunar" and not "1901-01-01" <= day <= "2100-12-31":
             raise HTTPException(status_code=422, detail="农历纪念日支持 1901 至 2100 年")
+        task.anniversary_kind = task.anniversary_kind or "anniversary"
+        if task.reminder_days == []:
+            task.start_time = None
+        # An older client can enable a same-day reminder with just a time.
+        task.reminder_days = sorted(set(task.reminder_days or [0])) if task.start_time else None
     task.done = False
     task.done_at = None
 
@@ -91,6 +99,10 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
             existing.kind = body.kind
         if "anniversary" in body.model_fields_set:
             existing.anniversary = body.anniversary
+        if "anniversaryKind" in body.model_fields_set:
+            existing.anniversary_kind = body.anniversaryKind
+        if "reminderDays" in body.model_fields_set:
+            existing.reminder_days = body.reminderDays
         existing.title = body.title
         existing.list_id = body.resolved_list_id()
         existing.section = body.section
@@ -115,6 +127,8 @@ def _upsert_task_record(session: Session, user_id: str, task_id: str, body: Task
         user_id=user_id,
         kind=body.kind,
         anniversary=body.anniversary,
+        anniversary_kind=body.anniversaryKind,
+        reminder_days=body.reminderDays,
         id=task_id,
         list_id=body.resolved_list_id(),
         section=body.section,
@@ -385,6 +399,10 @@ def patch_task(
         rec.kind = body.kind
     if "anniversary" in fields:
         rec.anniversary = body.anniversary
+    if "anniversaryKind" in fields:
+        rec.anniversary_kind = body.anniversaryKind
+    if "reminderDays" in fields:
+        rec.reminder_days = body.reminderDays
     if "title" in fields and body.title is not None:
         rec.title = body.title
     if "list" in fields or "listId" in fields:

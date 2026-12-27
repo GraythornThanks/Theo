@@ -167,7 +167,7 @@ function CalendarEntryDialog({ initial }: { initial: CalendarEntryDialogState })
             {!initial.quick && (
               <Button type="button" variant="ghost" size="sm" className="touch-target mr-auto gap-1 self-center px-1"
                 onClick={() => setDialog({ kind: "anniversaries", date: date || today, draft: { title, notes, time: chosenTime || null } })}>
-                <Heart className="size-4" />纪念日
+                <Heart className="size-4" /><span><span className="max-[380px]:hidden">生日与</span>纪念日</span>
               </Button>
             )}
             <Button type="button" variant="ghost" className="touch-target" onClick={() => setDialog(null)}>

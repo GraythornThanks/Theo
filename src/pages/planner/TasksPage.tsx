@@ -11,7 +11,6 @@ import {
   FileText,
   Flag,
   GanttChart,
-  Heart,
   Kanban,
   List as ListIcon,
   ListChecks,
@@ -22,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnniversaryIcon } from "@/components/planner/AnniversaryIcon";
 import { projectAnniversaries } from "@/lib/anniversaries";
 import { TaskDateButton } from "@/components/planner/TaskDateButton";
 import { useNoticeStatus } from "@/components/planner/PlannerNotices";
@@ -156,7 +156,7 @@ function DraggableTaskRow({
         listeners={listeners}
         className="touch-target opacity-55 group-hover:opacity-100 focus-visible:opacity-100"
       />}
-      {task.anniversary ? <Heart aria-label="纪念日" className="mx-1 size-5 shrink-0 text-[var(--pri-3)]" />
+      {task.anniversary ? <AnniversaryIcon kind={task.anniversaryKind} className="mx-1 size-5" />
         : task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         className="touch-target"
         checked={task.done}
@@ -343,7 +343,7 @@ function DraggableKanbanCard({
         isDragging && "opacity-40"
       )}
     >
-      {task.anniversary ? <Heart aria-label="纪念日" className="size-4 shrink-0 text-[var(--pri-3)]" />
+      {task.anniversary ? <AnniversaryIcon kind={task.anniversaryKind} className="size-4" />
         : task.kind === "event" ? <EventIcon onSelect={onSelect} /> : <TaskCheckbox
         size="sm"
         checked={task.done}

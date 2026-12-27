@@ -31,6 +31,8 @@ class PlannerTask(SQLModel, table=True):
     list_id: str = Field(default="inbox")
     kind: str = Field(default="todo")
     anniversary: str | None = Field(default=None)
+    anniversary_kind: str | None = Field(default=None)
+    reminder_days: list[int] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     section: str | None = Field(default=None)
     title: str
     notes: str = Field(default="")

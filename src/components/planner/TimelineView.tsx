@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDroppable } from "@dnd-kit/core";
-import { Bell, ChevronDown, ExternalLink, Filter, Heart, Plus } from "lucide-react";
-import { projectAnniversaries } from "@/lib/anniversaries";
+import { Bell, ChevronDown, ExternalLink, Filter, Plus } from "lucide-react";
+import { AnniversaryIcon, anniversaryPastel } from "@/components/planner/AnniversaryIcon";
+import { anniversaryLabel, projectAnniversaries } from "@/lib/anniversaries";
 import { cn } from "@/lib/utils";
 import { usePlannerStore } from "@/stores/plannerStore";
 import {
@@ -370,7 +371,7 @@ function DroppableTimelineLane({
                 aria-current={selected ? "true" : undefined}
                 aria-label={`${t.title || "未命名任务"}，${mdLabel(t.date!)}${
                   bounds.liveSpan > 1 ? ` 起共 ${bounds.liveSpan} 天` : ""
-                }${t.anniversary ? "，纪念日" : "，按 Alt+左右方向键移动日期"}`}
+                }${t.anniversary ? `，${anniversaryLabel(t.anniversaryKind)}` : "，按 Alt+左右方向键移动日期"}`}
                 onPointerDown={t.anniversary ? undefined : (e) => onStartBarPointerDown(e, "move", t)}
                 onClick={t.anniversary ? () => onSelectTask(t.id) : undefined}
                 onKeyDown={(e) => {
@@ -386,7 +387,8 @@ function DroppableTimelineLane({
                 className={cn(
                   "group absolute z-[6] flex items-center h-[calc(var(--tl-row)-6px)] border text-foreground transition-shadow cursor-grab active:cursor-grabbing touch-pan-y",
                   "max-sm:overflow-clip sm:px-2.5",
-                  t.anniversary ? "pastel-blush cursor-pointer active:cursor-pointer" : `pastel-${lane.pastel}`,
+                  t.anniversary ? anniversaryPastel(t.anniversaryKind) : `pastel-${lane.pastel}`,
+                  t.anniversary && "cursor-pointer active:cursor-pointer",
                   bar.clippedLeft ? "rounded-l-[2px]" : "rounded-l-[6px]",
                   bar.clippedRight ? "rounded-r-[2px]" : "rounded-r-[6px]",
                   selected &&
@@ -421,7 +423,7 @@ function DroppableTimelineLane({
                     "--tl-end": bounds.startCol + bounds.colSpan,
                   } as React.CSSProperties}
                 >
-                  {t.anniversary ? <Heart className="size-3.5 shrink-0" />
+                  {t.anniversary ? <AnniversaryIcon kind={t.anniversaryKind} className="size-3.5" />
                     : t.kind === "event" ? <Bell aria-label="事件" className="size-3.5 shrink-0" /> : <TaskCheckbox
                     size="sm"
                     checked={t.done}

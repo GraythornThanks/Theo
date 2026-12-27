@@ -41,6 +41,44 @@ describe("Planner notices", () => {
     expect(notices[1].id).toBe("flight:2028-01-26");
   });
 
+  it("schedules each selected local day across years and does not backfill missed offsets", () => {
+    const record: Task = { ...flight, title: "小林", anniversary: "solar", anniversaryKind: "birthday",
+      date: "2000-01-01", reminderDays: [0, 1, 7] };
+    const notices = plannerNotices([record]);
+    expect(notices).toHaveLength(6);
+    expect(new Set(notices.map((n) => n.id))).toHaveLength(6);
+    expect(notices.slice(0, 3).map((n) => n.at)).toEqual(
+      ["2026-12-25", "2026-12-31", "2027-01-01"].map((d) => new Date(d + "T09:30:00").getTime())
+    );
+    expect(notices[0].title).toContain("还有 7 天");
+    expect(notices[0].title).toContain("27 岁");
+    expect(notices[0].body).toContain("生日 · 2027-01-01");
+    expect(notices[3].title).toContain("28 岁");
+    expect(plannerNotices([record], "2026-12-27")).toEqual(notices.slice(1));
+    expect(plannerNotices([{ ...record, reminderDays: [] }])).toEqual([]);
+    expect(plannerNotices([{ ...record, time: null }])).toEqual([]);
+  });
+
+  it("reschedules lunar reminders independently and cancels all pending offsets when disabled", async () => {
+    const record: Task = { ...flight, title: "相识", anniversary: "lunar", date: "2025-01-29", reminderDays: [1, 7] };
+    await syncNativeNotices(plannerNotices([record]));
+    const alarms = native.schedule.mock.calls[0][0].notifications;
+    expect(alarms).toHaveLength(4);
+    expect(alarms[0].schedule.at).toEqual(new Date("2027-01-30T09:30:00"));
+    expect(alarms[1].schedule.at).toEqual(new Date("2027-02-05T09:30:00"));
+    native.getPending.mockResolvedValue({ notifications: [kitchen, ...alarms] });
+    await syncNativeNotices(plannerNotices([{ ...record, reminderDays: [1] }]));
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    expect(native.cancel).toHaveBeenCalledWith({ notifications: [{ id: alarms[0].id }, { id: alarms[2].id }] });
+    native.getPending.mockResolvedValue({ notifications: [kitchen, alarms[1], alarms[3]] });
+    await syncNativeNotices(plannerNotices([{ ...record, reminderDays: [1], time: "08:10" }]));
+    const updated = native.schedule.mock.calls[1][0].notifications;
+    expect(updated[0].schedule.at).toEqual(new Date("2027-02-05T08:10:00"));
+    native.getPending.mockResolvedValue({ notifications: [kitchen, ...updated] });
+    await syncNativeNotices(plannerNotices([{ ...record, time: null }]));
+    expect(native.cancel).toHaveBeenLastCalledWith({ notifications: [{ id: updated[0].id }, { id: updated[1].id }] });
+  });
+
   it("orders notices by local time, fires once and stops on page cleanup", () => {
     const notices = plannerNotices([
       flight, { ...flight, id: "todo", kind: "todo" },

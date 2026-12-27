@@ -252,7 +252,7 @@ export function CalendarSidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         <Button type="button" variant="outline" className="touch-target mt-3" onClick={() => {
           setMobileDrawerOpen(false);
           setDialog({ kind: "anniversaries", date: ui.calDate });
-        }}><Heart className="size-4" />纪念日</Button>
+        }}><Heart className="size-4" />生日与纪念日</Button>
       )}
       {/* Pending / Unscheduled Draggable Pool */}
       <div className="flex items-center justify-between pt-5 pb-1 px-1">

@@ -141,6 +141,31 @@ def test_anniversary_roundtrip_and_legacy_updates(tmp_path: Path):
         assert client.patch(path, headers=headers, json={"kind": "todo"}).json()["task"]["anniversary"] is None
 
 
+def test_birthday_reminders_roundtrip_and_legacy_edits(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        headers, _ = bootstrap_owner(client)
+        path = "/api/planner/tasks/annual"
+        event = {"title": "妈妈", "kind": "event", "date": "1996-01-01", "time": "08:15", "anniversary": "solar"}
+        original = client.put(path, headers=headers, json=event).json()["task"]
+        assert original["anniversaryKind"] == "anniversary" and original["reminderDays"] == [0]
+        for bad in ({"anniversaryKind": "holiday"}, {"reminderDays": [-1]}, {"reminderDays": [0, 3]}):
+            assert client.patch(path, headers=headers, json=bad).status_code == 422
+        changes = {"anniversaryKind": "birthday", "reminderDays": [7, 1, 7]}
+        edited = client.patch(path, headers=headers, json=changes).json()["task"]
+        assert edited["reminderDays"] == [1, 7] and edited["anniversaryKind"] == "birthday"
+        client.put(path, headers=headers, json={**event, "time": "10:30"}).raise_for_status()
+        saved = client.get("/api/space/snapshot", headers=headers).json()["plannerTasks"]
+        restored = client.post("/api/planner/tasks/bulk", headers=headers, json={"mode": "replace", "tasks": saved})
+        task = restored.json()["tasks"][0]
+        assert task["anniversaryKind"] == "birthday" and task["reminderDays"] == [1, 7] and task["time"] == "10:30"
+        off = client.patch(path, headers=headers, json={"reminderDays": []}).json()["task"]
+        assert off["time"] is None and off["reminderDays"] == []
+        on = client.patch(path, headers=headers, json={"time": "07:00"}).json()["task"]
+        assert on["reminderDays"] == [0]
+        ordinary = client.patch(path, headers=headers, json={"anniversary": None}).json()["task"]
+        assert ordinary["anniversaryKind"] is None and ordinary["reminderDays"] is None
+
+
 def test_carryover_ignore_applies_only_to_the_original_todo_schedule(tmp_path: Path):
     with make_client(tmp_path, seed_demo=False) as client:
         headers, _ = bootstrap_owner(client)
