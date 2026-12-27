@@ -97,8 +97,10 @@ export function RecipeDetailPage() {
   const prepBatches = batches.filter((b) => !isSeasoningBatch(b));
   const seasoningBatches = batches.filter(isSeasoningBatch);
 
+  // Keep the absolutely positioned sr-only step labels inside this scroller
+  // so long recipes don't also make the document scroll.
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-32">
+    <div className="relative h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-32">
       <div className="max-w-5xl mx-auto">
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2 -mx-1 mb-3">
