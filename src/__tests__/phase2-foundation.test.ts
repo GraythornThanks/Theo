@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiRepository } from "@/adapters/apiRepository";
 import { normalizeServerOrigin, storage } from "@/adapters/storage";
 import { AppRoutes } from "@/App";
+import { recipeForm } from "@/core/kitchen/recipeForm";
 import { useAuthStore } from "@/stores/authStore";
 import { useKitchenStore } from "@/stores/kitchenStore";
 import { usePlannerStore } from "@/stores/plannerStore";
@@ -74,6 +75,27 @@ describe("Phase 2 storage adapter", () => {
     expect(prefs.mobileFace).toBe("kitchen");
     expect(prefs.lastKitchenPath).toBe("/events");
     expect(storage.getUiPrefs().lastPlannerPath).toBe("/tasks");
+  });
+
+  it("keeps unfinished recipes separate by server, user and recipe, including the current new draft", async () => {
+    const owner = { id: "alice", username: "alice", role: "owner" } as const;
+    storage.setAuthUser(owner);
+    const drafts = storage.recipeEdits("https://kitchen.test");
+    const edit = { id: "soup", form: { ...recipeForm(), rawMemo: "待整理" }, base: null };
+    await drafts.save(edit, true);
+    await drafts.save({ ...edit, id: "other" }, false);
+    expect(await drafts.read()).toEqual(edit);
+    expect(await drafts.read("soup")).toEqual(edit);
+    expect(await storage.recipeEdits("https://other.test").read("soup")).toBeNull();
+    storage.setAuthUser({ ...owner, id: "bob" });
+    expect(await storage.recipeEdits("https://kitchen.test").read()).toBeNull();
+    expect(await storage.recipeEdits("https://kitchen.test").read("soup")).toBeNull();
+    storage.setAuthUser(owner);
+    await drafts.remove("other");
+    expect(await drafts.read()).toEqual(edit);
+    await drafts.remove(edit.id);
+    expect(await drafts.read()).toBeNull();
+    expect(await drafts.read("soup")).toBeNull();
   });
 
   it("persists async snapshot and sync queue via fallback store", async () => {

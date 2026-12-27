@@ -7,6 +7,10 @@ import { INITIAL_RECIPE_TAGS, normalizeIngredient } from "@/core/kitchen/dict/in
 import type { Recipe, SpaceSnapshotPayload } from "@/types/kitchen";
 import { toast } from "./toastStore";
 
+export function recipeEdits() {
+  return storage.recipeEdits(apiRepository.resolveServerOrigin());
+}
+
 export function matchesSelectedTags(recipeTags: string[], selectedTags: string[]): boolean {
   if (selectedTags.length === 0) return true;
   return selectedTags.every((tag) => recipeTags.includes(tag));
@@ -264,11 +268,14 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
       isDraft: false,
       updatedAt: new Date().toISOString(),
     };
+    const edits = recipeEdits();
     await get().upsertRecipe(updated);
+    await edits.remove(id);
     return true;
   },
 
   removeRecipe: async (id) => {
+    void recipeEdits().remove(id);
     const next = get().recipes.filter((r) => r.id !== id);
     set({ recipes: next });
     void patchKitchenCacheRecipes(next, get().managedTags);

@@ -4,6 +4,7 @@ import {
   Check,
   Dices,
   EyeOff,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -283,7 +284,7 @@ export function RecipesPage() {
               </p>
               <p className="text-[13px] text-muted-foreground mt-1.5 mb-4 max-w-xs">
                 {statusFilter === "draft"
-                  ? "新建菜谱时只填菜名，就会自动先存成草稿。"
+                  ? "填好菜名就会出现在这里。还没填菜名的内容，点「新建」可在本机继续写。"
                   : recipes.length === 0
                     ? "点击右上角「新建」记下第一道拿手菜，或直接粘贴菜谱文本自动拆解。"
                     : "换个分类，或者清空搜索词再试试。"}
@@ -311,7 +312,6 @@ export function RecipesPage() {
               {visibleRecipes.map((r) => {
                 const bowls = countPrepBowls(r.ingredientBowls || []);
                 const isOrdered = orderedSet.has(r.id);
-                const canOrder = !r.isDraft;
                 const coverSrc = r.coverImage;
 
                 return (
@@ -360,6 +360,7 @@ export function RecipesPage() {
 
                       <div className="mt-1.5 text-[12px] text-muted-foreground truncate tabular-nums">
                         {r.steps.length} 步
+                        {r.isDraft && bowls > 0 && <span className="ml-2">{bowls} 碗</span>}
                         {r.tags.length > 0 && (
                           <span className="ml-2">{r.tags.slice(0, 3).join(" · ")}</span>
                         )}
@@ -367,33 +368,46 @@ export function RecipesPage() {
                     </div>
 
                     <div className="absolute left-3.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 pointer-events-none">
-                      <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
-                        {bowls > 0 ? (
-                          <BowlGlyphs count={bowls} className="text-primary" />
-                        ) : (
-                          <span>只用调料</span>
-                        )}
-                      </span>
-                      {canOrder && (
-                        <button
+                      {r.isDraft ? (
+                        <Button
                           type="button"
-                          onClick={() => void handleQuickOrder(r.id, r.title)}
-                          aria-pressed={isOrdered}
-                          aria-label={isOrdered ? `从聚餐移出 ${r.title}` : `点 ${r.title}`}
-                          className={cn(
-                            "card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
-                            isOrdered
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground",
-                          )}
+                          variant="secondary"
+                          size="sm"
+                          className="card-action pointer-events-auto w-full"
+                          onClick={() => navigate(`/recipes/${r.id}/edit`)}
                         >
-                          {isOrdered ? (
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                          <span>{isOrdered ? "已点" : "点菜"}</span>
-                        </button>
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          继续编辑
+                        </Button>
+                      ) : (
+                        <>
+                          <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
+                            {bowls > 0 ? (
+                              <BowlGlyphs count={bowls} className="text-primary" />
+                            ) : (
+                              <span>只用调料</span>
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickOrder(r.id, r.title)}
+                            aria-pressed={isOrdered}
+                            aria-label={isOrdered ? `从聚餐移出 ${r.title}` : `点 ${r.title}`}
+                            className={cn(
+                              "card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
+                              isOrdered
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground",
+                            )}
+                          >
+                            {isOrdered ? (
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>{isOrdered ? "已点" : "点菜"}</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   </article>

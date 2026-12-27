@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { DragEndEvent } from "@dnd-kit/core";
 import {
@@ -23,6 +23,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  emptyBatch, emptyStep, isBlankRecipeForm, recipeFields, recipeForm,
+  type RecipeEdit, type RecipeForm, type StepDraft,
+} from "@/core/kitchen/recipeForm";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { apiRepository } from "@/adapters/apiRepository";
 import { compressImageFile, compressImageToBlob } from "@/adapters/device";
 import {
@@ -41,42 +48,11 @@ import {
   parseRecipeText,
 } from "@/core/kitchen/parser";
 import { cn } from "@/lib/utils";
-import { useRecipeStore } from "@/stores/recipeStore";
+import { recipeEdits, useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
-import {
-  STEP_HEAT_OPTIONS,
-  type IngredientBowl,
-  type Recipe,
-  type RecipeStep,
-  type SpiceLevel,
-} from "@/types/kitchen";
+import { STEP_HEAT_OPTIONS, type Recipe } from "@/types/kitchen";
 
 const BATCH_NAME_PRESETS = ["腌肉", "料汁", "粉浆", "香料", "调料"] as const;
-
-interface StepDraft extends Pick<RecipeStep, "imageFileId" | "inlineIngredients"> {
-  uid: string;
-  text: string;
-  heat: string;
-  timerSeconds: number | "";
-  showHeatOptions: boolean;
-  showTimerOptions: boolean;
-}
-
-const emptyBatch = (): BatchDraft => ({
-  uid: makeUid("batch"),
-  name: "",
-  showPresets: false,
-  items: [{ uid: makeUid("item"), text: "" }],
-});
-
-const emptyStep = (): StepDraft => ({
-  uid: makeUid("step"),
-  text: "",
-  heat: "",
-  timerSeconds: "",
-  showHeatOptions: false,
-  showTimerOptions: false,
-});
 
 function formatTimerHint(sec: number | ""): string {
   const n = Number(sec);
@@ -536,19 +512,41 @@ function SortableStepCard({
 export function RecipeEditPage() {
   const { id } = useParams();
   const [reload, setReload] = useState(0);
+  const [edits] = useState(recipeEdits);
+  const [recovery, setRecovery] = useState<{ key: string; edit: RecipeEdit | null }>();
+  const key = `${id || "new"}-${reload}`;
+  useEffect(() => {
+    let cancelled = false;
+    void edits.read(id).then(edit => {
+      if (!cancelled) setRecovery({ key, edit });
+    });
+    return () => { cancelled = true; };
+  }, [edits, id, key]);
+
   const loaded = useRecipeStore((s) => s.loaded);
-  const found = useRecipeStore((s) => (id ? s.recipes.some((r) => r.id === id) : true));
-  if (id && !found && !loaded) {
+  const found = useRecipeStore((s) => s.recipes.some((r) => r.id === id));
+  if ((id && !found && !loaded) || (typeof window !== "undefined" && recovery?.key !== key)) {
     return (
       <div className="h-full flex items-center justify-center py-24 text-[13.5px] text-muted-foreground">
         正在打开菜谱…
       </div>
     );
   }
-  return <RecipeEditor key={`${id || "new"}-${reload}`} reload={() => setReload(n => n + 1)} />;
+  return (
+    <RecipeEditor
+      key={key}
+      edits={edits}
+      restored={recovery?.edit ?? null}
+      reload={() => setReload(n => n + 1)}
+    />
+  );
 }
 
-function RecipeEditor({ reload }: { reload: () => void }) {
+function RecipeEditor({ edits, restored, reload }: {
+  edits: ReturnType<typeof recipeEdits>;
+  restored: RecipeEdit | null;
+  reload: () => void;
+}) {
   const { id } = useParams();
   const navigate = useNavigate();
   const recipes = useRecipeStore((s) => s.recipes);
@@ -556,73 +554,49 @@ function RecipeEditor({ reload }: { reload: () => void }) {
   const upsertRecipe = useRecipeStore((s) => s.upsertRecipe);
   const addManagedTag = useRecipeStore((s) => s.addManagedTag);
 
-  const existing = useMemo(() => (id ? recipes.find((r) => r.id === id) : undefined), [id, recipes]);
-  // Retain fields that aren't editable here when saving a change such as spice level.
+  const [editingId] = useState(() => id ?? restored?.id ?? makeUid("private"));
+  const existing = recipes.find((r) => r.id === editingId);
   const { baseServings, cookMinutes, sortOrder, idea } = existing ?? {};
   const originalIngredients = useRef(existing?.ingredients);
+  const [initial] = useState(() => recipeForm(existing));
+  const [form, setForm] = useState(restored?.form ?? initial);
+  const { title, coverImage, isSignature, showOnMenu, spiceLevel, selectedTags, note,
+    batchCards, stepCards, rawMemo, quickTagInput } = form;
+  const update = (patch: Partial<RecipeForm>) => setForm(prev => ({ ...prev, ...patch }));
+  const setBatchCards = (change: (cards: BatchDraft[]) => BatchDraft[]) =>
+    setForm(prev => ({ ...prev, batchCards: change(prev.batchCards) }));
+  const setStepCards = (change: (cards: StepDraft[]) => StepDraft[]) =>
+    setForm(prev => ({ ...prev, stepCards: change(prev.stepCards) }));
 
-  const [editingId, setEditingId] = useState(existing?.id || "");
-  const [editBase, setEditBase] = useState(() => apiRepository.recipeVersion(editingId));
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [showPasteDrawer, setShowPasteDrawer] = useState(Boolean(rawMemo));
+  const [showTagDropdown, setShowTagDropdown] = useState(Boolean(quickTagInput));
+  const [confirmClear, setConfirmClear] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fields = useMemo(() => recipeFields(form), [form]);
+  const snap = useMemo(() => JSON.stringify(fields), [fields]);
+  const closed = useRef(false);
+  const pendingSave = useRef<(() => void) | null>(null);
+
+  // The server can acknowledge our own save after we leave. On reopening, either
+  // that result or the original editable fields are safe to resume against.
+  const [remoteAtOpen] = useState(() => existing ? JSON.stringify(recipeFields(initial)) : null);
+  const [changedWhileAway, setChangedWhileAway] = useState(() => Boolean(
+    restored && remoteAtOpen !== snap && remoteAtOpen !== restored.base,
+  ));
+  const lastSnapRef = useRef(changedWhileAway
+    ? (restored?.base === undefined ? snap : restored.base)
+    : remoteAtOpen);
   const remoteVersion = apiRepository.recipeVersion(editingId);
+  const [editBase, setEditBase] = useState(remoteVersion);
   const staleEdit = useCallback(() => {
     const version = apiRepository.recipeVersion(editingId);
     return editBase !== version && (!version || !apiRepository.isOwnVersion(editingId, version));
   }, [editingId, editBase]);
-  const conflict = staleEdit();
+  const conflict = changedWhileAway || staleEdit();
   useEffect(() => {
     if (!conflict && remoteVersion) setEditBase(remoteVersion);
   }, [conflict, remoteVersion]);
-  const [title, setTitle] = useState(existing?.title || "");
-  const [coverImage, setCoverImage] = useState(existing?.coverImage || "");
-  const [uploadingCover, setUploadingCover] = useState(false);
-  const [isSignature, setIsSignature] = useState(Boolean(existing?.isSignature));
-  const [showOnMenu, setShowOnMenu] = useState<boolean | null>(existing?.showOnMenu ?? null);
-  const [spiceLevel, setSpiceLevel] = useState<SpiceLevel | null>(existing?.spiceLevel ?? null);
-  const [isDraftFlag, setIsDraftFlag] = useState(existing ? Boolean(existing.isDraft) : true);
-  const [selectedTags, setSelectedTags] = useState<string[]>(existing?.tags || []);
-  const [note, setNote] = useState(existing?.note || existing?.pinnedTip || "");
-
-  const [batchCards, setBatchCards] = useState<BatchDraft[]>(() => {
-    if (existing?.ingredientBowls && existing.ingredientBowls.length > 0) {
-      return existing.ingredientBowls.map((b) => ({
-        uid: b.id || makeUid("batch"),
-        name: /^(?:碗|材料)\s*\d+$/.test(b.name) ? "" : b.name,
-        showPresets: false,
-        items:
-          b.items.length > 0
-            ? b.items.map((text) => ({ uid: makeUid("item"), text }))
-            : [{ uid: makeUid("item"), text: "" }],
-      }));
-    }
-    return [emptyBatch()];
-  });
-
-  const [stepCards, setStepCards] = useState<StepDraft[]>(() => {
-    if (existing?.steps && existing.steps.length > 0) {
-      return existing.steps.map((s) => ({
-        uid: makeUid("step"),
-        imageFileId: s.imageFileId,
-        inlineIngredients: s.inlineIngredients,
-        text: s.text,
-        heat: s.heat || "",
-        timerSeconds: s.timerSeconds ?? "",
-        showHeatOptions: false,
-        showTimerOptions: false,
-      }));
-    }
-    return [emptyStep()];
-  });
-
-  const [showPasteDrawer, setShowPasteDrawer] = useState(false);
-  const [rawMemo, setRawMemo] = useState("");
-  const [showTagDropdown, setShowTagDropdown] = useState(false);
-  const [quickTagInput, setQuickTagInput] = useState("");
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const hydratedRef = useRef(false);
-  const lastSnapRef = useRef("");
-  const pendingSave = useRef<(() => void) | null>(null);
-  useEffect(() => () => { pendingSave.current?.(); }, []);
 
   const bowls = useMemo(() => {
     let number = 0;
@@ -650,122 +624,81 @@ function RecipeEditor({ reload }: { reload: () => void }) {
     [batchCards],
   );
 
-  const collectParts = useCallback(() => {
-    let bowlSeq = 0;
-    const validBatches: IngredientBowl[] = batchCards
-      .map((b) => ({
-        id: b.uid,
-        rawName: b.name.trim(),
-        items: b.items.map((i) => i.text.trim()).filter(Boolean),
-      }))
-      .filter((b) => b.items.length > 0)
-      .map((b) => {
-        if (b.rawName === "调料") {
-          return { id: b.id, name: "调料", items: b.items };
-        }
-        bowlSeq += 1;
-        return { id: b.id, name: b.rawName || `碗 ${bowlSeq}`, items: b.items };
-      });
-
-    const validSteps: RecipeStep[] = stepCards
-      .map((s) => ({
-        imageFileId: s.imageFileId,
-        inlineIngredients: s.inlineIngredients,
-        text: s.text.trim(),
-        heat: s.heat.trim() || undefined,
-        timerSeconds: Number(s.timerSeconds) > 0 ? Number(s.timerSeconds) : undefined,
-      }))
-      .filter((s) => Boolean(s.text))
-      .map((s, idx) => ({ stepNo: idx + 1, ...s }));
-
-    return { validBatches, validSteps };
-  }, [batchCards, stepCards]);
-
-  // Debounced 800ms auto-save as draft
-  useEffect(() => {
-    const { validBatches, validSteps } = collectParts();
-    const trimmedTitle = title.trim();
-    const snap = JSON.stringify({
-      title: trimmedTitle,
-      coverImage,
-      isSignature,
-      showOnMenu,
-      spiceLevel,
-      isDraftFlag,
-      selectedTags,
-      note: note.trim(),
-      validBatches,
-      validSteps,
-    });
-
-    if (!hydratedRef.current) {
-      hydratedRef.current = true;
-      lastSnapRef.current = snap;
-      return;
-    }
-    pendingSave.current = null;
-    if (conflict || snap === lastSnapRef.current || !trimmedTitle) return;
-
-    const save = () => {
-      pendingSave.current = null;
-      if (staleEdit()) return;
-      const targetId = editingId || `private-${Date.now()}`;
-      if (!editingId) setEditingId(targetId);
-      const draftRecipe: Recipe = {
-        id: targetId,
-        title: trimmedTitle,
-        coverImage: coverImage || undefined,
-        isPublicDemo: false,
-        isDraft: isDraftFlag || undefined,
-        idea,
-        isSignature,
-        showOnMenu,
-        spiceLevel,
-        baseServings,
-        cookMinutes,
-        sortOrder,
-        tags: [...selectedTags],
-        ingredientBowls: validBatches,
-        ingredients: deriveIngredientsFromBowls(validBatches, originalIngredients.current),
-        steps: validSteps,
-        note: note.trim() || undefined,
-        updatedAt: new Date().toISOString(),
-      };
-      lastSnapRef.current = snap;
-      void upsertRecipe(draftRecipe);
-    };
-    // Returning to the inbox immediately after typing must not lose the last edit.
-    if (idea && isDraftFlag) pendingSave.current = save;
-    const handle = window.setTimeout(save, 800);
-
-    return () => window.clearTimeout(handle);
-  }, [
-    title,
-    coverImage,
-    isSignature,
-    showOnMenu,
-    spiceLevel,
+  const buildRecipe = useCallback((): Recipe => ({
+    ...fields,
+    id: editingId,
+    isPublicDemo: false,
+    idea,
     baseServings,
     cookMinutes,
     sortOrder,
-    isDraftFlag,
-    idea,
-    selectedTags,
-    note,
-    collectParts,
-    editingId,
-    conflict,
-    staleEdit,
-    upsertRecipe,
-  ]);
+    ingredients: deriveIngredientsFromBowls(fields.ingredientBowls, originalIngredients.current),
+    updatedAt: new Date().toISOString(),
+  }), [fields, editingId, idea, baseServings, cookMinutes, sortOrder]);
+
+  // Persist raw inputs independently of the debounced, normalized server write.
+  useLayoutEffect(() => {
+    if (closed.current || form === initial) return;
+    if (!existing && !conflict && isBlankRecipeForm(form)) {
+      void edits.remove(editingId);
+      return;
+    }
+    const base = lastSnapRef.current;
+    void edits.save({ id: editingId, form, base: base === snap ? undefined : base }, !id);
+  }, [edits, editingId, form, initial, conflict, id, existing, snap]);
+
+  useEffect(() => {
+    const flush = () => {
+      edits.flush();
+      pendingSave.current?.();
+    };
+    const onVisibility = () => { if (document.hidden) flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
+  }, [edits]);
+
+  useEffect(() => {
+    pendingSave.current = null;
+    if (closed.current || conflict || snap === lastSnapRef.current || !fields.title) return;
+    const save = () => {
+      if (pendingSave.current !== save) return;
+      pendingSave.current = null;
+      if (closed.current || staleEdit() || edits.scope !== recipeEdits().scope) return;
+      lastSnapRef.current = snap;
+      void upsertRecipe(buildRecipe());
+    };
+    pendingSave.current = save;
+    const handle = window.setTimeout(save, 800);
+    return () => window.clearTimeout(handle);
+  }, [fields.title, snap, conflict, staleEdit, edits, buildRecipe, upsertRecipe]);
+
+  const discardLocal = () => {
+    closed.current = true;
+    pendingSave.current = null;
+    void edits.remove(editingId);
+  };
+
+  const startAnother = () => {
+    if (!fields.title && !existing) {
+      setConfirmClear(true);
+      return;
+    }
+    pendingSave.current?.();
+    edits.detach(editingId);
+    reload();
+  };
 
   const commitPendingQuickTag = async (): Promise<string[]> => {
     const clean = quickTagInput.trim().slice(0, 16);
     if (!clean || clean === "全部" || clean === "招牌") return selectedTags;
     await addManagedTag(clean);
     const nextTags = selectedTags.includes(clean) ? selectedTags : [...selectedTags, clean];
-    setSelectedTags(nextTags);
-    setQuickTagInput("");
+    update({ selectedTags: nextTags, quickTagInput: "" });
     return nextTags;
   };
 
@@ -780,29 +713,12 @@ function RecipeEditor({ reload }: { reload: () => void }) {
       return;
     }
     const parsed = parseRecipeText(rawMemo);
-    if (parsed.title) setTitle(parsed.title);
-    if (parsed.ingredientBowls.length > 0) {
-      setBatchCards(
-        parsed.ingredientBowls.map((b) => ({
-          uid: makeUid("batch"),
-          name: /^(?:碗|材料)\s*\d+$/.test(b.name) ? "" : b.name,
-          showPresets: false,
-          items: b.items.map((text) => ({ uid: makeUid("item"), text })),
-        })),
-      );
-    }
-    if (parsed.steps.length > 0) {
-      setStepCards(
-        parsed.steps.map((s) => ({
-          uid: makeUid("step"),
-          text: s.text,
-          heat: s.heat || "",
-          timerSeconds: s.timerSeconds ?? "",
-          showHeatOptions: false,
-          showTimerOptions: false,
-        })),
-      );
-    }
+    const parsedForm = recipeForm({ id: editingId, tags: selectedTags, ...parsed });
+    update({
+      title: parsed.title || title,
+      batchCards: parsed.ingredientBowls.length ? parsedForm.batchCards : batchCards,
+      stepCards: parsed.steps.length ? parsedForm.stepCards : stepCards,
+    });
     setShowPasteDrawer(false);
     toast(
       `已拆解出 ${parsed.ingredientBowls.length} 组用料与 ${parsed.steps.length} 步`,
@@ -818,7 +734,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
       try {
         const res = await apiRepository.uploadMediaFile(blob, "cover.jpg");
         if (res.ok && res.url) {
-          setCoverImage(res.url);
+          update({ coverImage: res.url });
           toast("成品配图已上传", "success");
           return;
         }
@@ -826,7 +742,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
         // Offline fallback: inline compressed DataURL
       }
       const dataUrl = await compressImageFile(file);
-      setCoverImage(dataUrl);
+      update({ coverImage: dataUrl });
       toast("配图已本地压缩暂存", "success");
     } catch {
       toast("图片读取失败", "error");
@@ -858,49 +774,26 @@ function RecipeEditor({ reload }: { reload: () => void }) {
 
   const handleSaveFinish = async () => {
     const finalTags = await commitPendingQuickTag();
-    if (staleEdit()) return;
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
+    if (closed.current || conflict || staleEdit() || edits.scope !== recipeEdits().scope) return;
+    if (!fields.title) {
       toast("请先填写菜谱名称", "error");
       return;
     }
-    const { validBatches, validSteps } = collectParts();
-    if (validSteps.length === 0) {
+    if (fields.steps.length === 0) {
       toast("请至少填写 1 步做法", "error");
       return;
     }
 
-    const targetId = editingId || `private-${Date.now()}`;
-    const finalRecipe: Recipe = {
-      id: targetId,
-      title: trimmedTitle,
-      coverImage: coverImage || undefined,
-      isPublicDemo: false,
-      isDraft: false,
-      idea,
-      isSignature,
-      showOnMenu,
-      spiceLevel,
-      baseServings,
-      cookMinutes,
-      sortOrder,
-      tags: finalTags,
-      ingredientBowls: validBatches,
-      ingredients: deriveIngredientsFromBowls(validBatches, originalIngredients.current),
-      steps: validSteps,
-      note: note.trim() || undefined,
-      updatedAt: new Date().toISOString(),
-    };
-
     pendingSave.current = null;
-    setIsDraftFlag(false);
-    await upsertRecipe(finalRecipe);
-    if (idea && isDraftFlag) {
+    closed.current = true;
+    await upsertRecipe({ ...buildRecipe(), tags: finalTags, isDraft: false });
+    await edits.remove(editingId);
+    if (idea && form.isDraft) {
       useRecipeStore.getState().clearFilters();
       useRecipeStore.getState().setStatusFilter("completed");
     }
     toast("菜谱已保存", "success");
-    navigate(`/recipes/${targetId}`, { replace: true });
+    navigate(`/recipes/${editingId}`, { replace: true });
   };
 
   return (
@@ -909,18 +802,20 @@ function RecipeEditor({ reload }: { reload: () => void }) {
         {conflict && (
           <div role="alert" className="ic-card sticky top-0 z-30 mb-3 p-3 text-sm">
             <p className="mt-0 mb-2">
-              其他设备已{remoteVersion ? "修改" : "删除"}此菜谱。已暂停自动保存，当前输入仍在这里。
+              {existing ? "这道菜谱已有其他改动。" : "云端已找不到这道菜谱。"}已暂停自动保存，当前输入仍在这里。
             </p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => {
-                if (!remoteVersion) navigate("/recipes", { replace: true });
+                discardLocal();
+                if (!existing) navigate("/recipes", { replace: true });
                 else if (!id) navigate(`/recipes/${editingId}/edit`, { replace: true });
                 else reload();
-              }}>{remoteVersion ? "使用云端版本" : "放弃并返回"}</Button>
+              }}>{existing ? "使用云端版本" : "放弃并返回"}</Button>
               <Button size="sm" onClick={() => {
-                lastSnapRef.current = "";
+                lastSnapRef.current = existing ? JSON.stringify(recipeFields(recipeForm(existing))) : null;
+                setChangedWhileAway(false);
                 setEditBase(remoteVersion);
-              }}>{remoteVersion ? "用本机内容覆盖" : "恢复本机内容"}</Button>
+              }}>{existing ? "用本机内容覆盖" : "恢复本机内容"}</Button>
             </div>
           </div>
         )}
@@ -949,8 +844,31 @@ function RecipeEditor({ reload }: { reload: () => void }) {
         </div>
 
         <div className="mb-4">
-          <ScreenTitle bold={existing ? "编辑" : "新建"} light="菜谱" />
+          <ScreenTitle bold={id ? "编辑" : "新建"} light="菜谱" />
         </div>
+
+        {restored && !conflict && (
+          <div className="flex items-center justify-between gap-2 mb-4 rounded-[8px] bg-[var(--pastel-mint)] px-3 py-2">
+            <span role="status" className="text-[13px] font-medium">已恢复上次编辑</span>
+            {!id && (
+              <Button type="button" size="sm" variant="outline" onClick={startAnother}>
+                {fields.title || existing ? "另建一份" : "清空重写"}
+              </Button>
+            )}
+          </div>
+        )}
+        <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>清空未命名菜谱？</DialogTitle>
+              <DialogDescription>这份内容只保存在本机，清空后无法恢复。</DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" onClick={() => setConfirmClear(false)}>继续编辑</Button>
+              <Button variant="destructive" onClick={() => { discardLocal(); reload(); }}>清空重写</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Paste Text Parser Drawer */}
         {showPasteDrawer && (
@@ -963,7 +881,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
             </p>
             <textarea
               value={rawMemo}
-              onChange={(e) => setRawMemo(e.target.value)}
+              onChange={(e) => update({ rawMemo: e.target.value })}
               rows={6}
               placeholder="粘贴完整菜谱文本"
               aria-label="菜谱原文"
@@ -983,7 +901,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => update({ title: e.target.value })}
               placeholder="菜谱名称"
               aria-label="菜谱名称"
               className="flex-1 min-w-0 h-12 rounded-[8px] bg-card border border-border px-3.5 text-[17px] font-semibold text-foreground placeholder:text-muted-foreground shadow-[var(--shadow-card)] focus:outline-none focus:border-primary"
@@ -992,7 +910,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
               type="button"
               variant="outline"
               size="icon"
-              onClick={() => setIsSignature((v) => !v)}
+              onClick={() => update({ isSignature: !isSignature })}
               aria-label={isSignature ? "取消招牌" : "设为招牌"}
               aria-pressed={isSignature}
               className={cn(
@@ -1031,7 +949,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
                 </Button>
                 <button
                   type="button"
-                  onClick={() => setCoverImage("")}
+                  onClick={() => update({ coverImage: "" })}
                   aria-label="移除配图"
                   className="grid place-items-center w-8 h-8 rounded-[6px] bg-black/70 text-white hover:bg-black/85 cursor-pointer"
                 >
@@ -1098,9 +1016,9 @@ function RecipeEditor({ reload }: { reload: () => void }) {
                         type="button"
                         aria-pressed={active}
                         onClick={() =>
-                          setSelectedTags((prev) =>
-                            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-                          )
+                          update({
+                            selectedTags: active ? selectedTags.filter(t => t !== tag) : [...selectedTags, tag],
+                          })
                         }
                         className={cn(
                           "inline-flex items-center gap-1 h-8 px-2.5 rounded-[6px] text-[13px] font-medium cursor-pointer transition-colors",
@@ -1120,7 +1038,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
                   <input
                     type="text"
                     value={quickTagInput}
-                    onChange={(e) => setQuickTagInput(e.target.value)}
+                    onChange={(e) => update({ quickTagInput: e.target.value })}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                         e.preventDefault();
@@ -1146,12 +1064,12 @@ function RecipeEditor({ reload }: { reload: () => void }) {
             )}
           </div>
 
-          <RecipeMenuSwitch recipe={{ title, tags: selectedTags, showOnMenu }} onChange={setShowOnMenu} />
-          <SpicePicker value={spiceLevel} onChange={setSpiceLevel} />
+          <RecipeMenuSwitch recipe={{ title, tags: selectedTags, showOnMenu }} onChange={showOnMenu => update({ showOnMenu })} />
+          <SpicePicker value={spiceLevel} onChange={spiceLevel => update({ spiceLevel })} />
 
           <textarea
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => update({ note: e.target.value })}
             rows={2}
             placeholder="心得备注（选填）"
             aria-label="心得备注"
@@ -1257,7 +1175,7 @@ function RecipeEditor({ reload }: { reload: () => void }) {
       <div data-recipe-actions className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-3">
           <span className="text-[12px] text-muted-foreground">
-            {conflict ? "自动保存已暂停，请选择版本" : "输入菜名后 0.8 秒自动保存草稿"}
+            {conflict ? "自动保存已暂停，请选择版本" : fields.title ? "编辑时自动保存" : "未填菜名时仅在本机暂存"}
           </span>
           <Button
             type="button"

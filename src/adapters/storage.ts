@@ -1,6 +1,7 @@
 import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
 import { syncSystemBars } from "./device";
 import type { AccountUser, AuthType, UserRole } from "@/types/auth";
+import type { RecipeEdit } from "@/core/kitchen/recipeForm";
 import type { KitchenSnapshotCache } from "@/types/kitchen";
 import type {
   CalendarView,
@@ -361,6 +362,58 @@ export const storage = {
 
   setSyncQueue(items: PendingMutation[]): Promise<void> {
     return asyncSet(IDB_STORAGE_KEYS.SYNC_QUEUE, items);
+  },
+
+  // A new recipe and its entry in the draft box share the same local form.
+  recipeEdits(server: string) {
+    const user = storage.getAuthUser()?.id;
+    const prefix = `theo:recipe-edit:v1:${JSON.stringify([server, user])}`;
+    const current = `${prefix}:new`;
+    const key = (id: string) => `${prefix}:id:${id}`;
+    let writing: RecipeEdit | undefined;
+    const detach = (id: string) => {
+      if (syncGet(current) === id) syncRemove(current);
+    };
+    return {
+      scope: prefix,
+      async read(id?: string) {
+        const target = id ?? syncGet(current);
+        if (!target || !user) return null;
+        const pending = syncGet(key(target));
+        if (pending) {
+          try {
+            const edit: RecipeEdit = JSON.parse(pending);
+            if (edit?.id === target && edit.form) return edit;
+          } catch {
+            // The last committed form is still available in IndexedDB.
+          }
+          syncRemove(key(target));
+        }
+        const edit = await asyncGet<RecipeEdit>(key(target));
+        return edit?.id === target && edit.form ? edit : null;
+      },
+      async save(edit: RecipeEdit, fromNew: boolean) {
+        if (!user) return;
+        if (fromNew && syncGet(current) !== edit.id) syncSet(current, edit.id);
+        writing = edit;
+        await asyncSet(key(edit.id), edit);
+        if (writing === edit) {
+          writing = undefined;
+          syncRemove(key(edit.id));
+        }
+      },
+      // A closing WebView may not finish its last IndexedDB transaction.
+      flush() {
+        if (writing) syncSet(key(writing.id), JSON.stringify(writing));
+      },
+      detach,
+      remove(id: string) {
+        detach(id);
+        if (writing?.id === id) writing = undefined;
+        syncRemove(key(id));
+        return asyncDel(key(id));
+      },
+    };
   },
 
   async clearCachedSnapshots(): Promise<void> {
