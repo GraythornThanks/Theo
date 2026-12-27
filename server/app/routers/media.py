@@ -5,6 +5,7 @@ import binascii
 import hashlib
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -36,6 +37,30 @@ def _detect_image_ext(raw: bytes) -> str | None:
     if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
         return "webp"
     return None
+
+
+def store_image(raw: bytes, ext: str, settings: Settings) -> str:
+    filename = f"{hashlib.sha256(raw).hexdigest()}.{ext}"
+    target = settings.resolved_media_dir / filename
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+            tmp.write(raw)
+        Path(tmp.name).replace(target)
+    return filename
+
+
+def store_note_image(image: str, settings: Settings) -> str:
+    if image.startswith("/api/media/"):
+        return image
+    try:
+        raw = base64.b64decode(image.split(",", 1)[1], validate=True)
+    except (binascii.Error, IndexError):
+        raise HTTPException(422, "图片数据无效") from None
+    ext = _detect_image_ext(raw)
+    if not ext or len(raw) > settings.max_media_bytes:
+        raise HTTPException(422, "无法保存这张图片")
+    return "/api/media/" + store_image(raw, ext, settings)
 
 
 @router.post("")
@@ -76,16 +101,7 @@ async def upload_media(
     if not ext:
         return JSONResponse(status_code=400, content={"ok": False, "message": "仅支持 JPEG、PNG 或 WebP 图片格式"})
 
-    digest = hashlib.sha256(raw).hexdigest()
-    filename = f"{digest}.{ext}"
-    media_dir: Path = settings.resolved_media_dir
-    media_dir.mkdir(parents=True, exist_ok=True)
-    target = media_dir / filename
-    if not target.exists():
-        tmp_path = media_dir / f".{filename}.tmp"
-        tmp_path.write_bytes(raw)
-        tmp_path.replace(target)
-
+    filename = store_image(raw, ext, settings)
     return JSONResponse(
         status_code=200,
         content={
@@ -93,7 +109,7 @@ async def upload_media(
             "filename": filename,
             "url": f"/api/media/{filename}",
             "sizeBytes": len(raw),
-            "sha256": digest,
+            "sha256": filename.split(".")[0],
         },
     )
 

@@ -1,3 +1,4 @@
+import type { QuickNote } from "@/types/notes";
 import type { ShoppingChange } from "@/core/kitchen/shoppingPlan";
 import type { ParsedBackupResult } from "@/core/kitchen/exporter";
 import {
@@ -53,6 +54,7 @@ type UnauthorizedHandler = () => void;
 
 interface EditConflict {
   key: string;
+  deleting?: boolean;
   label: string;
   current: Record<string, unknown> | null;
 }
@@ -86,7 +88,7 @@ async function resolveEditConflict(keepLocal: boolean): Promise<void> {
   if (keepLocal) {
     const body = queue[0].body as { ifCurrent?: Record<string, unknown> };
     const current = conflict.current;
-    const base = queue[0].textBase ?? body.ifCurrent;
+    const base = queue[0].textBase ?? body.ifCurrent ?? (conflict.key.startsWith("note:") ? { version: null } : undefined);
     const latest = current
       ? Object.fromEntries(Object.keys(base ?? {}).map(k => [k, current[k] ?? null]))
       : undefined;
@@ -336,7 +338,8 @@ export async function enqueueMutation(item: {
   }
   // Habit commands are ordered, including deletion, restore and bulk import.
   const habitWrite = item.key.startsWith(habitKey) || item.key === habitBulkKey;
-  const existingIdx = habitWrite || transfer ? -1 : taskWrite || listWrite
+  // Each note edit references the exact version created by the previous edit.
+  const existingIdx = item.key.startsWith("note:") || habitWrite || transfer ? -1 : taskWrite || listWrite
     ? queue.length - 1
     : queue.findIndex((entry, idx) => idx >= startIdx && entry.key === item.key);
   const nextEntry: PendingMutation = {
@@ -446,7 +449,10 @@ export function flushQueue(): Promise<void> {
               const body = current.body as Record<string, unknown>;
               editConflict = {
                 key: current.key,
-                label: String(body.title || body.standardName || err.currentTask?.title || "当前内容"),
+                deleting: current.method === "DELETE",
+                label: current.key.startsWith("note:")
+                  ? String(body.text || err.currentRecord?.text || "随手记").slice(0, 40)
+                  : String(body.title || body.standardName || err.currentTask?.title || "当前内容"),
                 current: err.currentTask ? { ...err.currentTask } : err.currentRecord ?? null,
               };
               syncStatus = "error";
@@ -805,6 +811,21 @@ export const apiRepository = {
     plannerHabits: Habit[];
   }> {
     return requestJson("/planner/reset-demo", { method: "POST" });
+  },
+
+  // Private notes
+  saveNote(note: QuickNote, previous?: QuickNote) {
+    return enqueueMutation({
+      key: "note:" + note.id, method: "PUT", path: "/notes/" + encodeURIComponent(note.id),
+      body: { ...note, ifCurrent: previous ? { version: previous.version } : undefined },
+    });
+  },
+
+  deleteNote(note: QuickNote) {
+    return enqueueMutation({
+      key: "note:" + note.id, method: "DELETE", path: "/notes/" + encodeURIComponent(note.id),
+      body: { ifCurrent: { version: note.version } },
+    });
   },
 
   // Recipes

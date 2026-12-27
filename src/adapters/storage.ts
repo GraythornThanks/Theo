@@ -1,3 +1,4 @@
+import type { NoteDraft, QuickNote } from "@/types/notes";
 import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
 import { syncSystemBars } from "./device";
 import type { AccountUser, AuthType, UserRole } from "@/types/auth";
@@ -25,6 +26,7 @@ export const SYNC_STORAGE_KEYS = {
 } as const;
 
 export const IDB_STORAGE_KEYS = {
+  NOTES: "theo:snapshot:notes",
   PLANNER_SNAPSHOT: "theo:snapshot:planner",
   KITCHEN_SNAPSHOT: "theo:snapshot:kitchen",
   SYNC_QUEUE: "theo:sync:queue",
@@ -339,6 +341,23 @@ export const storage = {
 
   // ── Async IndexedDB tier (snapshots + mutation queue) ────────────────────────
 
+  getNotes() {
+    return asyncGet<{ scope: string; notes: QuickNote[] }>(IDB_STORAGE_KEYS.NOTES);
+  },
+
+  setNotes(scope: string, notes: QuickNote[]) {
+    return asyncSet(IDB_STORAGE_KEYS.NOTES, { scope, notes });
+  },
+
+  getNoteDraft(scope: string) {
+    return asyncGet<NoteDraft>("theo:note-draft:" + scope);
+  },
+
+  setNoteDraft(scope: string, draft: NoteDraft | null) {
+    const key = "theo:note-draft:" + scope;
+    return draft ? asyncSet(key, draft) : asyncDel(key);
+  },
+
   getPlannerSnapshot(): Promise<PlannerSnapshotCache | null> {
     return asyncGet<PlannerSnapshotCache>(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT);
   },
@@ -418,6 +437,7 @@ export const storage = {
 
   async clearCachedSnapshots(): Promise<void> {
     await Promise.all([
+      asyncDel(IDB_STORAGE_KEYS.NOTES),
       asyncDel(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT),
       asyncDel(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT),
       asyncDel(IDB_STORAGE_KEYS.SYNC_QUEUE),

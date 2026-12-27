@@ -12,6 +12,7 @@ from .models import (
     FridgeItemRecord,
     KitchenSettingsRecord,
     MealEventRecord,
+    Note,
     PlannerHabit,
     PlannerList,
     PlannerTask,
@@ -20,6 +21,7 @@ from .models import (
     ShoppingItemRecord,
     User,
     UserSession,
+    space_revision,
 )
 from .security import (
     SESSION_TTL_DAYS,
@@ -243,6 +245,20 @@ def guard_edit(
         })
 
 
+def serialize_note(note: Note) -> dict[str, Any]:
+    return {
+        "id": note.id,
+        "text": note.text,
+        "images": note.images,
+        "tags": note.tags,
+        "pinned": note.pinned,
+        "item": note.item,
+        "createdAt": note.created_at,
+        "updatedAt": note.updated_at,
+        "version": note.version,
+    }
+
+
 def serialize_recipe(recipe: RecipeRecord) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "id": recipe.id,
@@ -343,7 +359,7 @@ def build_snapshot_payload(
 ) -> dict[str, Any]:
     # Read the cursor first. A concurrent commit during the snapshot can
     # cause another refresh, never an unseen change marked as already read.
-    revision = session.execute(text("SELECT value FROM space_revision")).scalar_one()
+    revision = session.execute(select(space_revision.c.value)).scalar_one()
     if since == revision:
         return {"unchanged": True, "revision": revision}
     user = session.get(User, auth.user_id)
@@ -395,6 +411,7 @@ def build_snapshot_payload(
         "role": auth.role,
         "user": auth.user_dict,
         "authType": auth.auth_type,
+        "notes": [serialize_note(n) for n in session.exec(select(Note).where(Note.user_id == auth.user_id))],
         # Planner domain (strictly scoped to auth.user_id)
         "plannerInitialized": bool(user.planner_initialized) if user else False,
         "plannerLists": [serialize_list(x) for x in planner_lists],

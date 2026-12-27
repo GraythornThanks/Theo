@@ -10,14 +10,16 @@ from sqlmodel import Session, select
 from ..config import Settings
 from ..deps import get_session, get_settings, require_auth
 from ..models import (
-    FridgeItemRecord, MealEventRecord, PlannerHabit, PlannerList, PlannerTask,
+    FridgeItemRecord, MealEventRecord, Note, PlannerHabit, PlannerList, PlannerTask,
     RecipeRecord, RecipeTagRecord, ShoppingItemRecord, User,
 )
 from ..schemas import (
     HabitPayload, KitchenSettingsPatchRequest, MealEventPayload, RecipePayload,
     TaskListPayload, TaskPayload,
 )
-from ..security import iso_now
+from ..schemas.note import NotePayload
+from ..security import generate_id, iso_now
+from .notes import save_note
 from ..seed import FRIDGE_ZONES, ensure_kitchen_settings
 from ..services import AuthContext, build_snapshot_payload, normalize_string_list
 from .events import _upsert_event_record
@@ -36,6 +38,7 @@ class PlannerBackup(BaseModel):
 
 class BackupImport(KitchenSettingsPatchRequest):
     planner: PlannerBackup | None = None
+    notes: list[NotePayload] = Field(default_factory=list)
     recipes: list[RecipePayload] = Field(default_factory=list)
     events: list[MealEventPayload] = Field(default_factory=list)
     updateExisting: bool = Field(default=False, strict=True)
@@ -99,6 +102,8 @@ def import_backup(
             counts["updated" if exists else "added"] += 1
             yield key, row, index
 
+    for key, row, _ in records(Note, body.notes, personal=True):
+        save_note(session, settings, auth.user_id, row.model_copy(update={"version": generate_id("note")}))
     for key, row, i in records(RecipeRecord, body.recipes):
         _upsert_recipe_record(session, key, row, i)
     for key, row, i in records(MealEventRecord, body.events):

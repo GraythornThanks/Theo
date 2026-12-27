@@ -72,7 +72,7 @@ export function TheoShell() {
 
   const showSidebar = plannerMod === "tasks" || plannerMod === "calendar";
 
-  // Global keyboard shortcuts (1-8 cross-domain + Planner shortcuts)
+  // Global keyboard shortcuts (1-9 cross-domain + Planner shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (dialog || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return;
@@ -97,6 +97,7 @@ export function TheoShell() {
         "6": "/events",
         "7": "/kitchen",
         "8": "/settings",
+        "9": "/notes",
       };
       if (routeShortcuts[k]) {
         e.preventDefault();
@@ -113,6 +114,7 @@ export function TheoShell() {
           return;
         }
         const q =
+          document.getElementById("quick-note") ||
           document.getElementById("rike-quick") ||
           document.getElementById("q-add-3");
         if (q) {
@@ -129,6 +131,8 @@ export function TheoShell() {
 
       if (k === "/") {
         e.preventDefault();
+        const noteSearch = document.getElementById("note-search");
+        if (noteSearch) return noteSearch.focus();
         if (plannerMod !== "tasks") navigate("/tasks");
         window.setTimeout(
           () => document.getElementById("rike-search")?.focus(),

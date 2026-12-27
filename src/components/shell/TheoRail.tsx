@@ -6,6 +6,7 @@ import {
   CheckSquare,
   ChefHat,
   LayoutGrid,
+  NotebookPen,
   RefreshCw,
   ShoppingBasket,
   SlidersHorizontal,
@@ -30,6 +31,8 @@ const PLANNER_NAV: NavItemDef[] = [
   { path: "/matrix", label: "四象限", shortcut: "3", domain: "planner" },
   { path: "/habits", label: "习惯", shortcut: "4", domain: "planner" },
 ];
+
+const NOTE_NAV: NavItemDef = { path: "/notes", label: "随手记", shortcut: "9", domain: "planner" };
 
 const KITCHEN_NAV: NavItemDef[] = [
   { path: "/recipes", label: "菜本", shortcut: "5", domain: "kitchen" },
@@ -107,6 +110,7 @@ function NavIcon({ path, active }: { path: string; active: boolean }) {
   if (path === "/calendar") return <LiveCalendarIcon active={active} />;
   if (path === "/matrix") return <LayoutGrid className={cls} strokeWidth={sw} />;
   if (path === "/habits") return <RefreshCw className={cls} strokeWidth={sw} />;
+  if (path === "/notes") return <NotebookPen className={cls} strokeWidth={sw} />;
   if (path === "/recipes") return <BookOpen className={cls} strokeWidth={sw} />;
   if (path === "/events") return <UtensilsCrossed className={cls} strokeWidth={sw} />;
   if (path === "/kitchen") return <ShoppingBasket className={cls} strokeWidth={sw} />;
@@ -219,7 +223,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         // Mobile fixed bottom bar
         "safe-bottom-bar fixed inset-x-0 bottom-0 flex-row items-center justify-around px-1.5 pt-1.5 shadow-[var(--shadow-bar)]",
         // Desktop 68px vertical left rail
-        "md:static md:inset-auto md:h-full md:w-[68px] md:flex-col md:justify-start md:gap-1 md:px-0 md:py-3.5 md:shadow-none md:border-r md:border-border"
+        "md:static md:overflow-y-auto md:[&>*]:shrink-0 md:inset-auto md:h-full md:w-[68px] md:flex-col md:justify-start md:gap-1 md:px-0 md:py-3.5 md:shadow-none md:border-r md:border-border"
       )}
     >
       {/* Desktop brand mark */}
@@ -233,9 +237,9 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         <img src="/icon.svg" alt="" width={36} height={36} />
       </button>
 
-      {/* Desktop 4 + 3 Rail */}
+      {/* Desktop Rail */}
       <div className="hidden md:flex flex-col items-center gap-1 w-full">
-        {PLANNER_NAV.map((item) => {
+        {[...PLANNER_NAV, NOTE_NAV].map((item) => {
           const active = isActive(item.path);
           return (
             <button
@@ -333,9 +337,9 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         <span className="text-[10.5px] leading-none">设置</span>
       </button>
 
-      {/* Mobile 4 + 1 Dual-Face Bottom Bar */}
+      {/* Mobile Dual-Face Bottom Bar */}
       <div className="flex md:hidden flex-1 flex-row items-center justify-around">
-        {mobileTabs.map((item) => {
+        {[...mobileTabs, NOTE_NAV].map((item) => {
           const active = isActive(item.path);
           const count = badgeFor(item.path);
           return (
@@ -345,7 +349,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               aria-current={active ? "page" : undefined}
               onClick={() => goTo(item.path)}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-[56px] px-1 py-1 transition-colors cursor-pointer",
+                "relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1 py-1 transition-colors cursor-pointer",
                 active
                   ? "text-primary font-semibold"
                   : "text-[var(--ic-tab-rest)] hover:text-foreground font-medium"
@@ -373,7 +377,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
           type="button"
           onClick={handleMobileFlip}
           aria-label={mobileFace === "planner" ? "切换到厨房" : "切换到日程"}
-          className="relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-[56px] px-1.5 py-1 bg-[var(--pastel-mint)] text-foreground font-semibold cursor-pointer active:opacity-85"
+          className="relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1.5 py-1 bg-[var(--pastel-mint)] text-foreground font-semibold cursor-pointer active:opacity-85"
         >
           {mobileFace === "planner" && kitchenActivityDot && (
             <span

@@ -11,6 +11,7 @@ import type {
 } from "@/types/auth";
 import type { SpaceSnapshotPayload } from "@/types/kitchen";
 import { useKitchenStore } from "./kitchenStore";
+import { useNoteStore } from "./noteStore";
 import { usePlannerStore } from "./plannerStore";
 import { useRecipeStore } from "./recipeStore";
 import { useTimerStore } from "./timerStore";
@@ -68,6 +69,7 @@ interface AuthStoreState {
 }
 
 function hydrateAllDomainStores(payload: SpaceSnapshotPayload): void {
+  useNoteStore.getState().hydrate(payload.user.id, payload.notes);
   usePlannerStore.getState().hydrateFromSnapshot({
     plannerInitialized: payload.plannerInitialized,
     plannerLists: payload.plannerLists,
@@ -109,6 +111,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       pendingMutations: 0,
       lastSyncError: null,
     });
+    useNoteStore.getState().resetStore();
     usePlannerStore.getState().resetStore();
     useRecipeStore.getState().resetStore();
     useKitchenStore.getState().resetStore();
@@ -198,6 +201,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         const session = await apiRepository.resolveSession();
         if (session.authenticated && session.role === "owner" && session.user?.role === "owner" && storage.getAuthToken()) {
           await Promise.all([
+            useNoteStore.getState().loadCached(session.user.id),
             usePlannerStore.getState().loadCached(),
             useKitchenStore.getState().loadCached(),
             apiRepository.hydrateQueueFromStorage(),

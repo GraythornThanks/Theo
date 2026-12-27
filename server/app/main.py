@@ -11,7 +11,7 @@ from sqlmodel import Session
 from .config import Settings
 from .db import create_db_engine, upgrade_db
 from .models import User
-from .routers import auth, events, health, invite, kitchen, media, planner, recipes, space
+from .routers import auth, events, health, invite, kitchen, media, notes, planner, recipes, space
 from .security import DownloadTicketStore, LoginRateLimiter, generate_id, hash_password, iso_now
 from .seed import ensure_kitchen_initialized, seed_planner_for_user
 from .services import needs_bootstrap
@@ -124,6 +124,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(space.router)
     app.include_router(media.router)
+    app.include_router(notes.router)
     app.include_router(planner.router)
     app.include_router(recipes.router)
     app.include_router(events.router)

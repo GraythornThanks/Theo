@@ -20,6 +20,8 @@ import { ToastHost } from "@/components/shell/ToastHost";
 import { TasksPage } from "@/pages/planner/TasksPage";
 import { CalendarPage } from "@/pages/planner/CalendarPage";
 import { MatrixPage } from "@/pages/planner/MatrixPage";
+import { NotesPage } from "@/pages/notes/NotesPage";
+import { ShareCapture } from "@/pages/notes/ShareCapture";
 import { HabitsPage } from "@/pages/planner/HabitsPage";
 import { RecipesPage } from "@/pages/kitchen/RecipesPage";
 import { RecipeDetailPage } from "@/pages/kitchen/RecipeDetailPage";
@@ -67,6 +69,7 @@ export function RequireAuth() {
 }
 
 const pageTitles: Record<string, string> = {
+  "/notes": "随手记",
   "/recipes": "私房菜本",
   "/recipes/new": "新建菜谱",
   "/tags": "菜谱分类",
@@ -128,6 +131,7 @@ export function AppRoutes() {
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/matrix" element={<MatrixPage />} />
           <Route path="/habits" element={<HabitsPage />} />
+          <Route path="/notes" element={<NotesPage />} />
           <Route path="/recipes" element={<RecipesPage />} />
           <Route path="/recipes/new" element={<RecipeEditPage />} />
           <Route path="/recipes/:id" element={<RecipeDetailPage />} />
@@ -224,6 +228,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     <PlannerNotices>
       {children}
       {authenticated && <SyncConflictDialog />}
+      {authenticated && <ShareCapture />}
     </PlannerNotices>
   );
 }

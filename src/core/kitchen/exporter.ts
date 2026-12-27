@@ -1,3 +1,4 @@
+import type { QuickNote } from "@/types/notes";
 import { deriveIngredientsFromBowls, legacyIngredientsToBowls } from "./parser";
 import { isPendingRecipe, readIdea } from "./recipeIdeas";
 import { SPICE_LABELS, SPICE_LEVELS } from "@/types/kitchen";
@@ -8,6 +9,7 @@ export interface TheoBackupBundle {
   app: "theo";
   version: 2;
   exportedAt: string;
+  notes?: QuickNote[];
   planner?: {
     lists: TaskList[];
     tasks: Task[];
@@ -43,6 +45,7 @@ export interface ParsedBackupResult {
   ok: boolean;
   message?: string;
   format?: "theo-v2" | "kitchen-v1" | "recipes-array" | "planner-v1";
+  notes?: QuickNote[];
   planner?: {
     lists: TaskList[];
     tasks: Task[];
@@ -121,6 +124,7 @@ export function formatRecipesToMarkdown(all: Recipe[]): string {
 }
 
 export function buildFullBackupJson(input: {
+  notes?: QuickNote[];
   planner?: {
     lists: TaskList[];
     tasks: Task[];
@@ -142,6 +146,7 @@ export function buildFullBackupJson(input: {
     app: "theo",
     version: 2,
     exportedAt: new Date().toISOString(),
+    ...(input.notes ? { notes: input.notes } : {}),
     ...(input.planner ? { planner: input.planner } : {}),
     kitchen: {
       recipes: input.recipes,
@@ -284,14 +289,19 @@ export function parseBackupPayload(rawText: string): ParsedBackupResult {
       ? sanitizeRecipes(kitchenRaw.recipes)
       : [];
 
-    if (!planner && validRecipes.length === 0 && !kitchenRaw) {
-      return { ok: false, message: "Theo 备份文件中没有有效的效率或厨房数据", recipes: [] };
+    if (obj.notes !== undefined && !Array.isArray(obj.notes)) {
+      return { ok: false, recipes: [], message: "随手记备份格式错误" };
+    }
+    const notes = obj.notes as QuickNote[] | undefined;
+    if (!notes?.length && !planner && validRecipes.length === 0 && !kitchenRaw) {
+      return { ok: false, message: "Theo 备份文件中没有可导入的记录", recipes: [] };
     }
 
     return {
       ok: true,
       format: "theo-v2",
       planner,
+      notes,
       recipes: validRecipes,
       tags: cleanStringArray(kitchenRaw?.tags),
       events: Array.isArray(kitchenRaw?.events) ? kitchenRaw.events : undefined,

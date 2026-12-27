@@ -60,6 +60,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import { useKitchenStore } from "@/stores/kitchenStore";
+import { useNoteStore } from "@/stores/noteStore";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
@@ -92,6 +93,7 @@ export function SettingsPage() {
   // Planner store
   const theme = usePlannerStore((s) => s.ui.theme);
   const setTheme = usePlannerStore((s) => s.setTheme);
+  const notes = useNoteStore((s) => s.notes);
   const plannerLists = usePlannerStore((s) => s.lists);
   const plannerTasks = usePlannerStore((s) => s.tasks);
   const plannerHabits = usePlannerStore((s) => s.habits);
@@ -214,6 +216,7 @@ export function SettingsPage() {
 
   const handleExportFullJson = () => {
     const json = buildFullBackupJson({
+      notes,
       planner: {
         lists: plannerLists,
         tasks: plannerTasks,
@@ -508,7 +511,7 @@ export function SettingsPage() {
           </h2>
           <p className="text-[12.5px] text-muted-foreground m-0 mb-3.5 tabular-nums">
             共 {recipes.length} 道菜谱 · {events.length} 场聚餐 · {fridgeItems.length} 项冰箱库存 ·{" "}
-            {plannerTasks.length} 条任务
+            {plannerTasks.length} 条任务 · {notes.length} 条随手记
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" disabled={exporting} onClick={handleExportFullJson}>

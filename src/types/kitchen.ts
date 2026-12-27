@@ -1,3 +1,4 @@
+import type { QuickNote } from "@/types/notes";
 import type { AccountUser, AuthType, UserRole } from "./auth";
 import type { Habit, Task, TaskList } from "./planner";
 
@@ -201,6 +202,7 @@ export interface KitchenSettings {
 
 export interface SpaceSnapshotPayload {
   revision?: number;
+  notes?: QuickNote[];
   ok: boolean;
   authenticated: boolean;
   role: UserRole;
