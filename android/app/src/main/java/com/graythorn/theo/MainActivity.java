@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle state) {
         registerPlugin(SystemBarsPlugin.class);
+        registerPlugin(OfflineUnlockPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(BackupExportPlugin.class);
         registerPlugin(NoteSharePlugin.class);

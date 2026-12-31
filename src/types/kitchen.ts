@@ -209,7 +209,7 @@ export interface SpaceSnapshotPayload {
   user: AccountUser;
   authType: AuthType;
   token?: string;
-  expiresAt?: string;
+  expiresAt?: string | null;
   needsBootstrap?: boolean;
   // Planner domain
   plannerInitialized: boolean;

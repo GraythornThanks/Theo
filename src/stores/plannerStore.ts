@@ -771,14 +771,8 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
       persistPlannerCache(get());
       if (isAuthed()) {
         if (isDraft) void apiRepository.upsertPlannerTask(next);
-        else if ("title" in change.after || "notes" in change.after) {
-          // Keep the original text for conflict checks across consecutive keystrokes.
-          const base = {
-            ...("title" in change.after ? { title: existing.title } : {}),
-            ...("notes" in change.after ? { notes: existing.notes } : {}),
-          };
-          void apiRepository.patchPlannerTask(id, change.after, undefined, base);
-        } else void apiRepository.patchPlannerTask(id, change.after);
+        // Guard just the edited fields, so changes to unrelated fields still merge.
+        else void apiRepository.patchPlannerTask(id, change.after, undefined, change.before);
       }
       if (options?.toastMsg) {
         get().announce(options.toastMsg);

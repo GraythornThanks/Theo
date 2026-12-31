@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   LogOut,
   Plus,
@@ -22,6 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { apiRepository, type DemoDataScope } from "@/adapters/apiRepository";
+import { deviceUnlock } from "@/adapters/offlineAccess";
+import { storage } from "@/adapters/storage";
+import { Switch } from "@/components/ui/switch";
 import { exportDocument } from "@/adapters/backupExport";
 import { copyText } from "@/adapters/device";
 import {
@@ -100,6 +104,7 @@ export function SettingsPage() {
   const hydrateFromSnapshot = useAuthStore((s) => s.hydrateFromSnapshot);
 
   // Auth store
+  const [offlineEnabled, setOfflineEnabled] = useState(storage.offlineEnabled);
   const user = useAuthStore((s) => s.user);
   const authType = useAuthStore((s) => s.authType);
   const serverOrigin = useAuthStore((s) => s.serverOrigin);
@@ -372,8 +377,7 @@ export function SettingsPage() {
   };
 
   const handleLogout = async () => {
-    await logout();
-    navigate("/login", { replace: true });
+    if (await logout()) navigate("/login", { replace: true });
   };
 
   const syncBadgeLabel =
@@ -563,6 +567,22 @@ export function SettingsPage() {
           </div>
 
           <div className="divide-y divide-border">
+            {deviceUnlock.available() && (
+              <div className="flex items-center gap-3 py-3">
+                <Fingerprint className="size-4 shrink-0 text-primary" />
+                <div className="flex-1 min-w-0">
+                  <label htmlFor="offline-unlock" className="text-sm font-semibold">离线解锁</label>
+                  <p className="text-xs text-muted-foreground mt-1 leading-5" id="offline-hint">
+                    上次联网验证后 7 天内，可用指纹或系统锁屏解锁。登录凭证提前到期时需重新登录。
+                  </p>
+                </div>
+                <Switch id="offline-unlock" aria-describedby="offline-hint" checked={offlineEnabled}
+                  onCheckedChange={enabled => {
+                    storage.setOfflineEnabled(enabled);
+                    setOfflineEnabled(enabled);
+                  }} />
+              </div>
+            )}
             <SettingsRow
               icon={<Server className="w-4 h-4 text-primary" />}
               title="后端服务器地址"
@@ -827,15 +847,19 @@ export function SettingsPage() {
             <DialogTitle>后端服务器地址</DialogTitle>
             <DialogDescription>
               Web 端留空即使用同源 /api；Android 客户端请填写后端完整地址（如
-              https://theo.example.com）。
+              https://theo.example.com）。更换服务器后需重新登录。
             </DialogDescription>
           </DialogHeader>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await setServerOrigin(originDraft);
-              setModal(null);
-              toast("服务器地址已更新", "success");
+              try {
+                await setServerOrigin(originDraft);
+                setModal(null);
+                if (!useAuthStore.getState().lastSyncError) toast("服务器地址已更新", "success");
+              } catch (err) {
+                toast(err instanceof Error ? err.message : "更改地址失败", "error");
+              }
             }}
             className="flex flex-col gap-3"
           >

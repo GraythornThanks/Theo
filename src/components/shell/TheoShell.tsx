@@ -1,7 +1,8 @@
 import React, { useEffect } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, RefreshCw, WifiOff } from "lucide-react";
+import { useAuthStore } from "@/stores/authStore";
 import { cn } from "@/lib/utils";
 import { shiftCalendarDate, usePlannerStore } from "@/stores/plannerStore";
 import { todayISO } from "@/lib/dates";
@@ -20,6 +21,23 @@ import { DetailPanel } from "@/components/shell/DetailPanel";
 import { PlannerDialogs } from "@/components/shell/PlannerDialogs";
 import { isKitchenSubFlowRoute, TheoRail } from "./TheoRail";
 import { GlobalTimerBar } from "./GlobalTimerBar";
+
+function OfflineBar() {
+  const offline = useAuthStore(s => s.offlineSession || s.syncStatus === "offline");
+  const pending = useAuthStore(s => s.pendingMutations);
+  const refresh = useAuthStore(s => s.refreshSnapshot);
+  if (!offline) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 bg-[var(--pastel-mint)] pl-4 pr-2 text-xs text-foreground">
+      <WifiOff size={15} aria-hidden="true" />
+      <span role="status" className="flex-1">离线模式 · {pending ? `${pending} 项待同步` : "正在使用本机数据"}</span>
+      <button type="button" className="inline-flex h-9 items-center gap-1 px-2 font-semibold"
+        onClick={() => void refresh("已恢复同步")}>
+        <RefreshCw size={13} />重试
+      </button>
+    </div>
+  );
+}
 
 // Keep focus inside a newly opened sheet without activating the first control
 // or raising the mobile keyboard. Tab still reaches the first control.
@@ -210,13 +228,14 @@ export function TheoShell() {
         {/* Primary Content Area */}
         <main
           className={cn(
-            "flex-1 min-w-0 min-h-0 overflow-hidden md:pb-0",
+            "flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden md:pb-0",
             isKitchenSubFlowRoute(location.pathname)
               ? "pb-0"
               : "pb-[calc(64px+env(safe-area-inset-bottom,0px))]",
           )}
         >
-          <Outlet />
+          <OfflineBar />
+          <div className="min-h-0 flex-1 overflow-hidden"><Outlet /></div>
         </main>
 
         {/* Desktop Inline Detail Column (>1180px) */}

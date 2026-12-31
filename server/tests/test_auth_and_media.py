@@ -24,6 +24,9 @@ def test_auth_rate_limit_password_change_tokens_and_download_ticket(tmp_path: Pa
         assert login2.status_code == 200
         second_headers = {"Authorization": f"Bearer {login2.json()['token']}"}
 
+        for endpoint in ("/api/auth/session", "/api/space/snapshot"):
+            assert client.get(endpoint, headers=second_headers).json()["expiresAt"] == login2.json()["expiresAt"]
+
         # Change password revokes other sessions while keeping current session alive
         chg = client.put(
             "/api/auth/password",
@@ -48,6 +51,10 @@ def test_auth_rate_limit_password_change_tokens_and_download_ticket(tmp_path: Pa
         tok_login = client.post("/api/auth/login", json={"accessToken": raw_tok})
         assert tok_login.status_code == 200
         assert tok_login.json()["authType"] == "api_token"
+
+        assert tok_login.json()["expiresAt"] == tok_res.json()["tokenInfo"]["expiresAt"]
+        token_headers = {"Authorization": f"Bearer {raw_tok}"}
+        assert client.get("/api/auth/session", headers=token_headers).json()["expiresAt"] == tok_login.json()["expiresAt"]
 
         # Revoke API token immediately invalidates it
         rev = client.delete(f"/api/auth/tokens/{tok_id}", headers=owner_headers)

@@ -5,6 +5,9 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Fingerprint,
+  RefreshCw,
+  WifiOff,
   KeyRound,
   Lock,
   Server,
@@ -32,7 +35,12 @@ export function LoginPage() {
   const login = useAuthStore((s) => s.login);
   const loginByToken = useAuthStore((s) => s.loginByToken);
   const setServerOrigin = useAuthStore((s) => s.setServerOrigin);
-  const probeBootstrap = useAuthStore((s) => s.probeBootstrap);
+  const retry = useAuthStore(s => s.initApp);
+  const unlock = useAuthStore(s => s.unlockOffline);
+  const offlineAt = useAuthStore(s => s.offlineAvailableAt);
+  const syncError = useAuthStore(s => s.lastSyncError);
+  const unreachable = useAuthStore(s => s.syncStatus === "offline");
+  const [unlockError, setUnlockError] = useState("");
 
   const [mode, setMode] = useState<LoginMode>("password");
   const [setupKey, setSetupKey] = useState("");
@@ -67,10 +75,11 @@ export function LoginPage() {
   }, [activeOrigin]);
 
   useEffect(() => {
-    if (!authenticated) {
-      void probeBootstrap();
-    }
-  }, [authenticated, probeBootstrap]);
+    if (!unreachable || authenticated || loading || savingOrigin) return;
+    const reconnect = () => void retry();
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
+  }, [unreachable, authenticated, loading, savingOrigin, retry]);
 
   if (authenticated) {
     return <Navigate to={fromPath} replace />;
@@ -134,10 +143,13 @@ export function LoginPage() {
     try {
       const saved = await setServerOrigin(origin === defaultOrigin ? "" : origin);
       setOriginDraft(saved || defaultOrigin);
+      if (useAuthStore.getState().lastSyncError) return;
       toast({
         message: saved ? `服务器地址已设为 ${saved}` : "已恢复默认服务器",
         tone: "success",
       });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "无法保存服务器地址", "error");
     } finally {
       setSavingOrigin(false);
     }
@@ -165,6 +177,33 @@ export function LoginPage() {
             </p>
           )}
         </div>
+
+        {(syncError || offlineAt || unlockError) && (
+          <section className="ic-card p-4 space-y-3" aria-label="连接状态">
+            {syncError && <p role="status" className="flex items-start gap-2 text-[13px] leading-5">
+              {unreachable && <WifiOff size={16} className="mt-0.5 shrink-0 text-muted-foreground" />}
+              {syncError}
+            </p>}
+            {offlineAt && <p className="text-[12.5px] text-muted-foreground">
+              上次同步于 {new Date(offlineAt).toLocaleString("zh-CN", { hour12: false })}。解锁后可使用本机数据，联网后自动同步。
+            </p>}
+            {unlockError && <p role="alert" className="text-[13px] text-destructive">{unlockError}</p>}
+            {(unreachable || offlineAt) && <div className="flex gap-2">
+              {offlineAt && <Button className="flex-1" disabled={loading || savingOrigin} onClick={async () => {
+                setUnlockError("");
+                try { await unlock(); }
+                catch (err) { setUnlockError(err instanceof Error ? err.message : "无法完成系统验证"); }
+              }}>
+                <Fingerprint size={18} />离线解锁
+              </Button>}
+              <Button variant="secondary" disabled={loading || savingOrigin} onClick={() => {
+                setErrorMsg("");
+                setUnlockError("");
+                void retry();
+              }}><RefreshCw size={16} />重新连接</Button>
+            </div>}
+          </section>
+        )}
 
         {/* Main Card */}
         <div className="rounded-[8px] bg-card p-6 shadow-[var(--shadow-card)] space-y-5">
@@ -260,7 +299,7 @@ export function LoginPage() {
               <Button
                 type="submit"
                 size="slab"
-                disabled={loading}
+                disabled={loading || savingOrigin}
               >
                 {loading ? "正在初始化..." : "创建主理人账号并进入"}
               </Button>
@@ -383,7 +422,7 @@ export function LoginPage() {
                 </p>
               )}
 
-              <Button type="submit" size="slab" disabled={loading}>
+              <Button type="submit" size="slab" disabled={loading || savingOrigin}>
                 {loading ? "登录中..." : "进入 Theo"}
               </Button>
             </form>
@@ -445,13 +484,13 @@ export function LoginPage() {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    disabled={savingOrigin}
+                    disabled={savingOrigin || loading}
                     onClick={() => void saveOrigin("")}
                   >
                     恢复默认
                   </Button>
                 )}
-                <Button type="submit" size="sm" variant="secondary" disabled={savingOrigin}>
+                <Button type="submit" size="sm" variant="secondary" disabled={savingOrigin || loading}>
                   {savingOrigin ? "检测中..." : "保存并检测"}
                 </Button>
               </div>

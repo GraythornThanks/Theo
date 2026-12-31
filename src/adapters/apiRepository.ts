@@ -1,9 +1,11 @@
+import { deviceUnlock } from "./offlineAccess";
 import type { QuickNote } from "@/types/notes";
 import type { ShoppingChange } from "@/core/kitchen/shoppingPlan";
 import type { ParsedBackupResult } from "@/core/kitchen/exporter";
 import {
   normalizeServerOrigin,
   storage,
+  workspaceScope,
   type PendingMutation,
 } from "./storage";
 import type {
@@ -41,6 +43,19 @@ export class ApiError extends Error {
   }
 }
 
+export function isConnectionError(error: unknown): boolean {
+  return error instanceof ApiError
+    ? error.status === 0 || error.status === 408 || error.status >= 500
+    : error instanceof TypeError || (error instanceof Error && error.name === "AbortError");
+}
+
+export function connectionMessage(error: unknown): string {
+  if ((error instanceof ApiError && error.code === "NO_NETWORK") ||
+      (typeof navigator !== "undefined" && navigator.onLine === false)) return "设备未联网，请检查网络连接";
+  if (error instanceof ApiError && error.message) return error.message;
+  return "无法连接服务器，请检查网络或服务器地址";
+}
+
 export type DemoDataScope = "all" | "planner" | "kitchen";
 
 export interface SyncStateSnapshot {
@@ -56,6 +71,12 @@ interface EditConflict {
   key: string;
   deleting?: boolean;
   label: string;
+  day?: string;
+  localCount?: number;
+  remoteCount?: number;
+  habit?: Habit;
+  restoreTaskId?: string;
+  localTask?: Partial<Task>;
   current: Record<string, unknown> | null;
 }
 
@@ -82,21 +103,34 @@ function acceptRecipeSave(recipe: Recipe, key: string) {
   }
 }
 
-async function resolveEditConflict(keepLocal: boolean): Promise<void> {
+async function resolveEditConflict(keepLocal: boolean, restoreTask?: Task): Promise<void> {
   const conflict = editConflict;
   if (!conflict || queue[0]?.key !== conflict.key) return;
-  if (keepLocal) {
+  if (keepLocal && conflict.restoreTaskId) {
+    if (!restoreTask || restoreTask.id !== conflict.restoreTaskId) return;
+    queue[0] = { ...queue[0], method: "PUT", taskBase: undefined, body: restoreTask };
+  } else if (keepLocal) {
     const body = queue[0].body as { ifCurrent?: Record<string, unknown> };
     const current = conflict.current;
-    const base = queue[0].textBase ?? body.ifCurrent ?? (conflict.key.startsWith("note:") ? { version: null } : undefined);
+    const base = queue[0].taskBase ?? body.ifCurrent ?? (conflict.key.startsWith("note:") ? { version: null } : undefined);
     const latest = current
       ? Object.fromEntries(Object.keys(base ?? {}).map(k => [k, current[k] ?? null]))
       : undefined;
-    if (queue[0].textBase) queue[0].textBase = latest;
+    if (conflict.day) Object.assign(body, { expectedCount: conflict.remoteCount });
+    else if (queue[0].taskBase) queue[0].taskBase = latest;
     else body.ifCurrent = latest;
   } else {
-    const textOnly = !!queue[0].textBase;
-    queue = queue.filter(item => item.key !== conflict.key || (textOnly && !item.textBase));
+    if (conflict.habit) {
+      // A choice about Tuesday must not drop other days' check-ins or settings.
+      queue.shift();
+      if (isLastHabitWrite(conflict.key)) {
+        habitSyncHandler?.(conflict.key.slice(habitKey.length), conflict.habit, false);
+      }
+    } else if (queue[0].taskBase && !conflict.restoreTaskId) {
+      queue.shift();
+    } else {
+      queue = queue.filter(item => item.key !== conflict.key);
+    }
   }
   editConflict = null;
   lastSyncError = null;
@@ -108,6 +142,8 @@ async function resolveEditConflict(keepLocal: boolean): Promise<void> {
 
 let queue: PendingMutation[] = [];
 let queueHydrated = false;
+let queueGeneration = 0;
+let needsSessionCheck = false;
 // Invalidate a snapshot if an edit starts (and even finishes) during its request.
 let writeSequence = 0;
 let flushing = false;
@@ -206,6 +242,9 @@ async function requestJson<T>(
   } = {}
 ): Promise<T> {
   const { method = "GET", body, auth = true, headers = {} } = options;
+  if (auth && needsSessionCheck && path !== "/auth/session") {
+    throw new ApiError("离线模式下此操作需要联网验证，请先同步", 0);
+  }
   const reqHeaders: Record<string, string> = { ...headers };
   if (auth) {
     const token = storage.getAuthToken();
@@ -222,27 +261,28 @@ async function requestJson<T>(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), method === "GET" ? 15_000 : 45_000);
+  const checking = path === "/auth/session" || path === "/auth/bootstrap";
+  const timeout = setTimeout(() => controller.abort(), checking && method === "GET" ? 5000 : method === "GET" ? 15_000 : 45_000);
   let res: Response;
+  let data: unknown = null;
   try {
     res = await fetch(buildUrl(path), {
       method, headers: reqHeaders, body: fetchBody, signal: controller.signal,
     });
+    if (res.headers.get("content-type")?.includes("application/json")) {
+      data = await res.json().catch(() => null);
+    }
+  } catch (error) {
+    if (await deviceUnlock.disconnected()) throw new ApiError("设备未联网，请检查网络连接", 0, "NO_NETWORK");
+    throw new ApiError(connectionMessage(error), 0);
   } finally {
     clearTimeout(timeout);
   }
 
-  let data: unknown = null;
-  const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
-    }
-  } else {
-    const text = await res.text().catch(() => "");
-    data = text ? { message: text } : null;
+  if (res.status >= 500) throw new ApiError(`服务器暂时不可用（${res.status}），请稍后重试`, res.status);
+  if (res.status === 408) throw new ApiError("服务器响应超时，请稍后重试", res.status);
+  if (res.ok && data == null && res.status !== 204) {
+    throw new ApiError("服务器响应异常，请检查服务器地址", 0);
   }
 
   if (res.status === 401) {
@@ -280,9 +320,10 @@ async function requestJson<T>(
 
 export async function hydrateQueueFromStorage(): Promise<PendingMutation[]> {
   if (queueHydrated) return queue;
+  const started = queueGeneration;
   const loaded = await storage.getSyncQueue();
   // Concurrent first writes can share the same storage read window.
-  if (queueHydrated) return queue;
+  if (queueHydrated || started !== queueGeneration) return queue;
   queue = loaded;
   queueHydrated = true;
   if (queue.length > 0 && syncStatus === "idle") {
@@ -292,16 +333,26 @@ export async function hydrateQueueFromStorage(): Promise<PendingMutation[]> {
   return queue;
 }
 
-export async function clearSyncQueue(): Promise<void> {
+// Forget this session in memory. Only explicit logout deletes persisted work.
+function detachSyncQueue(): void {
+  queueGeneration++;
   queue = [];
+  needsSessionCheck = false;
+  queueHydrated = false;
+  flushing = false;
+  flushPromise = null;
   editConflict = null;
   recipeVersions.clear();
   ownRecipeVersions.clear();
-  queueHydrated = true;
   syncStatus = "idle";
   lastSyncError = null;
-  await storage.setSyncQueue([]);
   notifySyncListeners();
+}
+
+export async function clearSyncQueue(): Promise<void> {
+  detachSyncQueue();
+  queueHydrated = true;
+  await storage.setSyncQueue([]);
 }
 
 function isGuardedPatch(item: Pick<PendingMutation, "method" | "body">): boolean {
@@ -313,18 +364,20 @@ export async function enqueueMutation(item: {
   method: PendingMutation["method"];
   path: string;
   body?: unknown;
-  textBase?: PendingMutation["textBase"];
+  taskBase?: PendingMutation["taskBase"];
 }): Promise<void> {
+  const started = queueGeneration;
   // Habit responses are merged independently in refreshSnapshot.
   if (!item.key.startsWith(habitKey) && item.key !== habitBulkKey) writeSequence += 1;
   if (!queueHydrated) {
     await hydrateQueueFromStorage();
   }
+  if (started !== queueGeneration) return;
   // Task patches must stay ordered around undo checks and list deletion.
   // Never fold a conditional write into the operation it is checking.
   const taskWrite = item.key.startsWith("planner:task:");
   const listWrite = item.key.startsWith("planner:list:");
-  let startIdx = flushing ? 1 : 0;
+  let startIdx = flushing || editConflict ? 1 : 0;
   // An offline transfer consumes shopping rows and creates stock. A later edit
   // or replenishment must not be folded into a write preceding that transfer.
   const transfer = shoppingBarrier(item.key);
@@ -348,7 +401,7 @@ export async function enqueueMutation(item: {
     method: item.method,
     path: item.path,
     body: item.body,
-    textBase: item.textBase,
+    taskBase: item.taskBase,
     createdAt: new Date().toISOString(),
     attempts: 0,
   };
@@ -357,7 +410,7 @@ export async function enqueueMutation(item: {
   if (
     existingIdx >= startIdx && existing.key === item.key &&
     !isGuardedPatch(item) && !isGuardedPatch(existing) &&
-    (existing.method === "PUT" || Boolean(existing.textBase) === Boolean(item.textBase)) &&
+    (existing.method === "PUT" || Boolean(existing.taskBase) === Boolean(item.taskBase)) &&
     !(listWrite && existing.method === "DELETE")
   ) {
     const shouldMergePatch =
@@ -379,8 +432,8 @@ export async function enqueueMutation(item: {
     queue[existingIdx] = {
       ...existing,
       method: shouldMergePatch ? existing.method : item.method,
-      textBase: existing.method === "PATCH" && item.textBase
-        ? { ...item.textBase, ...existing.textBase }
+      taskBase: existing.method === "PATCH" && item.taskBase
+        ? { ...item.taskBase, ...existing.taskBase }
         : undefined,
       path: item.path,
       body: shouldMergePatch
@@ -395,17 +448,25 @@ export async function enqueueMutation(item: {
   }
 
   await storage.setSyncQueue([...queue]);
+  if (started !== queueGeneration) return;
+  if (needsSessionCheck || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+    syncStatus = "offline";
+    lastSyncError = "变更已暂存本机，联网后自动同步";
+  }
   notifySyncListeners();
   void flushQueue();
 }
 
 export function flushQueue(): Promise<void> {
-  if (editConflict) return Promise.resolve();
+  if (editConflict || needsSessionCheck || (typeof navigator !== "undefined" && navigator.onLine === false)) return Promise.resolve();
+  const started = queueGeneration;
+  const scope = workspaceScope();
   if (flushPromise) return flushPromise;
   flushPromise = (async () => {
     if (!queueHydrated) {
       await hydrateQueueFromStorage();
     }
+    if (started !== queueGeneration || scope !== workspaceScope()) return;
     if (queue.length === 0) {
       if (syncStatus === "syncing" || syncStatus === "offline" || syncStatus === "error") {
         lastSyncError = null;
@@ -424,16 +485,17 @@ export function flushQueue(): Promise<void> {
     notifySyncListeners();
 
     try {
-      while (queue.length > 0) {
+      while (queue.length > 0 && started === queueGeneration && !needsSessionCheck && scope === workspaceScope()) {
         const current = queue[0];
         try {
           const result = await requestJson<{ habit?: Habit; recipe?: Recipe }>(current.path, {
             method: current.method,
-            body: current.textBase
-              ? { ...current.body as Partial<Task>, ifCurrent: current.textBase }
+            body: current.taskBase
+              ? { ...current.body as Partial<Task>, ifCurrent: current.taskBase }
               : current.body,
             auth: true,
           });
+          if (started !== queueGeneration || scope !== workspaceScope()) return;
           if (queue[0] !== current) continue;
           queue.shift();
           if (result?.recipe) acceptRecipeSave(result.recipe, current.key);
@@ -443,24 +505,43 @@ export function flushQueue(): Promise<void> {
           await storage.setSyncQueue([...queue]);
           notifySyncListeners();
         } catch (err) {
+          if (started !== queueGeneration || scope !== workspaceScope()) return;
           if (queue[0] !== current) continue;
           if (err instanceof ApiError) {
-            if (err.code === "EDIT_CONFLICT" || (current.textBase && err.code === "TASK_CHANGED")) {
-              const body = current.body as Record<string, unknown>;
+            const deletedTask = current.taskBase && err.status === 404 && current.key.startsWith("planner:task:");
+            if (err.code === "EDIT_CONFLICT" || deletedTask || (current.taskBase && err.code === "TASK_CHANGED") ||
+                (err.code === "HABIT_CHANGED" && current.method === "PATCH" && err.currentHabit)) {
+              const body = (current.body ?? {}) as Record<string, unknown>;
+              const day = err.currentHabit && body.action === "set" ? String(body.day) : undefined;
               editConflict = {
                 key: current.key,
                 deleting: current.method === "DELETE",
+                day,
+                habit: err.currentHabit,
+                localTask: current.taskBase ? body as Partial<Task> : undefined,
+                restoreTaskId: deletedTask ? current.key.slice("planner:task:".length) : undefined,
+                localCount: day ? Number(body.count) : undefined,
+                remoteCount: day ? err.currentHabit?.log[day] ?? 0 : undefined,
                 label: current.key.startsWith("note:")
                   ? String(body.text || err.currentRecord?.text || "随手记").slice(0, 40)
-                  : String(body.title || body.standardName || err.currentTask?.title || "当前内容"),
-                current: err.currentTask ? { ...err.currentTask } : err.currentRecord ?? null,
+                  : String(body.title || body.standardName || err.currentHabit?.name || err.currentTask?.title || "当前内容"),
+                current: err.currentHabit ? { ...err.currentHabit } : err.currentTask ? { ...err.currentTask } : err.currentRecord ?? null,
               };
               syncStatus = "error";
               lastSyncError = err.message;
               notifySyncListeners();
               return;
             }
-            if (err.status === 401) {
+            if (isConnectionError(err)) {
+              current.attempts++;
+              await storage.setSyncQueue([...queue]);
+              if (started !== queueGeneration) return;
+              syncStatus = "offline";
+              lastSyncError = err.message + "，变更已暂存本机";
+              notifySyncListeners();
+              return;
+            }
+            if (err.status === 401 || err.status === 403 || err.status === 429) {
               syncStatus = "error";
               lastSyncError = err.message;
               notifySyncListeners();
@@ -486,13 +567,6 @@ export function flushQueue(): Promise<void> {
               notifySyncListeners();
               continue;
             }
-            // 5xx server error: keep in queue and retry later
-            current.attempts += 1;
-            await storage.setSyncQueue([...queue]);
-            syncStatus = "error";
-            lastSyncError = err.message;
-            notifySyncListeners();
-            return;
           }
           // Network error / offline: retain in queue
           current.attempts += 1;
@@ -505,15 +579,15 @@ export function flushQueue(): Promise<void> {
       }
       // A rejected write may have been removed from the queue. An empty
       // queue alone does not imply that the server accepted every change.
-      if (!lastSyncError) {
+      if (started === queueGeneration && !lastSyncError && !queue.length) {
         syncStatus = "synced";
         notifySyncListeners();
       }
     } finally {
-      flushing = false;
+      if (started === queueGeneration) flushing = false;
     }
   })().finally(() => {
-    flushPromise = null;
+    if (started === queueGeneration) flushPromise = null;
   });
   return flushPromise;
 }
@@ -534,6 +608,8 @@ export const apiRepository = {
   flushQueue,
   hydrateQueueFromStorage,
   clearSyncQueue,
+  detachSyncQueue,
+  requireSessionCheck(required: boolean) { needsSessionCheck = required; },
   getSyncState,
   getWriteSequence: () => writeSequence,
   observeRecipes,
@@ -738,14 +814,14 @@ export const apiRepository = {
   },
 
   patchPlannerTask(
-    taskId: string, patch: Partial<Task>, ifCurrent?: Partial<Task>, textBase?: PendingMutation["textBase"],
+    taskId: string, patch: Partial<Task>, ifCurrent?: Partial<Task>, taskBase?: PendingMutation["taskBase"],
   ): Promise<void> {
     return enqueueMutation({
       key: `planner:task:${taskId}`,
       method: "PATCH",
       path: `/planner/tasks/${encodeURIComponent(taskId)}`,
       body: ifCurrent ? { ...patch, ifCurrent } : patch,
-      textBase,
+      taskBase,
     });
   },
 

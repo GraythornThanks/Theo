@@ -70,25 +70,6 @@ interface RecipeStoreState {
   resetStore: () => void;
 }
 
-async function patchKitchenCacheRecipes(recipes: Recipe[], tags: string[]): Promise<void> {
-  const existing = await storage.getKitchenSnapshot();
-  await storage.setKitchenSnapshot({
-    recipes,
-    tags,
-    events: existing?.events ?? [],
-    activeEventId: existing?.activeEventId ?? "",
-    fridgeItems: existing?.fridgeItems ?? [],
-    shoppingItems: existing?.shoppingItems ?? [],
-    pantryStaples: existing?.pantryStaples ?? [],
-    aisleCategories: existing?.aisleCategories ?? [],
-    ingredientZoneMap: existing?.ingredientZoneMap ?? {},
-    quickMiscItems: existing?.quickMiscItems ?? [],
-    quickFridgePicks: existing?.quickFridgePicks ?? {},
-    friendTaboos: existing?.friendTaboos ?? [],
-    cachedAt: new Date().toISOString(),
-  });
-}
-
 type UseBoundClientStore<T> = {
   (): T;
   <U>(selector: (state: T) => U): U;
@@ -115,7 +96,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
         : [];
     const managedTags = incomingTags.length > 0 ? incomingTags : [...INITIAL_RECIPE_TAGS];
     set({ recipes, managedTags, loaded: true });
-    void patchKitchenCacheRecipes(recipes, managedTags);
+    void storage.updateKitchenRecipes(recipes, managedTags);
   },
 
   setStatusFilter: (statusFilter) =>
@@ -251,7 +232,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     }
 
     set({ recipes: nextRecipes, managedTags: nextTags });
-    void patchKitchenCacheRecipes(nextRecipes, nextTags);
+    void storage.updateKitchenRecipes(nextRecipes, nextTags);
     if (storage.getAuthToken()) {
       if (tagsChanged) {
         await apiRepository.saveRecipeTags(nextTags);
@@ -278,7 +259,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     void recipeEdits().remove(id);
     const next = get().recipes.filter((r) => r.id !== id);
     set({ recipes: next });
-    void patchKitchenCacheRecipes(next, get().managedTags);
+    void storage.updateKitchenRecipes(next, get().managedTags);
     if (storage.getAuthToken()) {
       await apiRepository.deleteRecipe(id);
     }
@@ -304,7 +285,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     if (get().managedTags.includes(clean)) return false;
     const next = [...get().managedTags, clean];
     set({ managedTags: next });
-    void patchKitchenCacheRecipes(get().recipes, next);
+    void storage.updateKitchenRecipes(get().recipes, next);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(next);
     }
@@ -335,7 +316,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
       selectedFilterTags: s.selectedFilterTags.map((t) => (t === oldTag ? clean : t)),
       activeTag: s.activeTag === oldTag ? clean : s.activeTag,
     }));
-    void patchKitchenCacheRecipes(nextRecipes, nextTags);
+    void storage.updateKitchenRecipes(nextRecipes, nextTags);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(nextTags);
       for (const r of changedRecipes) {
@@ -352,7 +333,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
       selectedFilterTags: s.selectedFilterTags.filter((t) => t !== tag),
       activeTag: s.activeTag === tag ? "" : s.activeTag,
     }));
-    void patchKitchenCacheRecipes(get().recipes, next);
+    void storage.updateKitchenRecipes(get().recipes, next);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(next);
     }
@@ -361,7 +342,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
   reorderManagedTags: async (nextTags) => {
     const clean = Array.from(new Set(nextTags.map((t) => t.trim()).filter(Boolean)));
     set({ managedTags: clean });
-    void patchKitchenCacheRecipes(get().recipes, clean);
+    void storage.updateKitchenRecipes(get().recipes, clean);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(clean);
     }
@@ -401,7 +382,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     }
 
     set({ recipes: current, managedTags: nextTags });
-    void patchKitchenCacheRecipes(current, nextTags);
+    void storage.updateKitchenRecipes(current, nextTags);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(nextTags);
       await apiRepository.bulkRecipes(current, "upsert");
@@ -412,7 +393,7 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
   replaceAllRecipes: async (nextRecipes, nextTags) => {
     const tags = nextTags && nextTags.length > 0 ? nextTags : get().managedTags;
     set({ recipes: nextRecipes, managedTags: tags });
-    void patchKitchenCacheRecipes(nextRecipes, tags);
+    void storage.updateKitchenRecipes(nextRecipes, tags);
     if (storage.getAuthToken()) {
       await apiRepository.saveRecipeTags(tags);
       await apiRepository.bulkRecipes(nextRecipes, "replace");

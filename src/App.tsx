@@ -180,6 +180,9 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     const sync = () => {
       if (active && !document.hidden && navigator.onLine !== false) void refreshSnapshot();
     };
+    const offline = () => {
+      useAuthStore.setState({ syncStatus: "offline", lastSyncError: "设备未联网，恢复连接后自动同步" });
+    };
     const interval = window.setInterval(() => {
       const state = useAuthStore.getState();
       // Legacy servers lack the lightweight cursor. Avoid a full download every five seconds.
@@ -187,6 +190,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
     }, 5000);
     document.addEventListener("visibilitychange", sync);
     window.addEventListener("online", sync);
+    window.addEventListener("offline", offline);
     window.addEventListener("focus", sync);
     const listener = Capacitor.isNativePlatform()
       ? CapApp.addListener("appStateChange", ({ isActive }) => {
@@ -199,6 +203,7 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", sync);
       window.removeEventListener("online", sync);
+      window.removeEventListener("offline", offline);
       window.removeEventListener("focus", sync);
       void listener?.then(handle => handle.remove());
     };

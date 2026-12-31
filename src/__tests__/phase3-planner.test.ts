@@ -278,7 +278,7 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
     expect(store.habitOf(water.id)?.beforeFill).toEqual({});
   });
 
-  it("queues exact per-day counts after increments and reconciles a stale change with the server", async () => {
+  it("keeps exact per-day counts on a conflict until the user chooses the server", async () => {
     const { td, habits } = seedHydratedPlanner();
     const store = usePlannerStore.getState();
     storage.setAuthToken("test");
@@ -303,6 +303,10 @@ describe("Phase 3 cloud-synced plannerStore mutations & undo", () => {
       .mockResolvedValueOnce(Response.json({ habit }))
       .mockResolvedValueOnce(Response.json({ code: "HABIT_CHANGED", habit, message: "次数已变更" }, { status: 409 }));
     await apiRepository.flushQueue();
+    expect(store.habitOf("h-water")?.log[td]).toBe(10);
+    expect(apiRepository.getEditConflict()).toMatchObject({ day: td, localCount: 10, remoteCount: 6 });
+    expect(await storage.getSyncQueue()).toHaveLength(1);
+    await apiRepository.resolveEditConflict(false);
     expect(store.habitOf("h-water")?.log[td]).toBe(6);
     expect(await storage.getSyncQueue()).toEqual([]);
   });

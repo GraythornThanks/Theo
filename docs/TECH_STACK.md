@@ -222,8 +222,14 @@ PRAGMA cache_size = -32000;
 
 - 空库可通过 `THEO_ADMIN_USER` 与 `THEO_ADMIN_PASSWORD` 预建账号。也可显式设置 `THEO_SETUP_KEY`，此时 `GET /api/auth/bootstrap` 返回 `needsBootstrap=true`。`POST` 必须带正确的 `setupKey`，未配置或错误返回 `403`。SQLite 写事务串行检查空库，已有用户返回 `409`。不提供注册、列举、增删成员接口。
 - `services.get_owner` 只接受唯一的 `owner`。旧库存在多名主理人时，部署者必须用 `THEO_ADMIN_USER` 精确指定登录名，否则拒绝登录。旧成员数据原样保留。密码登录、既有会话和 API 令牌均校验同一主理人身份，历史成员凭据也不能读取内部数据。
-- `RequireAuth` 保护内部页面，含 `/events/match` 与无导航跟做页。`authStore.initApp` 先向服务端校验会话，再加载 IndexedDB 快照和队列。首次校验离线时不展示私有数据。退出登录清除本机凭据、快照和队列。内部 API 统一依赖 `require_auth`，缺少有效身份返回 `401`。
+- `RequireAuth` 保护内部页面，含 `/events/match` 与无导航跟做页。`authStore.initApp` 先向服务端校验会话，再加载 IndexedDB 快照和队列。无法联网时，网页保持锁定，Android 只在本机授权有效且通过系统验证后读取原账号快照。退出登录清除本机凭据和当前空间的快照。内部 API 统一依赖 `require_auth`，缺少有效身份返回 `401`。
 - 密码使用 scrypt，会话和 API 令牌只存 SHA-256 摘要。`/health` 和 `/api/health` 只返回 `{"ok":true}`，不暴露业务计数。FastAPI 文档及 OpenAPI 路由默认关闭。
+
+#### Android 离线解锁
+
+- 登录、会话和完整快照返回凭证的 `expiresAt`。Android 每次成功同步会更新本机验证时间。上限为 7 天，同时受凭证本身的有效期限制。旧服务器未返回到期信息时，需通过一次提供到期时间的登录或同步启用。
+- `OfflineUnlock` 插件通过 Android 系统验证身份，Android 11 起允许强生物识别或设备凭据，较早系统使用安全锁屏确认。App 不接收锁屏密码。系统验证保护 App 的离线入口，沿用应用私有存储中的 IndexedDB，未单独加密快照。
+- 服务器地址与主理人 ID 共同决定快照和队列的键。原会话在线验证通过后才接收旧版未分区的缓存。离线解锁时暂停请求队列，重连先验证原主理人，再发送修改并拉取新快照。远程撤销在重新联网时生效。明确的访客响应、401 或 403 不可转入离线解锁。凭证失效后保留原空间的待同步修改，重新登录后续传。
 
 #### 邀请生命周期和接口
 

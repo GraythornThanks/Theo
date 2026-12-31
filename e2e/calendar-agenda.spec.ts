@@ -115,7 +115,10 @@ test("birthdays show the age on the selected day, keep reminder choices and can 
   await expect(dialog).toContainText("26 周年");
   const patch = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith(saved.id));
   await click("保存");
-  expect((await patch).postDataJSON()).toEqual({ anniversaryKind: "anniversary", reminderDays: [1, 7] });
+  expect((await patch).postDataJSON()).toEqual({
+    anniversaryKind: "anniversary", reminderDays: [1, 7],
+    ifCurrent: { anniversaryKind: "birthday", reminderDays: [0, 1, 7] },
+  });
   await expect(today.getByText("小林 · 26 周年")).toBeVisible();
   await page.getByRole("status").filter({ hasText: "已更新" }).getByRole("button", { name: "撤销" }).click();
   await expect(today.getByText("小林 · 26 岁")).toBeVisible();
@@ -153,7 +156,9 @@ test.describe("mobile birthday entry", () => {
     await tap("提前 1 天");
     const patch = page.waitForRequest(req => req.method() === "PATCH" && req.url().includes("/planner/tasks/"));
     await tap("保存");
-    expect((await patch).postDataJSON()).toEqual({ time: null, reminderDays: [] });
+    expect((await patch).postDataJSON()).toEqual({
+      time: null, reminderDays: [], ifCurrent: { time: "09:00", reminderDays: [1] },
+    });
     const undo = page.waitForRequest(req => req.method() === "PATCH" && req.url().includes("/planner/tasks/"));
     await tap("撤销");
     expect((await undo).postDataJSON()).toEqual({

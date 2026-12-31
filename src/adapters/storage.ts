@@ -1,5 +1,5 @@
 import type { NoteDraft, QuickNote } from "@/types/notes";
-import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
+import { del as idbDel, get as idbGet, set as idbSet, update as idbUpdate } from "idb-keyval";
 import { syncSystemBars } from "./device";
 import type { AccountUser, AuthType, UserRole } from "@/types/auth";
 import type { RecipeEdit } from "@/core/kitchen/recipeForm";
@@ -8,6 +8,7 @@ import type {
   CalendarView,
   PlannerSnapshotCache,
   SortMode,
+  Task,
   ThemeMode,
 } from "@/types/planner";
 
@@ -15,8 +16,11 @@ export const SYNC_STORAGE_KEYS = {
   THEME: "theo.theme",
   LEGACY_THEME: "rike.theme",
   AUTH_TOKEN: "theo.auth.token",
+  AUTH_SERVER: "theo.auth.server",
   AUTH_USER: "theo.auth.user",
   AUTH_TYPE: "theo.auth.type",
+  OFFLINE_ACCESS: "theo.auth.offline.v1",
+  OFFLINE_DISABLED: "theo.device.disableOffline",
   AUTH_ROLE: "theo.auth.role",
   SERVER_ORIGIN: "theo.server.origin",
   UI_PREFS: "theo.ui.prefs",
@@ -54,7 +58,7 @@ export interface PendingMutation {
   method: "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   body?: unknown;
-  textBase?: { title?: string; notes?: string };
+  taskBase?: Partial<Task>;
   createdAt: string;
   attempts: number;
 }
@@ -180,6 +184,26 @@ export function applyThemeToDocument(mode: ThemeMode): void {
   syncSystemBars();
 }
 
+export interface OfflineAccess {
+  scope: string;
+  verifiedAt: number;
+  expiresAt: number;
+  hasNotes: boolean;
+}
+
+function workspaceServer(): string {
+  return storage.getServerOrigin() || normalizeServerOrigin(import.meta.env.VITE_DEFAULT_SERVER_ORIGIN || "")
+    || import.meta.env.VITE_API_BASE_URL || "";
+}
+
+export function workspaceScope(userId = storage.getAuthUser()?.id): string {
+  return JSON.stringify([workspaceServer(), userId]);
+}
+
+function workspaceKey(key: string): string {
+  return key + ":" + workspaceScope();
+}
+
 export const storage = {
   // ── Sync tier (<2KB keys) ────────────────────────────────────────────────────
 
@@ -200,14 +224,19 @@ export const storage = {
   },
 
   getAuthToken(): string {
+    const bound = syncGet(SYNC_STORAGE_KEYS.AUTH_SERVER);
+    if (bound !== null && bound !== workspaceServer()) return "";
     return (syncGet(SYNC_STORAGE_KEYS.AUTH_TOKEN) || "").trim();
   },
 
   setAuthToken(token: string): void {
     const clean = (token || "").trim();
+    if (clean !== storage.getAuthToken()) syncRemove(SYNC_STORAGE_KEYS.OFFLINE_ACCESS);
     if (!clean) {
       syncRemove(SYNC_STORAGE_KEYS.AUTH_TOKEN);
+      syncRemove(SYNC_STORAGE_KEYS.AUTH_SERVER);
     } else {
+      syncSet(SYNC_STORAGE_KEYS.AUTH_SERVER, workspaceServer());
       syncSet(SYNC_STORAGE_KEYS.AUTH_TOKEN, clean);
     }
   },
@@ -254,9 +283,33 @@ export const storage = {
     else syncSet(SYNC_STORAGE_KEYS.AUTH_ROLE, role);
   },
 
+  offlineEnabled(): boolean {
+    return syncGet(SYNC_STORAGE_KEYS.OFFLINE_DISABLED) !== "1";
+  },
+
+  setOfflineEnabled(enabled: boolean): void {
+    if (enabled) syncRemove(SYNC_STORAGE_KEYS.OFFLINE_DISABLED);
+    else syncSet(SYNC_STORAGE_KEYS.OFFLINE_DISABLED, "1");
+  },
+
+  getOfflineAccess(): OfflineAccess | null {
+    try {
+      const data: OfflineAccess | null = JSON.parse(syncGet(SYNC_STORAGE_KEYS.OFFLINE_ACCESS) ?? "null");
+      return data?.scope === workspaceScope() ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  setOfflineAccess(access: OfflineAccess): void {
+    syncSet(SYNC_STORAGE_KEYS.OFFLINE_ACCESS, JSON.stringify(access));
+  },
+
   clearAuthStorage(): void {
+    syncRemove(SYNC_STORAGE_KEYS.OFFLINE_ACCESS);
     syncRemove(SYNC_STORAGE_KEYS.AUTH_TOKEN);
     syncRemove(SYNC_STORAGE_KEYS.AUTH_USER);
+    syncRemove(SYNC_STORAGE_KEYS.AUTH_SERVER);
     syncRemove(SYNC_STORAGE_KEYS.AUTH_TYPE);
     syncRemove(SYNC_STORAGE_KEYS.AUTH_ROLE);
   },
@@ -342,11 +395,11 @@ export const storage = {
   // ── Async IndexedDB tier (snapshots + mutation queue) ────────────────────────
 
   getNotes() {
-    return asyncGet<{ scope: string; notes: QuickNote[] }>(IDB_STORAGE_KEYS.NOTES);
+    return asyncGet<{ scope: string; notes: QuickNote[] }>(workspaceKey(IDB_STORAGE_KEYS.NOTES));
   },
 
   setNotes(scope: string, notes: QuickNote[]) {
-    return asyncSet(IDB_STORAGE_KEYS.NOTES, { scope, notes });
+    return asyncSet(workspaceKey(IDB_STORAGE_KEYS.NOTES), { scope, notes });
   },
 
   getNoteDraft(scope: string) {
@@ -359,28 +412,47 @@ export const storage = {
   },
 
   getPlannerSnapshot(): Promise<PlannerSnapshotCache | null> {
-    return asyncGet<PlannerSnapshotCache>(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT);
+    return asyncGet<PlannerSnapshotCache>(workspaceKey(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT));
   },
 
   setPlannerSnapshot(snapshot: PlannerSnapshotCache): Promise<void> {
-    return asyncSet(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT, snapshot);
+    return asyncSet(workspaceKey(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT), snapshot);
   },
 
   getKitchenSnapshot(): Promise<KitchenSnapshotCache | null> {
-    return asyncGet<KitchenSnapshotCache>(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT);
+    return asyncGet<KitchenSnapshotCache>(workspaceKey(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT));
   },
 
   setKitchenSnapshot(snapshot: KitchenSnapshotCache): Promise<void> {
-    return asyncSet(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT, snapshot);
+    return asyncSet(workspaceKey(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT), snapshot);
+  },
+
+  async updateKitchenRecipes(recipes: KitchenSnapshotCache["recipes"], tags: string[]): Promise<void> {
+    const key = workspaceKey(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT);
+    // A recipe save and a kitchen update can run together. Read and modify in one transaction.
+    const update = (current?: KitchenSnapshotCache): KitchenSnapshotCache => ({
+      events: [], activeEventId: "", fridgeItems: [], shoppingItems: [], pantryStaples: [],
+      aisleCategories: [], ingredientZoneMap: {}, quickMiscItems: [], quickFridgePicks: {}, friendTaboos: [],
+      ...current, recipes, tags, cachedAt: new Date().toISOString(),
+    });
+    if (hasIndexedDB()) {
+      try {
+        await idbUpdate(key, update);
+        return;
+      } catch { /* Same in-memory fallback as other caches. */ }
+    }
+    memoryAsyncStore.set(key, update(memoryAsyncStore.get(key) as KitchenSnapshotCache | undefined));
   },
 
   async getSyncQueue(): Promise<PendingMutation[]> {
-    const rows = await asyncGet<PendingMutation[]>(IDB_STORAGE_KEYS.SYNC_QUEUE);
-    return Array.isArray(rows) ? rows : [];
+    const rows = await asyncGet<(PendingMutation & { textBase?: Partial<Task> })[]>(workspaceKey(IDB_STORAGE_KEYS.SYNC_QUEUE));
+    if (!Array.isArray(rows)) return [];
+    // v0.2.21 only guarded title/notes; keep those preconditions during upgrade.
+    return rows.map(({ textBase, ...row }) => textBase ? { ...row, taskBase: textBase } : row);
   },
 
   setSyncQueue(items: PendingMutation[]): Promise<void> {
-    return asyncSet(IDB_STORAGE_KEYS.SYNC_QUEUE, items);
+    return asyncSet(workspaceKey(IDB_STORAGE_KEYS.SYNC_QUEUE), items);
   },
 
   // A new recipe and its entry in the draft box share the same local form.
@@ -435,13 +507,23 @@ export const storage = {
     };
   },
 
+  // Old installations have one unscoped queue. Only adopt it for the same
+  // previously signed-in owner after the server has verified the session.
+  async migrateLegacyWorkspace(): Promise<void> {
+    const scope = workspaceScope();
+    const notes = await asyncGet<{ scope: string }>(IDB_STORAGE_KEYS.NOTES);
+    if (notes && notes.scope !== scope) return;
+    await Promise.all(Object.values(IDB_STORAGE_KEYS).map(async key => {
+      const scoped = key + ":" + scope;
+      const legacy = await asyncGet(key);
+      if (legacy == null || await asyncGet(scoped) != null) return;
+      await asyncSet(scoped, legacy);
+      if (await asyncGet(scoped) != null) await asyncDel(key);
+    }));
+  },
+
   async clearCachedSnapshots(): Promise<void> {
-    await Promise.all([
-      asyncDel(IDB_STORAGE_KEYS.NOTES),
-      asyncDel(IDB_STORAGE_KEYS.PLANNER_SNAPSHOT),
-      asyncDel(IDB_STORAGE_KEYS.KITCHEN_SNAPSHOT),
-      asyncDel(IDB_STORAGE_KEYS.SYNC_QUEUE),
-    ]);
+    await Promise.all(Object.values(IDB_STORAGE_KEYS).map(key => asyncDel(workspaceKey(key))));
   },
 
   resetMemoryStorageForTests(): void {

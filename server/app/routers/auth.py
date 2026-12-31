@@ -135,10 +135,10 @@ def bootstrap_owner(
         username=user.username,
         role=user.role,
         session_id=sess_rec.id,
+        expires_at=sess_rec.expires_at,
     )
     payload = build_snapshot_payload(session, auth_ctx)
     payload["token"] = session_token
-    payload["expiresAt"] = sess_rec.expires_at
     payload["needsBootstrap"] = False
     return JSONResponse(status_code=200, content=payload)
 
@@ -159,6 +159,7 @@ def get_session_status(
             "role": auth.role,
             "user": auth.user_dict,
             "authType": auth.auth_type,
+            "expiresAt": auth.expires_at,
             "friendTaboos": list(kcfg.friend_taboos or []) if kcfg else [],
         }
     return {
@@ -227,10 +228,10 @@ def login(
         username=matched.username,
         role=matched.role,
         session_id=sess_rec.id,
+        expires_at=sess_rec.expires_at,
     )
     payload = build_snapshot_payload(session, auth_ctx)
     payload["token"] = session_token
-    payload["expiresAt"] = sess_rec.expires_at
     return JSONResponse(status_code=200, content=payload)
 
 

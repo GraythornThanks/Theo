@@ -43,6 +43,7 @@ class AuthContext:
     session_id: str | None = None
     token_id: str | None = None
     token_name: str | None = None
+    expires_at: str | None = None
 
     @property
     def user_dict(self) -> dict[str, str]:
@@ -135,6 +136,7 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
             username=user.username,
             role=user.role,
             session_id=sess_rec.id,
+            expires_at=sess_rec.expires_at,
         )
 
     tok_rec = session.exec(
@@ -157,6 +159,7 @@ def authenticate_raw_token(session: Session, raw_token: str) -> AuthContext | No
             role=user.role,
             token_id=tok_rec.id,
             token_name=tok_rec.name,
+            expires_at=tok_rec.expires_at,
         )
 
     return None
@@ -415,6 +418,7 @@ def build_snapshot_payload(
         "role": auth.role,
         "user": auth.user_dict,
         "authType": auth.auth_type,
+        "expiresAt": auth.expires_at,
         "notes": [serialize_note(n) for n in session.exec(select(Note).where(Note.user_id == auth.user_id))],
         # Planner domain (strictly scoped to auth.user_id)
         "plannerInitialized": bool(user.planner_initialized) if user else False,

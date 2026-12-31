@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { apiRepository, ApiError, type DemoDataScope } from "@/adapters/apiRepository";
-import { applyThemeToDocument, storage, SYNC_STORAGE_KEYS } from "@/adapters/storage";
+import { apiRepository, ApiError, connectionMessage, isConnectionError, resolveDefaultServerOrigin, type DemoDataScope } from "@/adapters/apiRepository";
+import { deviceUnlock, eligibleOfflineAccess, recordOnlineSync } from "@/adapters/offlineAccess";
+import { applyThemeToDocument, normalizeServerOrigin, storage, SYNC_STORAGE_KEYS, workspaceScope } from "@/adapters/storage";
 import type {
   AccountUser,
   ApiTokenRecord,
@@ -27,6 +28,9 @@ interface AuthStoreState {
   authType: AuthType | null;
   serverOrigin: string;
   syncStatus: SyncStatus;
+  offlineSession: boolean;
+  offlineAvailableAt: number | null;
+  unlockOffline: () => Promise<void>;
   revision?: number;
   lastSyncedAt: number | null;
   pendingMutations: number;
@@ -49,7 +53,7 @@ interface AuthStoreState {
     deviceLabel?: string;
   }) => Promise<SpaceSnapshotPayload>;
   loginByToken: (accessToken: string) => Promise<SpaceSnapshotPayload>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
   setServerOrigin: (origin: string) => Promise<string>;
   refreshSnapshot: (successMessage?: string) => Promise<boolean>;
   setDinerNickname: (name: string) => void;
@@ -94,11 +98,15 @@ type UseBoundClientStore<T> = {
 const authStoreApi = createStore<AuthStoreState>((set, get) => {
   let refreshing: { token: string; request: Promise<boolean> } | null = null;
   let generation = 0;
+  let initialization = 0;
 
-  function clearWorkspace() {
+  function clearWorkspace(keepTimers = false) {
     generation += 1;
     refreshing = null;
+    apiRepository.detachSyncQueue();
     set({
+      offlineSession: false,
+      offlineAvailableAt: null,
       authenticated: false,
       user: null,
       role: "guest",
@@ -115,7 +123,50 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     usePlannerStore.getState().resetStore();
     useRecipeStore.getState().resetStore();
     useKitchenStore.getState().resetStore();
-    useTimerStore.getState().resetStore();
+    if (!keepTimers) useTimerStore.getState().resetStore();
+  }
+
+  function invalidateSession() {
+    storage.clearAuthStorage();
+    clearWorkspace();
+    set({ lastSyncError: "登录状态已失效，请重新登录。未同步的修改会为原账号保留" });
+  }
+
+  async function restoreLocal(user: AccountUser) {
+    const [planner, kitchen, , pending] = await Promise.all([
+      usePlannerStore.getState().loadCached(),
+      useKitchenStore.getState().loadCached(),
+      useNoteStore.getState().loadCached(user.id),
+      apiRepository.hydrateQueueFromStorage(),
+    ]);
+    apiRepository.observeRecipes(useRecipeStore.getState().recipes);
+    return { complete: planner && kitchen && useRecipeStore.getState().loaded, pending: pending.length };
+  }
+
+  // An expired session can still own unsent work. Don't replace that local
+  // snapshot with a login response taken before the pending writes.
+  async function acceptLogin(payload: SpaceSnapshotPayload) {
+    if (!payload.authenticated || payload.role !== "owner" || payload.user?.role !== "owner" || !payload.token) {
+      throw new Error("仅主理人可访问这个空间");
+    }
+    apiRepository.detachSyncQueue();
+    storage.setAuthToken(payload.token);
+    storage.setAuthUser(payload.user);
+    storage.setAuthRole(payload.role);
+    storage.setAuthType(payload.authType ?? "session");
+    const pending = await apiRepository.hydrateQueueFromStorage();
+    if (!pending.length) {
+      get().hydrateFromSnapshot(payload);
+      return;
+    }
+    await restoreLocal(payload.user);
+    generation++;
+    set({
+      authenticated: true, needsBootstrap: false, user: payload.user, role: "owner",
+      authType: payload.authType, revision: undefined, offlineSession: false, offlineAvailableAt: null,
+      friendTaboos: useKitchenStore.getState().friendTaboos,
+    });
+    await get().refreshSnapshot();
   }
 
   if (!listenersWired) {
@@ -133,15 +184,14 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     });
     if (typeof window !== "undefined") {
       window.addEventListener("storage", (event) => {
-        if (event.key !== null && event.key !== SYNC_STORAGE_KEYS.AUTH_TOKEN) return;
-        if (get().authenticated && !storage.getAuthToken()) clearWorkspace();
+        if (!get().authenticated) return;
+        if (event.key === null || event.key === SYNC_STORAGE_KEYS.AUTH_TOKEN ||
+            event.key === SYNC_STORAGE_KEYS.SERVER_ORIGIN) clearWorkspace();
       });
     }
     apiRepository.setUnauthorizedHandler(() => {
       if (!get().authenticated) return;
-      storage.clearAuthStorage();
-      clearWorkspace();
-      toast({ message: "登录状态已失效，请重新登录", tone: "error" });
+      invalidateSession();
     });
   }
 
@@ -154,6 +204,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     role: "guest",
     authType: null,
     serverOrigin: apiRepository.resolveServerOrigin(),
+    offlineSession: false,
+    offlineAvailableAt: null,
     syncStatus: "idle",
     lastSyncedAt: null,
     pendingMutations: 0,
@@ -178,6 +230,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       generation += 1;
       apiRepository.observeRecipes(payload.recipes ?? []);
       hydrateAllDomainStores(payload);
+      recordOnlineSync(payload.expiresAt, Array.isArray(payload.notes));
 
       set({
         authenticated: true,
@@ -187,6 +240,8 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         authType: payload.authType ?? "session",
         friendTaboos: payload.friendTaboos ?? payload.kitchenSettings?.friendTaboos ?? [],
         syncStatus: "synced",
+        offlineSession: false,
+        offlineAvailableAt: null,
         revision: payload.revision,
         lastSyncedAt: Date.now(),
         lastSyncError: null,
@@ -195,60 +250,84 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
 
     initApp: async () => {
       applyThemeToDocument(storage.getTheme());
-      set({ loading: true, serverOrigin: apiRepository.resolveServerOrigin() });
-
+      const init = ++initialization;
+      const attempt = ++generation;
+      const token = storage.getAuthToken();
+      const previous = storage.getAuthUser();
+      const current = () => generation === attempt && storage.getAuthToken() === token;
+      set({ loading: true, serverOrigin: apiRepository.resolveServerOrigin(), offlineAvailableAt: null, lastSyncError: null });
       try {
         const session = await apiRepository.resolveSession();
-        if (session.authenticated && session.role === "owner" && session.user?.role === "owner" && storage.getAuthToken()) {
-          await Promise.all([
-            useNoteStore.getState().loadCached(session.user.id),
-            usePlannerStore.getState().loadCached(),
-            useKitchenStore.getState().loadCached(),
-            apiRepository.hydrateQueueFromStorage(),
-          ]);
-          storage.setAuthUser(session.user);
-          storage.setAuthRole(session.role);
-          if (session.authType) storage.setAuthType(session.authType);
-          set({
-            authenticated: true,
-            needsBootstrap: false,
-            user: session.user,
-            role: session.role,
-            authType: session.authType ?? "session",
-            friendTaboos: session.friendTaboos ?? [],
-          });
-          await get().refreshSnapshot();
-        } else {
-          storage.clearAuthStorage();
-          set({
-            authenticated: false,
-            needsBootstrap: Boolean(session.needsBootstrap),
-            user: null,
-            role: "guest",
-            authType: null,
-          });
+        if (!current()) return;
+        if (!session.authenticated || session.role !== "owner" || session.user?.role !== "owner" ||
+            !token || (previous && previous.id !== session.user.id)) {
+          if (token) invalidateSession();
+          else clearWorkspace();
+          set({ needsBootstrap: Boolean(session.needsBootstrap) });
+          return;
         }
+        if (previous && storage.getAuthRole() === "owner") await storage.migrateLegacyWorkspace();
+        if (!current()) return;
+        storage.setAuthToken(token);
+        storage.setAuthUser(session.user);
+        storage.setAuthRole("owner");
+        if (session.authType) storage.setAuthType(session.authType);
+        apiRepository.detachSyncQueue();
+        await restoreLocal(session.user);
+        if (!current()) return;
+        set({
+          authenticated: true, needsBootstrap: false, user: session.user, role: "owner",
+          authType: session.authType ?? storage.getAuthType(), offlineSession: false,
+          friendTaboos: session.friendTaboos ?? [], revision: undefined,
+        });
+        await get().refreshSnapshot();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          storage.clearAuthStorage();
-          set({
-            authenticated: false,
-            user: null,
-            role: "guest",
-            authType: null,
-          });
+        if (!current()) return;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          invalidateSession();
         } else {
+          const unreachable = isConnectionError(err);
+          clearWorkspace(unreachable && !!token);
           set({
-            authenticated: false,
-            user: null,
-            role: "guest",
-            authType: null,
-            syncStatus: "offline",
-            lastSyncError: "无法验证登录状态，请联网后重试",
+            syncStatus: unreachable ? "offline" : "error",
+            lastSyncError: unreachable ? connectionMessage(err) : "无法验证登录状态，请稍后重试",
+            offlineAvailableAt: unreachable ? eligibleOfflineAccess()?.verifiedAt ?? null : null,
           });
         }
       } finally {
-        set({ initialized: true, loading: false });
+        if (init === initialization) set({ initialized: true, loading: false });
+      }
+    },
+
+    unlockOffline: async () => {
+      const access = eligibleOfflineAccess();
+      const user = storage.getAuthUser();
+      const token = storage.getAuthToken();
+      if (get().loading || get().authenticated || !access || !user || get().offlineAvailableAt !== access.verifiedAt) {
+        throw new Error("离线解锁不可用，请先联网验证一次");
+      }
+      const attempt = generation;
+      const valid = () => generation === attempt && token === storage.getAuthToken() &&
+        workspaceScope() === access.scope && eligibleOfflineAccess()?.verifiedAt === access.verifiedAt;
+      set({ loading: true });
+      try {
+        if (!await deviceUnlock.verify()) throw new Error("未通过系统验证，可重新解锁");
+        if (!valid()) throw new Error("登录状态已变化，请重新联网验证");
+        apiRepository.detachSyncQueue();
+        apiRepository.requireSessionCheck(true);
+        const { complete, pending } = await restoreLocal(user);
+        if (!valid() || !complete || (access.hasNotes && !useNoteStore.getState().supported)) {
+          clearWorkspace();
+          throw new Error("本机数据不完整，请联网同步后再试");
+        }
+        set({
+          authenticated: true, user, role: "owner", authType: storage.getAuthType(),
+          needsBootstrap: false, offlineSession: true, offlineAvailableAt: null,
+          friendTaboos: useKitchenStore.getState().friendTaboos, pendingMutations: pending,
+          revision: undefined, lastSyncedAt: access.verifiedAt, syncStatus: "offline", lastSyncError: null,
+        });
+      } finally {
+        set({ loading: false });
       }
     },
 
@@ -256,9 +335,10 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       try {
         const res = await apiRepository.checkBootstrap();
         const needs = Boolean(res.needsBootstrap);
-        set({ needsBootstrap: needs });
+        set({ needsBootstrap: needs, lastSyncError: null, syncStatus: "idle" });
         return needs;
-      } catch {
+      } catch (err) {
+        set({ lastSyncError: connectionMessage(err), syncStatus: "offline" });
         return get().needsBootstrap;
       }
     },
@@ -267,7 +347,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       set({ loading: true });
       try {
         const payload = await apiRepository.bootstrapOwner(params);
-        get().hydrateFromSnapshot(payload);
+        await acceptLogin(payload);
         toast({ message: `欢迎，${payload.user.username}！主理人账号已初始化`, tone: "success" });
         return payload;
       } finally {
@@ -279,7 +359,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       set({ loading: true });
       try {
         const payload = await apiRepository.loginWithPassword(params);
-        get().hydrateFromSnapshot(payload);
+        await acceptLogin(payload);
         toast({ message: `欢迎回来，${payload.user.username}`, tone: "success" });
         return payload;
       } finally {
@@ -291,7 +371,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       set({ loading: true });
       try {
         const payload = await apiRepository.loginWithToken(accessToken.trim());
-        get().hydrateFromSnapshot(payload);
+        await acceptLogin(payload);
         toast({ message: `已通过访问令牌登录（${payload.user.username}）`, tone: "success" });
         return payload;
       } finally {
@@ -300,27 +380,37 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     },
 
     logout: async () => {
-      try {
-        if (storage.getAuthToken()) {
-          await apiRepository.logout();
-        }
-      } catch {
-        // Ignore network errors during logout
+      if (apiRepository.getSyncState().pendingCount) {
+        toast("还有未同步的修改，请先联网同步再退出", "error");
+        return false;
       }
+      try {
+        if (storage.getAuthToken() && !get().offlineSession) await apiRepository.logout();
+      } catch {
+        // Local sign-out remains possible when the server is unreachable.
+      }
+      const clearing = storage.clearCachedSnapshots();
       storage.clearAuthStorage();
       clearWorkspace();
-      await storage.clearCachedSnapshots();
-      await apiRepository.clearSyncQueue();
+      await clearing;
       toast("已退出登录");
+      return true;
     },
 
     setServerOrigin: async (origin) => {
+      const serverOrigin = normalizeServerOrigin(origin) || resolveDefaultServerOrigin();
+      if (serverOrigin !== apiRepository.resolveServerOrigin()) {
+        if (apiRepository.getSyncState().pendingCount || (await storage.getSyncQueue()).length) {
+          throw new Error("还有未同步的修改，请先在当前服务器完成同步");
+        }
+        storage.clearAuthStorage();
+        clearWorkspace();
+      }
       storage.setServerOrigin(origin);
-      const serverOrigin = apiRepository.resolveServerOrigin();
-      generation += 1;
-      refreshing = null;
-      set({ serverOrigin, revision: undefined, lastSyncedAt: null });
-      await get().probeBootstrap();
+      set({ serverOrigin, needsBootstrap: false, lastSyncError: null });
+      if (get().authenticated) await get().refreshSnapshot();
+      else if (storage.getAuthToken()) await get().initApp();
+      else await get().probeBootstrap();
       return serverOrigin;
     },
 
@@ -334,13 +424,24 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
         const started = generation;
         if (successMessage) set({ syncStatus: "syncing" });
         try {
+          if (get().offlineSession) {
+            const session = await apiRepository.resolveSession();
+            if (!current() || started !== generation) return false;
+            if (!session.authenticated || session.role !== "owner" || session.user?.role !== "owner" ||
+                session.user.id !== get().user?.id) {
+              invalidateSession();
+              return false;
+            }
+            apiRepository.requireSessionCheck(false);
+            set({ offlineSession: false });
+          }
           await apiRepository.flushQueue();
           if (!current() || started !== generation) return false;
           const { pendingCount, lastError, status } = apiRepository.getSyncState();
           if (pendingCount || lastError) {
             set({
               syncStatus: status,
-              lastSyncError: pendingCount ? `仍有 ${pendingCount} 项变更未同步，请稍后重试` : lastError,
+              lastSyncError: lastError || `仍有 ${pendingCount} 项变更未同步，请稍后重试`,
             });
             return false;
           }
@@ -364,6 +465,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
             return false;
           }
           if ("unchanged" in payload) {
+            recordOnlineSync();
             set({ syncStatus: "synced", lastSyncError: null, lastSyncedAt: Date.now() });
             return true;
           }
@@ -384,8 +486,13 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
           return true;
         } catch (err) {
           if (!current() || started !== generation) return false;
-          const message = err instanceof ApiError ? err.message : "无法连接服务器，请检查网络后重试";
-          set({ syncStatus: err instanceof ApiError ? "error" : "offline", lastSyncError: message });
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            invalidateSession();
+            return false;
+          }
+          const offline = isConnectionError(err);
+          const message = offline ? connectionMessage(err) : err instanceof Error ? err.message : "同步失败，请稍后重试";
+          set({ syncStatus: offline ? "offline" : "error", lastSyncError: message });
           return false;
         }
       };
@@ -399,7 +506,9 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       const ok = await refreshing.request;
       if (successMessage && current()) {
         if (ok) toast(successMessage, "success");
-        else toast(get().lastSyncError || "有新的变更，请稍后再同步", "error");
+        else if (get().pendingMutations && !apiRepository.getEditConflict()) {
+          toast(`仍有 ${get().pendingMutations} 项变更未同步，请稍后重试`, "error");
+        } else toast(get().lastSyncError || "有新的变更，请稍后再同步", "error");
       }
       return ok;
     },

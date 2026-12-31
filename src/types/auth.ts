@@ -30,6 +30,7 @@ export interface SessionStatusPayload {
   role: UserRole;
   user?: AccountUser;
   authType?: AuthType;
+  expiresAt?: string | null;
   friendTaboos?: string[];
 }
 
