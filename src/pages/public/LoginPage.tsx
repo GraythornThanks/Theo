@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { resolveDefaultServerOrigin } from "@/adapters/apiRepository";
 import { isNativePlatform } from "@/adapters/device";
+import { TheoMark } from "@/components/contour/TheoMark";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { Button } from "@/components/ui/button";
 import { ScreenTitle } from "@/components/ui/screen-title";
@@ -156,12 +157,12 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background text-foreground flex items-center justify-center p-4 sm:p-6">
+    <div className="login-view min-h-[100dvh] w-full bg-background text-foreground flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-[440px] space-y-5">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center gap-3">
           <div className="flex items-center gap-2.5">
-            <img src="/icon.svg" alt="" width={40} height={40} />
+            <TheoMark size={40} />
             <ScreenTitle
               bold={needsBootstrap ? "初始化" : "Theo"}
               light={needsBootstrap ? " 李娃的空间" : undefined}
@@ -169,7 +170,7 @@ export function LoginPage() {
             />
           </div>
 
-          <ContourDrawing variant="login" className="w-[152px] h-[112px]" />
+          <ContourDrawing variant="login" className="login-drawing w-[152px] h-[112px]" />
 
           {needsBootstrap && (
             <p className="text-[13.5px] text-muted-foreground max-w-[340px]">

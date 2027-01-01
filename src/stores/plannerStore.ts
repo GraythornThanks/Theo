@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { annualReminderDays } from "@/lib/anniversaries";
+import type { Appearance } from "@/lib/appearance";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage, type PlannerUiPrefs } from "@/adapters/storage";
 import {
@@ -157,6 +158,7 @@ export interface PlannerStoreState {
   tasks: Task[];
   habits: Habit[];
   theme: ThemeMode;
+  appearance: Appearance;
   ui: UIState;
   taskDraft: Task | null;
   calendarFocusRequest: number;
@@ -177,6 +179,7 @@ export interface PlannerStoreState {
   // UI & shell state
   setUI: (patch: Partial<UIState> | ((prev: UIState) => Partial<UIState>)) => void;
   setTheme: (theme: ThemeMode) => void;
+  setAppearance: (appearance: Appearance) => void;
   setMobileDrawerOpen: (open: boolean) => void;
   setDialog: (dialog: PlannerDialogKey) => void;
   announce: (msg: string) => void;
@@ -510,6 +513,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
     tasks: [],
     habits: [],
     theme: storage.getTheme(),
+    appearance: storage.getAppearance(),
     ui: createInitialUI(),
     taskDraft: null,
     calendarFocusRequest: 0,
@@ -558,6 +562,7 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
         tasks: [],
         habits: [],
         theme,
+        appearance: storage.getAppearance(),
         ui: createInitialUI(),
         taskDraft: null,
         calendarFocusRequest: 0,
@@ -582,6 +587,11 @@ const plannerStoreApi = createStore<PlannerStoreState>((set, get) => {
           calendarFocusRequest: state.calendarFocusRequest + Number(delta.calDate !== undefined),
         };
       });
+    },
+
+    setAppearance: (appearance) => {
+      storage.setAppearance(appearance);
+      set({ appearance });
     },
 
     setTheme: (theme) => {

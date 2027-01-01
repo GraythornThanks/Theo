@@ -1,0 +1,353 @@
+/* The bottom bar keeps its six positions in all styles. */
+:root { --nav-width: 68px; }
+.nav-brand > span { display: none; }
+:root:not([data-appearance="mint"]) .nav-label { font-size: 11px; white-space: nowrap; }
+:root:not([data-appearance="mint"]) .nav-tab { min-height: 48px; }
+:root:not([data-appearance="mint"]) .nav-tab .nav-mark { top: -6px; height: 3px; }
+:root[data-appearance="celadon"] .nav-flip {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 13px;
+}
+:root[data-appearance="celadon"] .nav-flip .bg-primary { background: var(--art-fruit); }
+:root[data-appearance="yuzu"] .nav-mark { display: none; }
+:root[data-appearance="yuzu"] :is(.nav-item, .nav-tab)[aria-current] {
+  border-radius: 18px;
+  background: var(--ic-band);
+  color: var(--foreground);
+}
+:root[data-appearance="yuzu"] .nav-flip {
+  background: transparent;
+  color: var(--primary);
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+}
+:root[data-appearance="indigo"] .nav-item { border-radius: 4px; }
+:root[data-appearance="indigo"] .nav-item[aria-current] { background: var(--ic-band); }
+:root:not([data-appearance="mint"]) .list-sidebar [aria-current]:not(.drop-highlight) {
+  background: var(--pastel-mint);
+  color: var(--primary);
+  box-shadow: none;
+}
+@media (min-width: 48rem) {
+  :root[data-appearance="celadon"] .theo-nav {
+    --mark-fill: #A2E1C0;
+    --mark-ink: white;
+    --mark-check: #143A2E;
+    background: var(--rail);
+    border: none;
+  }
+  :root[data-appearance="celadon"] .nav-item { color: var(--rail-text); }
+  :root[data-appearance="celadon"] .nav-item:hover { background: #ffffff10; color: white; }
+  :root[data-appearance="celadon"] .nav-item[aria-current] { background: var(--rail-selected); color: white; }
+  :root[data-appearance="celadon"] .theo-nav :focus-visible { outline: 2px solid var(--mark-fill); }
+  :root[data-appearance="celadon"] .nav-divider { background: #ffffff30; }
+  :root[data-appearance="celadon"] :is(.nav-count, .nav-mark, .nav-status.bg-primary) {
+    background: var(--mark-fill);
+    color: var(--mark-check);
+  }
+}
+@media (min-width: 84rem) {
+  :root[data-appearance="celadon"] { --nav-width: 150px; }
+  :root[data-appearance="celadon"] .theo-nav { padding-block: 22px 16px; }
+  :root[data-appearance="celadon"] .nav-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    gap: 6px;
+    margin-bottom: 22px;
+  }
+  :root[data-appearance="celadon"] .nav-brand > span {
+    display: block;
+    font: 600 25px/1 Georgia, serif;
+    color: white;
+  }
+  :root[data-appearance="celadon"] .nav-item {
+    width: calc(100% - 22px);
+    height: 44px;
+    flex-direction: row;
+    gap: 12px;
+    padding-inline: 12px;
+    justify-content: flex-start;
+  }
+  :root[data-appearance="celadon"] .nav-label { font-size: 14px; }
+  :root[data-appearance="celadon"] .nav-count { position: static; margin-left: auto; }
+  :root[data-appearance="celadon"] .nav-status { top: calc(50% - 4px); right: 15px; }
+  :root[data-appearance="celadon"] .nav-divider { width: 104px; margin-block: 12px; }
+}
+
+/* Planner. Date fragments can wrap as units at high text zoom. */
+.day-info > p > span { white-space: nowrap; }
+:root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .day-header {
+  background: var(--ic-band);
+  box-shadow: none;
+}
+:root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .day-drawing {
+  display: block;
+  width: min(35%, 200px);
+  height: auto;
+  align-self: center;
+}
+:root:not([data-appearance="mint"]) .day-progress [role="progressbar"] {
+  background: color-mix(in srgb, var(--primary) 17%, transparent);
+}
+:root[data-appearance="celadon"] .day-header { border: 1px solid var(--pastel-mint-edge); }
+:root[data-appearance="celadon"] .task-list {
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .task-entry {
+  margin-block: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .task-entry + .task-entry {
+  border-top: 1px solid var(--border);
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .task-entry:not(.ic-selected) {
+  box-shadow: none;
+}
+:root[data-appearance="celadon"] .task-entry:first-child { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+:root[data-appearance="celadon"] .task-entry:last-child { border-bottom-left-radius: var(--radius-card); border-bottom-right-radius: var(--radius-card); }
+:root[data-appearance="celadon"] :is(.note-entry, .note-paper) { border-top: 2px solid var(--art-leaf); }
+:root[data-appearance="celadon"] .note-paper time { color: var(--primary); font-weight: 600; }
+:root[data-appearance="indigo"] :is(.day-drawing, .meal-drawing, .login-drawing) { display: none; }
+:root[data-appearance="indigo"] .day-header {
+  container: day / inline-size;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  margin-bottom: 15px;
+}
+:root[data-appearance="indigo"] .day-info > * { margin-bottom: 3px; }
+:root[data-appearance="indigo"] .day-progress { max-width: none; }
+@container day (min-width: 510px) {
+  :root[data-appearance="indigo"] .day-info {
+    display: grid;
+    grid-template-columns: 1fr minmax(160px, 33%);
+    column-gap: 18px;
+    align-items: center;
+  }
+  :root[data-appearance="indigo"] .day-progress { grid-area: 1/2/3/3; }
+}
+:root[data-appearance="indigo"] .quick-entry { min-height: 42px; }
+:root[data-appearance="indigo"] .task-entry { min-height: 44px; padding-block: 4px; }
+:root[data-appearance="indigo"] .task-list { border-block: 1px solid var(--border); }
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) > * {
+  padding: 10px 14px;
+  border-radius: 0;
+}
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) > :first-child { border-radius: 7px 7px 0 0; }
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) > :last-child { border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) > * + * { border-top: 1px solid var(--border); }
+:root[data-appearance="indigo"] :is(.habit-list, .recipes-grid) > :not(.ic-selected) { box-shadow: none; }
+:root[data-appearance="indigo"] .habit-week { padding-block: 6px; }
+:root[data-appearance="indigo"] .note-paper {
+  background: none;
+  box-shadow: none;
+  padding: 8px 0 14px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+:root[data-appearance="mint"]:not(.dark) .completed-day { color: var(--ic-ink); }
+:root:not([data-appearance="mint"]) .habit-week [aria-pressed=true] {
+  background: var(--ic-band);
+  box-shadow: var(--selection);
+}
+:root[data-appearance="yuzu"] .quick-entry { border-radius: 30px; min-height: 54px; }
+:root[data-appearance="yuzu"] .task-entry { min-height: 66px; padding-block: 11px; }
+:root[data-appearance="yuzu"] .day-progress [role="progressbar"] { height: 8px; }
+:root[data-appearance="yuzu"] .day-header :is(p, .day-progress > div, button) { color: var(--foreground); }
+:root[data-appearance="yuzu"] .habit-week [aria-pressed=true] { box-shadow: none; border-radius: 24px; }
+:root[data-appearance="yuzu"] :is(.note-paper, .note-entry textarea) { font-size: 16px; line-height: 1.75; }
+@media (max-width: 639px) {
+  :root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .day-header { position: relative; padding: 15px 16px; }
+  :root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .day-drawing {
+    position: absolute;
+    top: 7px;
+    right: 12px;
+    width: min(30%, 96px);
+    height: 54px;
+  }
+  :root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .day-info > :first-child { min-height: 44px; padding-right: 30%; }
+  :root:not([data-appearance="mint"]) .day-info > p { font-size: 13px; }
+  :root:not([data-appearance="mint"]) .day-info > :first-child { margin-bottom: 6px; }
+}
+
+/* Cookbook. Keep the stretched recipe link and order button as distinct targets. */
+:root:not([data-appearance="mint"]) .recipe-flags:empty { display: none; }
+:root:not([data-appearance="mint"]) .recipe-copy { min-width: 0; }
+:root:not([data-appearance="mint"]) .recipe-tile.ic-selected { box-shadow: var(--selection); }
+:root:not([data-appearance="mint"]) .recipe-library input[type="search"] { box-shadow: none; }
+:root:not([data-appearance="mint"]) .recipe-library input[type="search"]:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 15%, transparent);
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .recipe-views {
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .recipe-views button {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 14px;
+}
+:root:is([data-appearance="celadon"], [data-appearance="indigo"]) .recipe-views [aria-pressed=true] {
+  color: var(--primary);
+  box-shadow: inset 0 -2px var(--primary);
+}
+:root[data-appearance="celadon"] .recipe-tile h2 { font-size: 18px; font-weight: 700; }
+:root[data-appearance="celadon"] .recipe-actions {
+  inset: auto 13px 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--muted);
+}
+:root[data-appearance="celadon"] .recipe-copy { padding-bottom: 65px; }
+:root[data-appearance="celadon"] .category-bar [aria-pressed=true] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+:root[data-appearance="celadon"] .category-bar [aria-pressed=true] svg { color: inherit; fill: currentColor; }
+:root[data-appearance="indigo"] .recipe-library { max-width: 900px; }
+:root[data-appearance="indigo"] .recipe-tile {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+:root[data-appearance="indigo"] .recipe-tile.ic-selected { background: var(--ic-band); box-shadow: inset 3px 0 var(--primary); }
+:root[data-appearance="indigo"] .recipe-photo { width: 64px; height: 54px; border-radius: 4px; flex: none; }
+:root[data-appearance="indigo"] .recipe-copy { padding: 0; }
+:root[data-appearance="indigo"] .recipe-copy h2 { font-size: 15px; }
+:root[data-appearance="indigo"] .recipe-copy .truncate { margin-top: 3px; }
+:root[data-appearance="indigo"] .recipe-actions { position: static; flex: none; }
+:root[data-appearance="yuzu"] .recipe-views button { border-radius: 99px; min-height: 44px; }
+:root[data-appearance="yuzu"] .recipe-views [aria-pressed=true] {
+  background: var(--ic-band);
+  box-shadow: none;
+}
+:root[data-appearance="yuzu"] .category-bar [aria-pressed] { border-radius: 20px; min-height: 38px; }
+:root[data-appearance="yuzu"] .recipe-copy { padding: 16px 16px 4px; }
+:root[data-appearance="yuzu"] .recipe-actions {
+  position: static;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0 13px 13px;
+}
+:root[data-appearance="yuzu"] .recipe-actions > span { height: 16px; margin-left: 3px; }
+:root[data-appearance="yuzu"] .card-action { min-height: 44px; font-size: 14px; }
+:root[data-appearance="yuzu"] .recipe-tile h2 { font-size: 17px; font-weight: 700; }
+@media (hover: hover) {
+  :root:not([data-appearance="mint"]) .recipe-tile:not(.ic-selected):hover { box-shadow: var(--shadow-card-hover); }
+  :root:not([data-appearance="mint"]) :is(.task-entry, .habit-list > div):hover { background: var(--ic-hover); }
+}
+@container recipes (max-width: 440px) {
+  :root[data-appearance="celadon"] .recipe-copy { padding-inline: 11px; }
+  :root[data-appearance="celadon"] .recipe-tile h2 { font-size: 17px; }
+  :root[data-appearance="indigo"] .recipe-tile { gap: 10px; padding: 10px; }
+  :root[data-appearance="indigo"] .recipe-photo { width: 48px; height: 48px; }
+  :root:is([data-appearance="celadon"], [data-appearance="mint"]) .recipe-actions { inset-inline: 10px; gap: 4px; }
+  :root:is([data-appearance="celadon"], [data-appearance="mint"]) .order-button { padding-inline: clamp(6px, 9cqi - 20px, 10px); gap: 2px; }
+  .recipe-actions .bowl-glyphs { gap: 1.5px; }
+  .recipe-actions .bowl-glyph { width: 7px; height: 4px; }
+  :root[data-appearance="yuzu"] .recipe-copy { padding-inline: 13px; }
+}
+@media (pointer: coarse), (max-width: 639px) {
+  :root[data-appearance="celadon"] .recipe-copy { padding-bottom: 77px; }
+  :root[data-appearance="mint"] .recipe-copy { padding-bottom: 66px; }
+  .recipe-tile .order-button { min-height: 44px; }
+  :root:not([data-appearance="mint"]) .category-bar [aria-pressed] { min-height: 40px; }
+}
+
+/* Meals and shared invitations */
+:root:not([data-appearance="mint"]) .meal-header { background: var(--ic-band); }
+:root[data-appearance="indigo"] .meal-header { padding: 14px 16px; }
+:root[data-appearance="indigo"] .meal-header h2 { font-size: 20px; }
+:root[data-appearance="indigo"] .meal-header dl { margin-top: 6px; }
+:root[data-appearance="indigo"] .meal-row { padding-block: 9px; }
+:root[data-appearance="yuzu"] .meal-header dt { color: var(--foreground); }
+:root[data-appearance="yuzu"] .portion-stepper { border-radius: 30px; overflow: hidden; }
+:root[data-appearance="yuzu"] .portion-stepper button { width: 42px; height: 44px; }
+:root[data-appearance="yuzu"] .meal-row { padding-block: 18px; }
+:root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .login-drawing { width: 190px; }
+@media (max-width: 639px) {
+  :root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .meal-ticket .meal-header {
+    padding: 16px;
+    gap: 6px;
+  }
+  :root:is([data-appearance="celadon"], [data-appearance="yuzu"]) .meal-drawing {
+    display: block;
+    width: 29%;
+    height: auto;
+  }
+  :root:not([data-appearance="mint"]) .meal-header h2 { white-space: normal; overflow-wrap: anywhere; }
+  :root:not([data-appearance="mint"]) .meal-row { gap: 8px; }
+}
+@media (max-width: 389px) {
+  :root:not([data-appearance="mint"]) .meal-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+    gap: 2px 8px;
+    padding-block: 10px;
+  }
+  :root:not([data-appearance="mint"]) .meal-row > div:first-child { display: contents; }
+  :root:not([data-appearance="mint"]) .meal-row > div:first-child > :first-child { grid-area: 1/1/2/3; }
+  :root:not([data-appearance="mint"]) .meal-row > button { grid-area: 1/3; }
+  :root:not([data-appearance="mint"]) .portion-stepper { grid-area: 2/2/3/4; }
+}
+
+/* Keep the cook screen insulated from reading density and prep layout changes. */
+:root[data-appearance="celadon"] .calendar-head h1 { color: var(--primary); }
+:root[data-appearance="indigo"] .agenda-entry { padding-block: 0; }
+:root[data-appearance="indigo"] .agenda-entry > button.flex-1 { padding-block: 7px; }
+:root[data-appearance="yuzu"] .agenda-entry { padding-block: 2px; }
+:root[data-appearance="celadon"] .recipe-steps > li > span { font-family: var(--display-font); font-weight: 700; }
+:root[data-appearance="indigo"] .recipe-prep {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-block: 1px solid var(--border);
+}
+:root[data-appearance="indigo"] .recipe-prep .bowl {
+  display: grid;
+  grid-template-columns: minmax(70px, 26%) 1fr;
+  text-align: left;
+}
+:root[data-appearance="indigo"] .recipe-prep .bowl + .bowl { border-top: 1px solid var(--border); }
+:root[data-appearance="indigo"] .recipe-prep :is(.bowl-rim, .bowl-body) {
+  padding: 9px 10px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  min-height: auto;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+:root[data-appearance="indigo"] .recipe-prep .bowl-body { flex-direction: row; flex-wrap: wrap; column-gap: 14px; }
+:root[data-appearance="indigo"] :is(.recipe-steps, .shopping-row) { padding-block: 2px; }
+:root[data-appearance="indigo"] .recipe-steps li { padding: 11px 0; grid-template-columns: 26px 1fr; }
+:root[data-appearance="indigo"] .recipe-steps li > span { font-size: 17px; }
+:root[data-appearance="indigo"] .recipe-steps li > div { font-size: 15px; line-height: 1.55; }
+:root[data-appearance="yuzu"] .recipe-steps li { padding-block: 18px; }
+:root[data-appearance="yuzu"] .recipe-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--ic-band);
+  color: var(--foreground);
+  border-radius: 50%;
+  padding: 0;
+  font-size: 17px;
+}
+:root[data-appearance="yuzu"] .recipe-steps li > div { font-size: 17px; line-height: 1.9; }
+:root[data-appearance="yuzu"] .shopping-row { padding-block: 10px; }
+:root[data-appearance="yuzu"] .shopping-row > button { min-width: 42px; min-height: 44px; }

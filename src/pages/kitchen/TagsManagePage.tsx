@@ -85,7 +85,7 @@ function SortableTagRow({
         type="button"
         onClick={onRemove}
         aria-label={`删除分类 ${tag}`}
-        className="grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+        className="grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
       >
         <Trash2 className="w-4 h-4" aria-hidden="true" />
       </button>

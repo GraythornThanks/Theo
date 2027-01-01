@@ -32,11 +32,13 @@ import { isOnGuestMenu } from "@/core/kitchen/menuVisibility";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import { useKitchenStore } from "@/stores/kitchenStore";
+import { usePlannerStore } from "@/stores/plannerStore";
 import { useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
 
 export function RecipesPage() {
   const navigate = useNavigate();
+  const compact = usePlannerStore(s => s.appearance === "indigo");
 
   const recipes = useRecipeStore((s) => s.recipes);
   const statusFilter = useRecipeStore((s) => s.statusFilter);
@@ -103,7 +105,7 @@ export function RecipesPage() {
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-10">
-      <div className="max-w-5xl mx-auto">
+      <div className="recipe-library max-w-5xl mx-auto">
         {/* Masthead */}
         <header className="flex items-center justify-between gap-2 mb-4">
           <ScreenTitle bold="私房" light="菜本" />
@@ -170,7 +172,7 @@ export function RecipesPage() {
             )}
           </div>
 
-          <div role="group" aria-label="菜本视图" className="grid grid-cols-3 gap-2 sm:flex sm:gap-2.5">
+          <div role="group" aria-label="菜本视图" className="recipe-views grid grid-cols-3 gap-2 sm:flex sm:gap-2.5">
             {([
               ["completed", "菜谱", completedCount],
               ["ideas", "待收录", ideaCount],
@@ -219,7 +221,7 @@ export function RecipesPage() {
                 <Star
                   className={cn(
                     "w-3.5 h-3.5",
-                    onlySignature ? "fill-[#C4483E] text-[#C4483E]" : "text-[#C4483E]",
+                    onlySignature ? "fill-destructive text-destructive" : "text-destructive",
                   )}
                   aria-hidden="true"
                 />
@@ -318,7 +320,7 @@ export function RecipesPage() {
                   <article
                     key={r.id}
                     className={cn(
-                      "ic-card card-stretched flex flex-col overflow-hidden transition-shadow hover:shadow-[var(--shadow-card-hover)]",
+                      "recipe-tile ic-card card-stretched flex flex-col overflow-hidden transition-shadow hover:shadow-[var(--shadow-card-hover)]",
                       isOrdered && "ic-selected",
                     )}
                   >
@@ -327,11 +329,11 @@ export function RecipesPage() {
                         src={coverSrc}
                         alt=""
                         loading="lazy"
-                        className="w-full aspect-[4/3] object-cover"
+                        className="recipe-photo w-full aspect-[4/3] object-cover"
                       />
                     )}
-                    <div className="flex-1 flex flex-col p-3.5 pb-14">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1 min-h-[18px]">
+                    <div className="recipe-copy flex-1 flex flex-col p-3.5 pb-14">
+                      <div className="recipe-flags flex flex-wrap items-center gap-1.5 mb-1 min-h-[18px]">
                         {r.isSignature && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
                             <Star className="w-3 h-3 fill-current" aria-hidden="true" />
@@ -360,14 +362,15 @@ export function RecipesPage() {
 
                       <div className="mt-1.5 text-[12px] text-muted-foreground truncate tabular-nums">
                         {r.steps.length} 步
-                        {r.isDraft && bowls > 0 && <span className="ml-2">{bowls} 碗</span>}
+                        {(r.isDraft || compact) && bowls > 0 && <span className="ml-2">{bowls} 碗</span>}
+                        {compact && !r.isDraft && !bowls && <span className="ml-2">只用调料</span>}
                         {r.tags.length > 0 && (
                           <span className="ml-2">{r.tags.slice(0, 3).join(" · ")}</span>
                         )}
                       </div>
                     </div>
 
-                    <div className="absolute left-3.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                    <div className="recipe-actions absolute left-3.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 pointer-events-none">
                       {r.isDraft ? (
                         <Button
                           type="button"
@@ -381,20 +384,18 @@ export function RecipesPage() {
                         </Button>
                       ) : (
                         <>
-                          <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
-                            {bowls > 0 ? (
-                              <BowlGlyphs count={bowls} className="text-primary" />
-                            ) : (
-                              <span>只用调料</span>
-                            )}
-                          </span>
+                          {!compact && (
+                            <span className="flex items-center text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
+                              {bowls > 0 ? <BowlGlyphs count={bowls} className="text-primary" /> : "只用调料"}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleQuickOrder(r.id, r.title)}
                             aria-pressed={isOrdered}
                             aria-label={isOrdered ? `从聚餐移出 ${r.title}` : `点 ${r.title}`}
                             className={cn(
-                              "card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
+                              "order-button card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
                               isOrdered
                                 ? "bg-primary text-primary-foreground"
                                 : "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground",

@@ -11,10 +11,13 @@ const systemBars = registerPlugin<{
 }>("TheoSystemBars");
 
 export function syncSystemBars(): void {
-  if (Capacitor.getPlatform() !== "android" || !Capacitor.isPluginAvailable("TheoSystemBars")) return;
+  if (typeof document === "undefined") return;
   const cook = document.querySelector(".cook-theme");
   const style = getComputedStyle(cook ?? document.documentElement);
   const color = style.getPropertyValue(cook ? "--cook-bg" : "--background").trim();
+  if (!color) return;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  if (Capacitor.getPlatform() !== "android" || !Capacitor.isPluginAvailable("TheoSystemBars")) return;
   void systemBars.setBackground({ color }).catch(() => {
     // The native window theme remains the fallback.
   });

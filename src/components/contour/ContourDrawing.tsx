@@ -1,5 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
+import { usePlannerStore } from "@/stores/plannerStore";
+import { TableDrawing } from "./TableDrawing";
 
 /**
  * Icemint Contour v2.0 Signature Illustrations (DESIGN.md §4.8):
@@ -30,6 +32,11 @@ export function ContourDrawing({
   onMintBand = false,
   className,
 }: ContourDrawingProps) {
+  const appearance = usePlannerStore(state => state.appearance);
+  if ((appearance === "celadon" || appearance === "yuzu") &&
+      (variant === "today" || variant === "login" || variant === "banquet")) {
+    return <TableDrawing appearance={appearance} dinner={variant === "banquet"} className={className} />;
+  }
   const discFill = onMintBand ? "var(--card)" : "var(--ic-disc)";
 
   if (variant === "today") {

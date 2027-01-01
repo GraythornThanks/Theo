@@ -72,7 +72,7 @@ export function RecipeCategoryBar({ children, label = "按分类筛选" }: {
 
   const endDrag = () => { drag.current = null; };
   return (
-    <div ref={bar} className="flex min-w-0 items-center gap-1.5">
+    <div ref={bar} className="category-bar flex min-w-0 items-center gap-1.5">
       {overflow && arrow(true)}
       <div
         ref={viewport}

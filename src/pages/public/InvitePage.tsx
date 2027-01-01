@@ -202,7 +202,7 @@ export function InvitePage() {
           </div>
         ) : errorMsg ? (
           <div className="ic-card py-14 px-6 mt-8 text-center max-w-md mx-auto">
-            <ShieldAlert className="w-10 h-10 text-[#C4483E] mx-auto mb-3" aria-hidden="true" />
+            <ShieldAlert className="w-10 h-10 text-destructive mx-auto mb-3" aria-hidden="true" />
             <h1 className="text-[20px] font-semibold text-foreground m-0 mb-2">
               这个点菜链接打不开
             </h1>
@@ -212,7 +212,7 @@ export function InvitePage() {
           <>
             {/* Mint Hero Invitation Band */}
             <header className="ic-card overflow-hidden mb-5">
-              <div className="bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)] px-5 py-4">
+              <div className="meal-header bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)] px-5 py-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[12.5px] font-semibold text-primary">
                     李娃请你点菜

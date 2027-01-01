@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   UtensilsCrossed,
 } from "lucide-react";
+import { TheoMark } from "@/components/contour/TheoMark";
 import { cn } from "@/lib/utils";
 import { storage } from "@/adapters/storage";
 import { useAuthStore } from "@/stores/authStore";
@@ -218,12 +219,12 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
     <nav
       aria-label="主导航"
       className={cn(
-        "bg-card z-30 select-none shrink-0",
+        "theo-nav bg-card z-30 select-none shrink-0",
         hideMobileBar ? "hidden md:flex" : "flex",
         // Mobile fixed bottom bar
         "safe-bottom-bar fixed inset-x-0 bottom-0 flex-row items-center justify-around px-1.5 pt-1.5 shadow-[var(--shadow-bar)]",
-        // Desktop 68px vertical left rail
-        "md:static md:overflow-y-auto md:[&>*]:shrink-0 md:inset-auto md:h-full md:w-[68px] md:flex-col md:justify-start md:gap-1 md:px-0 md:py-3.5 md:shadow-none md:border-r md:border-border"
+        // Desktop rail, shared with the fixed kitchen action bars
+        "md:static md:overflow-y-auto md:[&>*]:shrink-0 md:inset-auto md:h-full md:w-[var(--nav-width)] md:flex-col md:justify-start md:gap-1 md:px-0 md:py-3.5 md:shadow-none md:border-r md:border-border"
       )}
     >
       {/* Desktop brand mark */}
@@ -232,13 +233,14 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         onClick={() => goTo("/tasks")}
         aria-label="Theo 首页"
         title="Theo · 日程与私房厨房"
-        className="hidden md:block h-9 w-9 shrink-0 mb-2.5 rounded-[8px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2"
+        className="nav-brand hidden md:block h-9 w-9 shrink-0 mb-2.5 rounded-[8px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2"
       >
-        <img src="/icon.svg" alt="" width={36} height={36} />
+        <TheoMark size={36} />
+        <span aria-hidden="true">Theo</span>
       </button>
 
       {/* Desktop Rail */}
-      <div className="hidden md:flex flex-col items-center gap-1 w-full">
+      <div className="nav-sections hidden md:flex flex-col items-center gap-1 w-full">
         {[...PLANNER_NAV, NOTE_NAV].map((item) => {
           const active = isActive(item.path);
           return (
@@ -249,7 +251,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               title={`${item.label}（${item.shortcut}）`}
               onClick={() => goTo(item.path)}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
+                "nav-item relative flex flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
                 active
                   ? "text-primary font-semibold bg-[color-mix(in_oklab,var(--primary)_9%,transparent)]"
                   : "text-[var(--ic-tab-rest)] hover:text-foreground hover:bg-[var(--ic-hover)] font-medium"
@@ -258,16 +260,16 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
+                  className="nav-mark absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
                 />
               )}
               <NavIcon path={item.path} active={active} />
-              <span className="text-[10.5px] leading-none">{item.label}</span>
+              <span className="nav-label text-[10.5px] leading-none">{item.label}</span>
             </button>
           );
         })}
 
-        <div aria-hidden="true" className="w-8 h-px bg-border my-1.5" />
+        <div aria-hidden="true" className="nav-divider w-8 h-px bg-border my-1.5" />
 
         {KITCHEN_NAV.map((item) => {
           const active = isActive(item.path);
@@ -280,7 +282,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               title={`${item.label}（${item.shortcut}）`}
               onClick={() => goTo(item.path)}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
+                "nav-item relative flex flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
                 active
                   ? "text-primary font-semibold bg-[color-mix(in_oklab,var(--primary)_9%,transparent)]"
                   : "text-[var(--ic-tab-rest)] hover:text-foreground hover:bg-[var(--ic-hover)] font-medium"
@@ -289,13 +291,13 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
+                  className="nav-mark absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
                 />
               )}
               <NavIcon path={item.path} active={active} />
-              <span className="text-[10.5px] leading-none">{item.label}</span>
+              <span className="nav-label text-[10.5px] leading-none">{item.label}</span>
               {count > 0 && (
-                <span className="absolute right-1 top-1 min-w-[16px] h-4 px-1 rounded-[5px] bg-primary text-primary-foreground text-[10px] font-semibold leading-4 text-center tabular-nums">
+                <span className="nav-count absolute right-1 top-1 min-w-[16px] h-4 px-1 rounded-[5px] bg-primary text-primary-foreground text-[10px] font-semibold leading-4 text-center tabular-nums">
                   {count > 99 ? "99+" : count}
                 </span>
               )}
@@ -311,7 +313,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         title={`设置（8）· ${syncLabel}`}
         onClick={() => goTo("/settings")}
         className={cn(
-          "hidden md:flex relative mt-auto flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
+          "nav-item nav-settings hidden md:flex relative mt-auto flex-col items-center justify-center gap-1 rounded-[6px] h-[48px] w-[52px] transition-colors cursor-pointer",
           isActive("/settings")
             ? "text-primary font-semibold bg-[color-mix(in_oklab,var(--primary)_9%,transparent)]"
             : "text-[var(--ic-tab-rest)] hover:text-foreground hover:bg-[var(--ic-hover)] font-medium"
@@ -320,13 +322,13 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
         {isActive("/settings") && (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
+            className="nav-mark absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-[2px] bg-primary"
           />
         )}
         <span
           title={syncLabel}
           className={cn(
-            "absolute right-2 top-1.5 h-2 w-2 rounded-full",
+            "nav-status absolute right-2 top-1.5 h-2 w-2 rounded-full",
             syncDotClass
           )}
         />
@@ -334,11 +336,11 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
           className="h-[20px] w-[20px]"
           strokeWidth={isActive("/settings") ? 2.1 : 1.6}
         />
-        <span className="text-[10.5px] leading-none">设置</span>
+        <span className="nav-label text-[10.5px] leading-none">设置</span>
       </button>
 
       {/* Mobile Dual-Face Bottom Bar */}
-      <div className="flex md:hidden flex-1 flex-row items-center justify-around">
+      <div className="nav-tabs flex md:hidden flex-1 flex-row items-center justify-around">
         {[...mobileTabs, NOTE_NAV].map((item) => {
           const active = isActive(item.path);
           const count = badgeFor(item.path);
@@ -349,7 +351,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               aria-current={active ? "page" : undefined}
               onClick={() => goTo(item.path)}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1 py-1 transition-colors cursor-pointer",
+                "nav-tab relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1 py-1 transition-colors cursor-pointer",
                 active
                   ? "text-primary font-semibold"
                   : "text-[var(--ic-tab-rest)] hover:text-foreground font-medium"
@@ -358,11 +360,11 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-3 right-3 h-[2px] rounded-[2px] bg-primary"
+                  className="nav-mark absolute top-0 left-3 right-3 h-[2px] rounded-[2px] bg-primary"
                 />
               )}
               <NavIcon path={item.path} active={active} />
-              <span className="text-[10.5px] leading-none">{item.label}</span>
+              <span className="nav-label text-[10.5px] leading-none">{item.label}</span>
               {count > 0 && (
                 <span className="absolute right-1.5 top-0.5 min-w-[15px] h-[15px] px-1 rounded-[5px] bg-primary text-primary-foreground text-[9.5px] font-semibold leading-[15px] text-center tabular-nums">
                   {count > 99 ? "99+" : count}
@@ -377,7 +379,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
           type="button"
           onClick={handleMobileFlip}
           aria-label={mobileFace === "planner" ? "切换到厨房" : "切换到日程"}
-          className="relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1.5 py-1 bg-[var(--pastel-mint)] text-foreground font-semibold cursor-pointer active:opacity-85"
+          className="nav-flip nav-tab relative flex flex-col items-center justify-center gap-1 rounded-[6px] min-h-[44px] min-w-0 flex-1 px-1.5 py-1 bg-[var(--pastel-mint)] text-foreground font-semibold cursor-pointer active:opacity-85"
         >
           {mobileFace === "planner" && kitchenActivityDot && (
             <span
@@ -393,7 +395,7 @@ export function TheoRail({ onNavigate }: { onNavigate?: () => void }) {
           ) : (
             <CalendarDays className="h-[20px] w-[20px]" strokeWidth={1.9} />
           )}
-          <span className="text-[10.5px] leading-none">
+          <span className="nav-label text-[10.5px] leading-none">
             {mobileFace === "planner" ? "厨房" : "日程"}
           </span>
         </button>

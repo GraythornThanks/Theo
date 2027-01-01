@@ -196,7 +196,7 @@ export function EventMatchPage() {
       </div>
 
       {/* Fixed Bottom Confirm Bar */}
-      <div className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
+      <div className="fixed bottom-0 left-0 md:left-[var(--nav-width)] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-lg mx-auto px-3 py-2.5">
           <Button
             type="button"

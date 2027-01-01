@@ -1,16 +1,13 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * Icemint Contour White Card (DESIGN.md §4):
- * Pure white surface, 8px radius, no border, single quiet shadow.
- */
+/** Shared card surface. Radius and elevation follow the current appearance. */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
       className={cn(
-        "rounded-[8px] bg-card text-card-foreground shadow-[var(--shadow-card)]",
+        "rounded-lg bg-card text-card-foreground shadow-[var(--shadow-card)]",
         className
       )}
       {...props}

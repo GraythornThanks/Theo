@@ -8,12 +8,12 @@
 
 首次打开时，请在登录页确认服务器地址。自建服务可在「服务器连接设置」中填写完整地址，无需追加 `/api`。Theo 使用独立的应用包名，迁移后可用原厨房主理人账号登录。
 
-个人效率（Planner）与私厨生活（Kitchen）一体化全栈工作台，基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui (Radix UI) + Zustand v5 + IndexedDB** 与 **FastAPI + SQLModel + Alembic + SQLite WAL** 构建，支持 **Web PWA** 与 **Capacitor 7 Android APK（`com.graythorn.theo`）**。全站视觉严格遵循 [DESIGN.md](./docs/DESIGN.md)（**Icemint Contour v2.0**）设计系统。
+个人效率（Planner）与私厨生活（Kitchen）一体化全栈工作台，基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui (Radix UI) + Zustand v5 + IndexedDB** 与 **FastAPI + SQLModel + Alembic + SQLite WAL** 构建，支持 **Web PWA** 与 **Capacitor 7 Android APK（`com.graythorn.theo`）**。在「设置 → 界面风格」可预览和切换青瓷、靛蓝、柚子与冰薄荷，详见[使用指南](./docs/USER_GUIDE.md#切换界面风格)。
 
 ## 已实现功能（Phase 1–4 已完成）
 
 ### 效率域（Planner）
-- **任务管理（`/tasks`）**：今日安排进度头卡（Icemint 轮廓插画与农历）、自然语言速记解析（支持 `明天 持续3天 接口联调 #发布 !高`、`12月15日-12月18日`、`周二到周五`）、自定义清单（列表 / `@dnd-kit` 跨端看板双视图）、分组折叠、子任务与标签、5 秒同步撤销栈。
+- **任务管理（`/tasks`）**：今日安排、任务进度与农历、自然语言速记解析（支持 `明天 持续3天 接口联调 #发布 !高`、`12月15日-12月18日`、`周二到周五`）、自定义清单（列表 / `@dnd-kit` 跨端看板双视图）、分组折叠、子任务与标签、5 秒同步撤销栈。
 - **日历与跨日泳道时间线（`/calendar`）** 在电脑网页版提供「月」「周」「3 日」「时间线」，移动网页版和 Android App 保留「日程」列表。时间线支持拖动任务改期、跨泳道改组、拉伸起止日期和拖选空白区域创建任务。
 - **四象限矩阵（`/matrix`）** 按优先级展示全部未完成任务，包括未设日期的任务。拖到其他象限即可调整优先级。
 - **习惯打卡（`/habits`）**：7 天进度环、单次与多次计数习惯（如喝水 8 杯）、薄荷色详情头图、2×2 马卡龙统计卡与月度补卡热力图。
@@ -151,7 +151,7 @@ cd server && uv run pytest -v
 ## 文档索引与路线图进度
 
 - [李娃与好友使用指南](./docs/USER_GUIDE.md)
-- 视觉设计规范：[DESIGN.md](./docs/DESIGN.md)（Icemint Contour v2.0）
+- 视觉设计规范：[四套界面风格与共用组件](./docs/DESIGN.md)
 - 技术选型与架构规范：[TECH_STACK.md](./docs/TECH_STACK.md)
 - 全栈融合与实施路线图：[THEO_PLAN.md](./docs/THEO_PLAN.md)
   - ✅ **Phase 1**：FastAPI + SQLModel + Alembic 12 表后端与全套 REST API

@@ -1,6 +1,7 @@
 import type { NoteDraft, QuickNote } from "@/types/notes";
 import { del as idbDel, get as idbGet, set as idbSet, update as idbUpdate } from "idb-keyval";
 import { syncSystemBars } from "./device";
+import { resolveAppearance, type Appearance } from "@/lib/appearance";
 import type { AccountUser, AuthType, UserRole } from "@/types/auth";
 import type { RecipeEdit } from "@/core/kitchen/recipeForm";
 import type { KitchenSnapshotCache } from "@/types/kitchen";
@@ -13,6 +14,7 @@ import type {
 } from "@/types/planner";
 
 export const SYNC_STORAGE_KEYS = {
+  APPEARANCE: "theo.appearance",
   THEME: "theo.theme",
   LEGACY_THEME: "rike.theme",
   AUTH_TOKEN: "theo.auth.token",
@@ -168,7 +170,7 @@ export function normalizeServerOrigin(raw: string): string {
   return clean;
 }
 
-export function applyThemeToDocument(mode: ThemeMode): void {
+export function applyThemeToDocument(mode: ThemeMode, appearance: Appearance = storage.getAppearance()): void {
   if (typeof document === "undefined") return;
   const prefersDark =
     typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -176,6 +178,7 @@ export function applyThemeToDocument(mode: ThemeMode): void {
       : false;
   const isDark = mode === "dark" || (mode === "system" && prefersDark);
   const root = document.documentElement;
+  root.dataset.appearance = appearance;
   root.classList.toggle("dark", isDark);
   const scheme = mode === "system" ? "light dark" : mode;
   root.style.colorScheme = scheme;
@@ -207,6 +210,15 @@ function workspaceKey(key: string): string {
 export const storage = {
   // ── Sync tier (<2KB keys) ────────────────────────────────────────────────────
 
+  getAppearance(): Appearance {
+    return resolveAppearance(syncGet(SYNC_STORAGE_KEYS.APPEARANCE));
+  },
+
+  setAppearance(appearance: Appearance): void {
+    syncSet(SYNC_STORAGE_KEYS.APPEARANCE, appearance);
+    applyThemeToDocument(storage.getTheme(), appearance);
+  },
+
   getTheme(): ThemeMode {
     const raw =
       syncGet(SYNC_STORAGE_KEYS.THEME) || syncGet(SYNC_STORAGE_KEYS.LEGACY_THEME);
@@ -216,6 +228,7 @@ export const storage = {
 
   setTheme(mode: ThemeMode): void {
     if (mode === "system") {
+      syncRemove(SYNC_STORAGE_KEYS.LEGACY_THEME);
       syncRemove(SYNC_STORAGE_KEYS.THEME);
     } else {
       syncSet(SYNC_STORAGE_KEYS.THEME, mode);

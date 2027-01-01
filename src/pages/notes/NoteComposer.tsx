@@ -47,7 +47,7 @@ export function QuickComposer({ onSaved }: { onSaved: () => void }) {
     return () => { active = false; };
   }, [scope]);
   return (
-    <section aria-label="新建随手记" className="ic-card px-4 pt-3.5 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3 focus-within:ring-1 focus-within:ring-primary">
+    <section aria-label="新建随手记" className="note-entry ic-card px-4 pt-3.5 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3 focus-within:ring-1 focus-within:ring-primary">
       {initial ? <NoteComposer initial={initial} cacheKey={scope} onSaved={onSaved} /> : <div className="h-32" />}
     </section>
   );

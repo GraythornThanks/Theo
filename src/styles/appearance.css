@@ -1,0 +1,276 @@
+/* The root and the four miniatures use the same color roles. Mint inherits index.css. */
+[data-appearance="celadon"] {
+  --background: #F2F6F3;
+  --foreground: #203C35;
+  --card: #FEFFFC;
+  --muted: #EDF3EE;
+  --muted-foreground: #576F65;
+  --primary: #176454;
+  --primary-foreground: #FFFFFF;
+  --border: #D6E2DA;
+  --ic-ink: #193E34;
+  --ic-ring-rest: #90A99F;
+  --ic-teal-soft: #C2E4D5;
+  --ic-band: #E0EFE6;
+  --ic-disc: #F6E8CA;
+  --ic-tab-rest: #516B62;
+  --rail: #173F37;
+  --rail-text: #C0D6CC;
+  --rail-selected: #315C50;
+  --art-ink: #175A4D;
+  --art-leaf: #79AC8E;
+  --art-fruit: #DB9347;
+  --art-glaze: #A9D5C0;
+  --art-paper: #FDFFF8;
+  --pastel-mint: #DEF0E6;
+  --pastel-mint-edge: #BFDBCB;
+  --pastel-ice: #DFEDEE;
+  --pastel-ice-edge: #BDD6DB;
+  --pastel-lavender: #EAE9F1;
+  --pastel-lavender-edge: #D3CEDF;
+  --pastel-cream: #F8EDD6;
+  --pastel-cream-edge: #EBD5AB;
+  --pastel-blush: #F9E4DB;
+  --pastel-blush-edge: #EDC7B6;
+  --display-font: "Songti SC", "STSong", "Source Han Serif CN", "Noto Serif CJK SC", "Noto Serif SC", "SimSun", serif;
+  --radius-bar: 4px;
+  --radius-tile: 9px;
+  --radius-ctl: 9px;
+  --radius-card: 15px;
+  --shadow-card: 0 0 0 1px rgb(38 87 65 / 7%), 0 3px 9px rgb(37 74 58 / 4%);
+  --shadow-bar: 0 -1px var(--border);
+  --shadow-float: 0 8px 30px rgb(15 55 40 / 15%);
+  --secondary-stroke: inset 0 0 0 1px color-mix(in srgb, var(--primary) 52%, transparent);
+}
+.dark[data-appearance="celadon"], .dark [data-appearance="celadon"] {
+  --background: #101C19;
+  --card: #192A25;
+  --foreground: #E5F1E9;
+  --muted: #22362F;
+  --muted-foreground: #AEC3B8;
+  --primary: #91D9B9;
+  --primary-foreground: #10382B;
+  --border: #31483F;
+  --ic-ink: #E0F3E7;
+  --ic-band: #203F34;
+  --ic-disc: #414030;
+  --ic-teal-soft: #315E4D;
+  --ic-tab-rest: #A4BFB2;
+  --ic-ring-rest: #769889;
+  --rail: #11221E;
+  --rail-selected: #26483F;
+  --art-ink: #9AD8B6;
+  --art-leaf: #639D7F;
+  --art-fruit: #F1BB72;
+  --art-glaze: #356B55;
+  --art-paper: #204435;
+  --shadow-card: 0 0 0 1px #273C34;
+}
+
+[data-appearance="indigo"] {
+  --background: #F9FAFD;
+  --foreground: #18213B;
+  --card: #FFFFFF;
+  --muted: #EEF1F7;
+  --muted-foreground: #536078;
+  --primary: #214FC2;
+  --primary-foreground: #FFFFFF;
+  --border: #D9DFEA;
+  --ic-ink: #1C2B49;
+  --ic-ring-rest: #8796AD;
+  --ic-tab-rest: #495770;
+  --ic-teal-soft: #CBDCFF;
+  --ic-band: #E5EDFF;
+  --ic-disc: #E2E9F6;
+  --pastel-mint: #E3ECFF;
+  --pastel-mint-edge: #B9CDF7;
+  --pastel-ice: #DCF1F5;
+  --pastel-ice-edge: #B4D8E2;
+  --pastel-lavender: #EBE7FB;
+  --pastel-lavender-edge: #CFC9F3;
+  --pastel-cream: #FFF0D4;
+  --pastel-cream-edge: #F5D192;
+  --pastel-blush: #FCE3E9;
+  --pastel-blush-edge: #F6C5CF;
+  --radius-bar: 2px;
+  --radius-tile: 4px;
+  --radius-ctl: 5px;
+  --radius-card: 7px;
+  --shadow-card: 0 0 0 1px var(--border);
+  --shadow-bar: 0 -1px var(--border);
+  --shadow-float: 0 2px 3px rgb(27 42 81 / 7%), 0 7px 22px rgb(27 42 81 / 12%);
+  --secondary-stroke: inset 0 0 0 1px var(--primary);
+}
+.dark[data-appearance="indigo"], .dark [data-appearance="indigo"] {
+  --background: #111624;
+  --foreground: #EAF0FF;
+  --card: #1A2133;
+  --muted: #222C40;
+  --muted-foreground: #AAB8D2;
+  --primary: #9EBBFF;
+  --primary-foreground: #10204D;
+  --border: #323F59;
+  --ic-ink: #E4EAF8;
+  --ic-ring-rest: #798AA9;
+  --ic-tab-rest: #AEBBDA;
+  --ic-band: #233459;
+  --ic-disc: #2E3961;
+  --ic-teal-soft: #334C7C;
+}
+
+[data-appearance="yuzu"] {
+  --background: #FFF8EB;
+  --foreground: #432C23;
+  --card: #FFFEFA;
+  --muted: #F8EEDD;
+  --muted-foreground: #785E4C;
+  --primary: #B63F16;
+  --primary-foreground: #FFFFFF;
+  --border: #EDDDC5;
+  --ic-ink: #493226;
+  --ic-ring-rest: #AC8F70;
+  --ic-tab-rest: #745B48;
+  --ic-teal-soft: #FFDCA9;
+  --ic-band: #FFDA81;
+  --ic-disc: #FFDF8D;
+  --art-ink: #5B3019;
+  --art-leaf: #649449;
+  --art-fruit: #F57624;
+  --art-glaze: #FFBC35;
+  --art-paper: #FFFDEF;
+  --pastel-mint: #FFE7C6;
+  --pastel-mint-edge: #F8C890;
+  --pastel-cream: #FFF0B7;
+  --pastel-cream-edge: #F3D573;
+  --pastel-blush: #FFDFD7;
+  --pastel-blush-edge: #F5B5A6;
+  --pastel-ice: #DDF0DD;
+  --pastel-ice-edge: #B9DBB6;
+  --pastel-lavender: #F2E5F6;
+  --pastel-lavender-edge: #DDC8EC;
+  --display-font: "Hiragino Maru Gothic ProN", "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --radius-bar: 5px;
+  --radius-tile: 12px;
+  --radius-ctl: 14px;
+  --radius-card: 22px;
+  --shadow-card: 0 2px 0 var(--border), 0 0 0 1px var(--border);
+  --shadow-bar: 0 -1px var(--border);
+  --shadow-float: 0 7px 24px rgb(80 46 19 / 16%);
+  --secondary-stroke: inset 0 0 0 1.5px var(--border);
+}
+.dark[data-appearance="yuzu"], .dark [data-appearance="yuzu"] {
+  --background: #231C19;
+  --card: #322620;
+  --foreground: #FFF1DB;
+  --muted: #3C3028;
+  --muted-foreground: #D6BCAB;
+  --primary: #FFAF71;
+  --primary-foreground: #411D0E;
+  --border: #513E31;
+  --ic-ink: #FFF1DB;
+  --ic-ring-rest: #AA8E79;
+  --ic-tab-rest: #DBC3AF;
+  --ic-band: #57351C;
+  --ic-disc: #553520;
+  --ic-teal-soft: #744223;
+  --art-leaf: #8DB66A;
+  --art-glaze: #FFBA39;
+}
+
+[data-appearance]:not([data-appearance="mint"]) {
+  --secondary: var(--card);
+  --popover: var(--card);
+  --secondary-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --accent: var(--pastel-mint);
+  --ic-hover: var(--muted);
+  --ic-tertiary: var(--muted-foreground);
+  --input: var(--border);
+  --ring: var(--primary);
+  --destructive: #B63930;
+  --pri-1: #3475A7;
+  --pri-0: var(--ic-ring-rest);
+  --scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 38%, transparent);
+  --selection: inset 0 0 0 1.5px var(--primary);
+  --shadow-card-hover: 0 0 0 1px var(--primary);
+  --marker-mint: var(--primary);
+}
+
+.dark[data-appearance]:not([data-appearance="mint"]), .dark [data-appearance]:not([data-appearance="mint"]) {
+  --pastel-mint: color-mix(in srgb, var(--primary) 15%, var(--card));
+  --pastel-mint-edge: color-mix(in srgb, var(--primary) 34%, var(--card));
+  --pastel-lavender: color-mix(in srgb, #BAA2ED 15%, var(--card));
+  --pastel-lavender-edge: color-mix(in srgb, #BAA2ED 34%, var(--card));
+  --pastel-cream: color-mix(in srgb, #F6C34F 15%, var(--card));
+  --pastel-cream-edge: color-mix(in srgb, #F6C34F 34%, var(--card));
+  --pastel-ice: color-mix(in srgb, #76C4DD 15%, var(--card));
+  --pastel-ice-edge: color-mix(in srgb, #76C4DD 34%, var(--card));
+  --pastel-blush: color-mix(in srgb, #FD958D 15%, var(--card));
+  --pastel-blush-edge: color-mix(in srgb, #FD958D 34%, var(--card));
+  --destructive: #FF968C;
+  --pri-1: #7FC3F5;
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 32%);
+}
+
+/* Map legacy fixed utilities in the same layer, leaving side-specific radii and circles alone. */
+@layer utilities {
+  .rounded-\[4px\] { border-radius: var(--radius-bar); }
+  .rounded-\[5px\] { border-radius: var(--radius-tile); }
+  .rounded-\[6px\] { border-radius: var(--radius-ctl); }
+  .rounded-\[8px\] { border-radius: var(--radius-card); }
+}
+
+:root:not([data-appearance="mint"]) {
+  --ic-hover: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+:root:not([data-appearance="mint"]) :where(h1, h2, .dialog-heading) {
+  font-family: var(--display-font);
+}
+:root:not([data-appearance="mint"]) .screen-title > span > span {
+  font-weight: inherit;
+}
+:root[data-appearance="celadon"] .screen-title {
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+:root[data-appearance="indigo"] .screen-title {
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+:root[data-appearance="yuzu"] .screen-title {
+  font-weight: 750;
+  letter-spacing: -.02em;
+}
+:root[data-appearance="indigo"] .task-checkbox > span { border-radius: 4px; }
+:root[data-appearance="yuzu"] .task-checkbox > span { border-width: 2px; }
+:root:not([data-appearance="mint"]) :where(.ic-icon-tile, .bowl-body, .bowl-rim):where(:not(.cook-theme *, .is-ready *)) {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+:root:not([data-appearance="mint"]) .ic-icon-tile { border-radius: var(--radius-tile); }
+:root[data-appearance="yuzu"] :where(.ui-button, .task-fab, .order-button) { border-radius: 999px; }
+:root[data-appearance="yuzu"] .ui-button[data-size="default"] { min-height: 42px; }
+:root[data-appearance="yuzu"] .ui-button[data-size="slab"] { min-height: 52px; }
+:root[data-appearance="indigo"] .ui-button[data-variant="secondary"] { color: var(--primary); }
+:root[data-appearance="celadon"] .ui-button[data-variant="secondary"] { color: var(--primary); }
+:root:not([data-appearance="mint"]) .segmented {
+  gap: 3px;
+  padding: 3px;
+  border-radius: calc(var(--radius-ctl) + 3px);
+  background: var(--muted);
+}
+:root:not([data-appearance="mint"]) .segmented > button {
+  box-shadow: none;
+  background: transparent;
+}
+:root:not([data-appearance="mint"]) .segmented > button[aria-pressed=true] {
+  color: var(--primary);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(14 26 42 / 12%);
+}
+:root[data-appearance="indigo"] .segmented > button[aria-pressed=true] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+:root[data-appearance="indigo"] .segmented { gap: 1px; padding: 2px; }

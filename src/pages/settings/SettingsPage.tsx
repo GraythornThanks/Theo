@@ -68,7 +68,7 @@ import { useNoteStore } from "@/stores/noteStore";
 import { usePlannerStore } from "@/stores/plannerStore";
 import { useRecipeStore } from "@/stores/recipeStore";
 import { toast } from "@/stores/toastStore";
-import type { ThemeMode } from "@/types/planner";
+import { AppearanceSettings } from "./AppearanceSettings";
 
 const TOKEN_EXPIRY_CHOICES = [
   { value: 0, label: "永不过期" },
@@ -95,8 +95,6 @@ export function SettingsPage() {
   const navigate = useNavigate();
 
   // Planner store
-  const theme = usePlannerStore((s) => s.ui.theme);
-  const setTheme = usePlannerStore((s) => s.setTheme);
   const notes = useNoteStore((s) => s.notes);
   const plannerLists = usePlannerStore((s) => s.lists);
   const plannerTasks = usePlannerStore((s) => s.tasks);
@@ -391,7 +389,7 @@ export function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-10">
-      <div className="max-w-3xl mx-auto flex flex-col gap-5">
+      <div className="settings-column max-w-3xl mx-auto flex flex-col gap-5">
         <header className="flex items-center justify-between gap-3">
           <ScreenTitle bold="系统" light="设置" />
           <span className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-[6px] bg-card shadow-[var(--shadow-card)] text-[12.5px] font-medium text-muted-foreground tabular-nums">
@@ -409,73 +407,7 @@ export function SettingsPage() {
           </span>
         </header>
 
-        {/* Card 1: Appearance & Planner */}
-        <section className="ic-card p-4 sm:p-5" aria-labelledby="set-appearance">
-          <h2 id="set-appearance" className="text-[15px] font-semibold text-foreground m-0 mb-3.5">
-            外观与效率
-          </h2>
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-[14px] font-medium text-foreground">界面主题</div>
-                <div className="text-[12.5px] text-muted-foreground">
-                  浅色冰薄荷 / 暗色深岩 / 跟随系统
-                </div>
-              </div>
-              <SegmentedControl<ThemeMode>
-                ariaLabel="切换界面主题"
-                size="sm"
-                value={theme}
-                onChange={setTheme}
-                options={[
-                  { value: "system", label: "跟随系统" },
-                  { value: "light", label: "浅色" },
-                  { value: "dark", label: "深色" },
-                ]}
-              />
-            </div>
-
-            <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-[14px] font-medium text-foreground">示例数据</div>
-                <div className="text-[12.5px] text-muted-foreground tabular-nums">
-                  {plannerLists.length} 个清单 · {plannerTasks.length} 条任务 ·{" "}
-                  {plannerHabits.length} 项习惯 · {recipes.length} 道菜谱
-                </div>
-                <div className="text-[12px] text-muted-foreground mt-0.5">
-                  一键清空或恢复内置示例，不会删除你自己新建的数据
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setDemoScope("all");
-                    setModal("clearDemo");
-                  }}
-                  className="text-[#C4483E] hover:text-[#C4483E] border-[#C4483E]/30 hover:bg-[var(--pastel-blush)]/60"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  清空示例数据
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setDemoScope("all");
-                    setModal("restoreDemo");
-                  }}
-                >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  恢复示例数据
-                </Button>
-              </div>
-            </div>
-          </div>
-        </section>
+        <AppearanceSettings />
 
         {/* Card 2: Kitchen Preferences & Invite Link */}
         <section className="ic-card p-4 sm:p-5" aria-labelledby="set-kitchen">
@@ -610,7 +542,7 @@ export function SettingsPage() {
               type="button"
               variant="outline"
               onClick={() => void handleLogout()}
-              className="text-[#C4483E] hover:text-[#C4483E] border-[#C4483E]/30 hover:bg-[var(--pastel-blush)]/60"
+              className="text-destructive hover:text-destructive border-destructive/30 hover:bg-[var(--pastel-blush)]/60"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
               退出登录
@@ -707,6 +639,48 @@ export function SettingsPage() {
             </div>
           )}
         </section>
+
+        <section className="ic-card p-4 sm:p-5" aria-labelledby="set-demo">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="set-demo" className="text-[15px] font-semibold">示例数据</h2>
+              <div className="text-[12.5px] text-muted-foreground tabular-nums">
+                {plannerLists.length} 个清单 · {plannerTasks.length} 条任务 ·{" "}
+                {plannerHabits.length} 项习惯 · {recipes.length} 道菜谱
+              </div>
+              <div className="text-[12px] text-muted-foreground mt-0.5">
+                一键清空或恢复内置示例，不会删除你自己新建的数据
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDemoScope("all");
+                  setModal("clearDemo");
+                }}
+                className="text-destructive hover:text-destructive border-destructive/30 hover:bg-[var(--pastel-blush)]/60"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                清空示例数据
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setDemoScope("all");
+                  setModal("restoreDemo");
+                }}
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                恢复示例数据
+              </Button>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Modal: Friend Taboos */}
@@ -758,7 +732,7 @@ export function SettingsPage() {
                       type="button"
                       onClick={() => void removeFriendTaboo(r)}
                       aria-label={`移除忌口 ${r}`}
-                      className="grid place-items-center w-7 h-7 rounded-[6px] text-muted-foreground hover:text-[#C4483E] cursor-pointer"
+                      className="grid place-items-center w-7 h-7 rounded-[6px] text-muted-foreground hover:text-destructive cursor-pointer"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -1050,7 +1024,7 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => void revokeApiToken(t.id)}
                     aria-label={`吊销令牌 ${t.name}`}
-                    className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-[#C4483E] cursor-pointer"
+                    className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-destructive cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>

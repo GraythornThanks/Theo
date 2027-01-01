@@ -346,7 +346,7 @@ export function TaskSidebar({ inDrawer = false }: TaskSidebarProps) {
   );
 
   return (
-    <div className="flex h-full flex-col bg-background">
+    <div className="list-sidebar flex h-full flex-col bg-background">
       <label className="mx-3 mt-3.5 mb-2 flex h-12 shrink-0 items-center md:h-10 gap-2 px-3 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow">
         <Search className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.6} />
         <input

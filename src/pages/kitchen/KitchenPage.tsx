@@ -624,7 +624,7 @@ export function KitchenPage() {
                           }}
                           aria-label={`清空分区 ${group.category} 的待买项`}
                           title="一键清空这个分区的待买项"
-                          className="grid place-items-center w-7 h-7 rounded-[6px] text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+                          className="grid place-items-center w-7 h-7 rounded-[6px] text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -642,7 +642,7 @@ export function KitchenPage() {
                               key={item.id}
                               inert={pending}
                               aria-busy={pending}
-                              className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-3 pr-2 sm:pr-3 py-1.5 aria-busy:opacity-60"
+                              className="shopping-row flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-3 pr-2 sm:pr-3 py-1.5 aria-busy:opacity-60"
                             >
                               <div className="min-w-0 flex-[1_1_6.25rem]">
                                 <div className="flex items-start">
@@ -723,7 +723,7 @@ export function KitchenPage() {
                                   type="button"
                                   onClick={() => removeShoppingItem(item.id)}
                                   aria-label={`从清单移除 ${item.standardName}`}
-                                  className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+                                  className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
@@ -883,7 +883,7 @@ export function KitchenPage() {
                                   "inline-flex items-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold border cursor-pointer shrink-0 transition-colors",
                                   item.urgent
                                     ? "bg-[#C4483E] border-[#C4483E] text-white"
-                                    : "border-border bg-card text-muted-foreground hover:border-[#C4483E] hover:text-[#C4483E]",
+                                    : "border-border bg-card text-muted-foreground hover:border-[#C4483E] hover:text-destructive",
                                 )}
                               >
                                 <Flame className="w-3.5 h-3.5" aria-hidden="true" />
@@ -900,7 +900,7 @@ export function KitchenPage() {
                                 type="button"
                                 onClick={() => removeFridgeItem(item.id)}
                                 aria-label={`${item.standardName} 用完了，移除`}
-                                className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+                                className="grid place-items-center w-8 h-8 rounded-[6px] shrink-0 text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
@@ -953,7 +953,7 @@ export function KitchenPage() {
                               {m.status === "ready" ? "现在就能做" : `缺 ${m.missingMain.length} 样`}
                             </span>
                             {m.usesExpiringSoon && (
-                              <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#C4483E]">
+                              <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-destructive">
                                 <Flame className="w-3.5 h-3.5" aria-hidden="true" />
                                 先吃临期的
                               </span>
@@ -1025,7 +1025,7 @@ export function KitchenPage() {
                     type="button"
                     onClick={() => void removeAisleCategory(cat)}
                     aria-label={`删除分区 ${cat}`}
-                    className="grid place-items-center w-5 h-5 rounded-[4px] text-muted-foreground hover:text-[#C4483E] cursor-pointer"
+                    className="grid place-items-center w-5 h-5 rounded-[4px] text-muted-foreground hover:text-destructive cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -1132,7 +1132,7 @@ export function KitchenPage() {
                       type="button"
                       onClick={() => void removeIngredientZone(ing)}
                       aria-label={`解除 ${ing} 分区绑定`}
-                      className="grid place-items-center w-7 h-7 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] cursor-pointer"
+                      className="grid place-items-center w-7 h-7 rounded-[6px] shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -1463,7 +1463,7 @@ function PantryEditForm({
               type="button"
               onClick={() => onRemoveStaple(name)}
               aria-label={`移除调料 ${name}`}
-              className="grid place-items-center w-5 h-5 rounded-[4px] text-muted-foreground hover:text-[#C4483E] cursor-pointer"
+              className="grid place-items-center w-5 h-5 rounded-[4px] text-muted-foreground hover:text-destructive cursor-pointer"
             >
               <X className="w-3 h-3" aria-hidden="true" />
             </button>

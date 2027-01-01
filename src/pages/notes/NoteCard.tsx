@@ -65,7 +65,7 @@ export function NoteCard({ note, onTag, onEdit }: NoteCardProps) {
   const { item, pinned } = note;
   const pinLabel = pinned ? "取消置顶" : "置顶";
   return (
-    <article className="ic-card px-3.5 pt-2.5 pb-4 sm:px-5 sm:pb-5">
+    <article className="note-paper ic-card px-3.5 pt-2.5 pb-4 sm:px-5 sm:pb-5">
       <header className="mb-1.5 flex items-center gap-1 text-[12px] text-muted-foreground">
         <time className="tabular-nums" dateTime={note.createdAt} title={created.toLocaleString("zh-CN")}>
           {pinned && created.toLocaleDateString("zh-CN", { month: "short", day: "numeric" }) + " "}

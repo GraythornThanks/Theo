@@ -294,9 +294,9 @@ export function EventsPage() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Order Slip */}
-            <article className="lg:col-span-8 ic-card overflow-hidden">
+            <article className="meal-ticket lg:col-span-8 ic-card overflow-hidden">
               {/* Mint Hero Band */}
-              <header className="bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)] px-5 py-4 flex items-center justify-between gap-4">
+              <header className="meal-header bg-[var(--pastel-mint)] border-b border-[var(--pastel-mint-edge)] px-5 py-4 flex items-center justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-[22px] sm:text-[25px] font-semibold leading-tight text-foreground m-0 truncate">
@@ -308,7 +308,7 @@ export function EventsPage() {
                         activeEvent.status === "open"
                           ? "bg-card text-primary ic-selected"
                           : activeEvent.status === "locked"
-                            ? "bg-[var(--pastel-cream)] text-[#9B6211]"
+                            ? "bg-[var(--pastel-cream)] text-[#9B6211] dark:text-[#FFD183]"
                             : "bg-muted text-muted-foreground",
                       )}
                     >
@@ -341,7 +341,7 @@ export function EventsPage() {
                 <ContourDrawing
                   variant="banquet"
                   onMintBand
-                  className="hidden sm:block w-32 h-22 shrink-0"
+                  className="meal-drawing hidden sm:block w-32 h-22 shrink-0"
                 />
               </header>
 
@@ -373,7 +373,7 @@ export function EventsPage() {
                       const warning = conflict && tabooStyle[conflict.hits.some(h => h.level === "confirmed") ? "confirmed" : "review"];
                       const editable = activeEvent.status === "open";
                       return (
-                        <li key={dish.recipeId} className="py-3.5 flex items-center gap-3">
+                        <li key={dish.recipeId} className="meal-row py-3.5 flex items-center gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <button
@@ -417,7 +417,7 @@ export function EventsPage() {
                           </div>
 
                           {/* 6px Portion Stepper */}
-                          <div className="flex items-center shrink-0 rounded-[6px] border border-border bg-background">
+                          <div className="portion-stepper flex items-center shrink-0 rounded-[6px] border border-border bg-background">
                             <button
                               type="button"
                               disabled={!editable || (dish.portions || 1) <= 1}
@@ -449,7 +449,7 @@ export function EventsPage() {
                               type="button"
                               onClick={() => void removeDishFromEvent(dish.recipeId)}
                               aria-label={`移出菜单：${recipe?.title || ""}`}
-                              className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+                              className="grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
                             >
                               <X className="w-4 h-4" aria-hidden="true" />
                             </button>
@@ -505,7 +505,7 @@ export function EventsPage() {
                   variant="ghost"
                   size="sm"
                   onClick={() => setConfirmDeleteId(activeEvent.id)}
-                  className="text-[#C4483E] hover:text-[#C4483E] ml-auto"
+                  className="text-destructive hover:text-destructive ml-auto"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   删除聚餐
@@ -548,7 +548,7 @@ export function EventsPage() {
                     />
                   )}
                   {activeEvent.inviteActive && (
-                    <Button type="button" variant="ghost" size="sm" className="mt-2 text-[#C4483E]"
+                    <Button type="button" variant="ghost" size="sm" className="mt-2 text-destructive"
                       disabled={sharing} onClick={() => void handleInvite("revoke")}>
                       撤销本场链接
                     </Button>

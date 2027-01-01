@@ -144,7 +144,7 @@ function DraggableTaskRow({
     <li
       ref={setNodeRef}
       className={cn(
-        "group flex items-center gap-2.5 min-h-[52px] px-3 py-2 rounded-[8px] bg-card shadow-[var(--shadow-card)] transition-all pointer-coarse:gap-0 pointer-coarse:pl-0 pointer-coarse:pr-1",
+        "task-entry group flex items-center gap-2.5 min-h-[52px] px-3 py-2 rounded-[8px] bg-card shadow-[var(--shadow-card)] transition-all pointer-coarse:gap-0 pointer-coarse:pl-0 pointer-coarse:pr-1",
         wrapDate && "max-sm:grid max-sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]",
         selected && "ic-selected",
         isDragging && "opacity-40"
@@ -819,9 +819,9 @@ export function TasksPage() {
       >
         {/* Header: Today Hero Card vs Standard Screen Header */}
         {todayStats ? (
-          <Card className="p-5 sm:p-[22px] mb-5">
+          <Card className="day-header p-5 sm:p-[22px] mb-5">
             <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="day-info min-w-0 flex-1 space-y-2.5">
                 <div className="flex items-center gap-2">
                   <Button
                     variant="ghost"
@@ -835,11 +835,11 @@ export function TasksPage() {
                   <ScreenTitle bold="今日" light="安排" />
                 </div>
                 <p className="text-[14px] text-muted-foreground">
-                  {now.getMonth() + 1}月{now.getDate()}日 {WEEK_CN[now.getDay()]}
-                  {lu ? ` · 农历${lu.month}${lu.day}` : ""} · 第 {isoWeek(now)} 周
+                  <span>{now.getMonth() + 1}月{now.getDate()}日 {WEEK_CN[now.getDay()]}</span>
+                  {lu && <span> · 农历{lu.month}{lu.day}</span>}<span> · 第 {isoWeek(now)} 周</span>
                 </p>
                 {/* 4px Icemint Teal Progress Line */}
-                <div className="pt-1 max-w-[320px] space-y-1.5">
+                <div className="day-progress pt-1 max-w-[320px] space-y-1.5">
                   <div
                     role="progressbar"
                     aria-label="今天任务完成进度"
@@ -861,7 +861,7 @@ export function TasksPage() {
               </div>
               <ContourDrawing
                 variant="today"
-                className="hidden sm:block h-[110px] w-[162px]"
+                className="day-drawing hidden sm:block h-[110px] w-[162px]"
               />
             </div>
           </Card>
@@ -1022,7 +1022,7 @@ export function TasksPage() {
         {/* Quick Add Bar */}
         {viewInfo.ctx && (
           <div className="mb-5 pointer-coarse:mb-3">
-            <div className="flex items-center gap-2.5 min-h-12 px-4 py-1 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow pointer-coarse:pr-1 pointer-coarse:pl-3">
+            <div className="quick-entry flex items-center gap-2.5 min-h-12 px-4 py-1 rounded-[8px] bg-card shadow-[var(--shadow-card)] focus-within:shadow-[inset_0_0_0_1.5px_var(--ic-ink)] transition-shadow pointer-coarse:pr-1 pointer-coarse:pl-3">
               <Plus className="h-4 w-4 text-primary shrink-0" strokeWidth={2.4} />
               <input
                 id="rike-quick"
@@ -1124,7 +1124,7 @@ export function TasksPage() {
                   >
                     {!collapsed &&
                       (sorted.length > 0 ? (
-                        <ul className="space-y-2.5">
+                        <ul className="task-list space-y-2.5">
                           {sorted.map((t) => {
                             const w =
                               viewInfo.hideToday &&

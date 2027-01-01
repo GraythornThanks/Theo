@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="celadon">
 <head>
     <meta name="referrer" content="no-referrer" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=contain" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#2BB7BA" />
+  <meta name="theme-color" content="#F2F6F3" />
   <title>Theo · 效率与私厨工作台</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -13,6 +13,11 @@
     (function () {
       try {
         var mode = localStorage.getItem('theo.theme') || localStorage.getItem('rike.theme') || 'system';
+        if (mode !== 'light' && mode !== 'dark') mode = 'system';
+        var appearance = localStorage.getItem('theo.appearance');
+        if (['celadon', 'indigo', 'yuzu', 'mint'].includes(appearance)) {
+          document.documentElement.dataset.appearance = appearance;
+        }
         var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
         var root = document.documentElement;

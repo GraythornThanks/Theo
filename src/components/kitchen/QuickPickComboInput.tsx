@@ -193,7 +193,7 @@ export function QuickPickComboInput({
                       type="button"
                       onClick={() => void onRemoveOption(item)}
                       aria-label={`移除常用项 ${item}`}
-                      className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-[#C4483E] hover:bg-[#C4483E]/12 cursor-pointer"
+                      className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-destructive hover:bg-[#C4483E]/12 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

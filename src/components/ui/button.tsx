@@ -3,20 +3,15 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-/**
- * Icemint Contour Button (DESIGN.md §4):
- * - Primary: squared 6px Teal slab (#2BB7BA), white semibold text, no shadow, active opacity 0.85
- * - Secondary: 6px white surface + 1.5px Ink outline
- * - Never pill buttons
- */
+/** Button intent and size stay stable when the device appearance changes. */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[14px] font-semibold transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 cursor-pointer",
+  "ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-[14px] font-semibold transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ic-ink)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 cursor-pointer",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:opacity-92 active:opacity-85",
         secondary:
-          "bg-card text-foreground shadow-[inset_0_0_0_1.5px_var(--ic-ink)] hover:bg-[var(--ic-hover)] active:opacity-85",
+          "bg-card text-foreground shadow-[var(--secondary-stroke)] hover:bg-[var(--ic-hover)] active:opacity-85",
         outline:
           "bg-card text-foreground border border-border hover:bg-[var(--ic-hover)]",
         ghost:
@@ -52,6 +47,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const Comp = asChild ? Slot : "button";
     return (
       <Comp
+        data-variant={variant ?? "default"}
+        data-size={size ?? "default"}
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}

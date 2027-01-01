@@ -1,0 +1,197 @@
+.settings-column { max-width: 844px; }
+.settings-column > header { min-height: 44px; }
+.appearance-settings { container: chooser / inline-size; }
+.style-heading, .style-mode, .style-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.style-heading, .style-mode { flex-wrap: wrap; }
+.appearance-settings h3 {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 650;
+  font-family: var(--display-font);
+}
+.style-heading p {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.style-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-block: 16px 18px;
+}
+.style-option { position: relative; min-width: 0; cursor: pointer; }
+.style-frame {
+  display: block;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.style-option :checked + .style-frame {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.style-option :focus-visible + .style-frame {
+  outline: 2px solid var(--ic-ink);
+  outline-offset: 4px;
+}
+.style-option:hover .style-frame { border-color: var(--primary); }
+.style-caption {
+  padding: 10px 12px 11px;
+  line-height: 1.35;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+}
+.style-caption strong { font-size: 15px; font-weight: 640; }
+.style-caption [id] { display: block; font-size: 12px; color: var(--muted-foreground); margin-top: 4px; }
+.style-check {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  margin-top: 1px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ic-ring-rest);
+  border-radius: 50%;
+}
+.style-option :checked + .style-frame .style-check {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.style-mode {
+  padding: 14px 16px;
+  background: var(--card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+.style-mode .segmented { background-color: var(--background); }
+.appearance-settings .style-heading .segmented { background-color: var(--border); }
+[data-appearance="mint"] :is(.style-heading, .style-mode) .segmented { background: transparent; }
+.style-heading button { padding-inline: 12px; }
+.style-mode button { padding-inline: 16px; }
+@container chooser (width < 664px) {
+  .style-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+@container chooser (width < 438px) {
+  .style-mode { padding: 14px; }
+  .style-mode .segmented { flex: 1 0 100%; flex-wrap: nowrap; }
+  .style-mode button { flex: 1 1 auto; padding-inline: 4px; }
+  .style-heading button { padding-inline: 10px; }
+}
+@container chooser (width < 332px) {
+  .style-heading button { padding-inline: 8px; }
+  .style-heading .segmented svg { display: none; }
+  .style-options { gap: 9px; }
+  .style-caption { padding-inline: 9px; }
+  .style-caption [id] { font-size: 11px; }
+  .style-mode { padding: 12px 10px; }
+  .style-mode button { font-size: 13px; gap: 3px; }
+}
+
+/* Tiny static examples stay independent of the active style, including in dark mode. */
+.style-sample {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: clamp(104px, 16cqi, 149px);
+  color: var(--foreground);
+  background: var(--background);
+  font: 500 11px/1.3 var(--font-sans);
+  pointer-events: none;
+}
+.style-sample > span { margin-inline: 7cqi; }
+.style-sample strong { font-family: var(--display-font); font-weight: 700; }
+.mini-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: clamp(12px, 8cqi, 17px);
+  height: clamp(35px, 23cqi, 50px);
+  margin-bottom: 4cqi;
+}
+.mini-heading > svg { height: 1.35em; width: 1.35em; color: var(--primary); }
+.mini-heading > svg[viewBox="0 0 194 116"] { height: 100%; width: 42%; }
+.mini-new, .mini-order {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: calc(var(--radius-ctl) * .52);
+  font-size: clamp(8px, 4.8cqi, 11px);
+  padding: .3em .6em;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+:is(.mini-new, .mini-order) svg { width: 1em; height: 1em; }
+.mini-tasks, .mini-recipes {
+  display: grid;
+  font-size: clamp(9px, 5.7cqi, 13px);
+  height: clamp(46px, 30cqi, 66px);
+  gap: 3cqi;
+}
+.mini-tasks > span, .mini-recipes > span {
+  display: flex;
+  align-items: center;
+  gap: 4cqi;
+  padding-inline: 5cqi;
+  background: var(--card);
+  border-radius: calc(var(--radius-card) / 2);
+  box-shadow: var(--shadow-card);
+}
+.mini-tasks time { margin-left: auto; font-size: .87em; color: var(--muted-foreground); }
+.mini-tasks i {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 1px solid var(--ic-ring-rest);
+}
+.mini-tasks :first-child > i { background: var(--primary); border: 0; }
+.mini-tasks i > svg { width: 100%; height: 100%; color: var(--primary-foreground); }
+.mini-tasks > :first-child { color: var(--muted-foreground); text-decoration: line-through; }
+.mini-recipes { grid-template-columns: 1fr 1fr; height: clamp(53px, 36cqi, 78px); }
+.mini-recipes > span {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 3.5cqi;
+  gap: 0;
+}
+.mini-recipes > span > span:not(.mini-order) { color: var(--muted-foreground); font-size: .85em; }
+.mini-order { align-self: end; color: var(--primary); background: var(--pastel-mint); }
+[data-appearance="celadon"] > .mini-tasks { gap: 0; border-radius: 7px; overflow: hidden; box-shadow: var(--shadow-card); }
+[data-appearance="celadon"] > .mini-tasks > span { border-radius: 0; box-shadow: none; }
+[data-appearance="celadon"] > .mini-tasks > span + span { border-top: 1px solid var(--border); }
+[data-appearance="indigo"] > .mini-heading { height: 2em; margin-bottom: 2cqi; }
+[data-appearance="indigo"] > :is(.mini-tasks, .mini-recipes) {
+  display: grid;
+  grid-template-columns: 1fr;
+  height: clamp(60px, 36cqi, 78px);
+  gap: 0;
+}
+[data-appearance="indigo"] > :is(.mini-tasks, .mini-recipes) > span {
+  background: transparent;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3cqi;
+  padding: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  box-shadow: none;
+}
+[data-appearance="indigo"] > .mini-tasks i { border-radius: 2px; }
+[data-appearance="indigo"] > .mini-recipes .mini-order { align-self: center; margin-left: auto; }
+[data-appearance="yuzu"] > .mini-heading { padding-left: 4cqi; background: var(--ic-band); border-radius: 10px; }
+[data-appearance="yuzu"] > .mini-heading:has(.mini-new) { background: none; padding: 0; }
+[data-appearance="yuzu"] > .mini-recipes .mini-order { align-self: stretch; }
+@container chooser (width < 664px) {
+  .style-sample { height: clamp(107px, 36cqi, 155px); }
+}

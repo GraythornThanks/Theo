@@ -163,7 +163,7 @@ export function HabitsPage() {
         </header>
 
         {/* 7-Day Week Progress Strip */}
-        <Card className="p-3 max-[380px]:px-1 sm:p-4">
+        <Card className="habit-week p-3 max-[380px]:px-1 sm:p-4">
           <div className="flex items-center gap-1 max-[380px]:gap-0 sm:gap-2">
             <Button
               variant="ghost"
@@ -216,7 +216,7 @@ export function HabitsPage() {
                       <span className={cn(
                         "absolute text-[13px] leading-none tabular-nums sm:text-[14px]",
                         isToday || isSelected || frac === 1 ? "font-bold" : "font-medium",
-                        frac === 1 ? "text-[var(--ic-ink)] dark:text-primary-foreground" : "text-foreground"
+                        frac === 1 ? "completed-day text-primary-foreground" : "text-foreground"
                       )}>
                         {dd.getDate()}
                       </span>
@@ -261,7 +261,7 @@ export function HabitsPage() {
         </div>
 
         {/* 2-Column Habit Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="habit-list grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {habits.map((h) => {
             const val = h.log[selDate] || 0;
             const done = val >= h.target;

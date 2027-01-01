@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository, ApiError, connectionMessage, isConnectionError, resolveDefaultServerOrigin, type DemoDataScope } from "@/adapters/apiRepository";
 import { deviceUnlock, eligibleOfflineAccess, recordOnlineSync } from "@/adapters/offlineAccess";
-import { applyThemeToDocument, normalizeServerOrigin, storage, SYNC_STORAGE_KEYS, workspaceScope } from "@/adapters/storage";
+import { normalizeServerOrigin, storage, SYNC_STORAGE_KEYS, workspaceScope } from "@/adapters/storage";
 import type {
   AccountUser,
   ApiTokenRecord,
@@ -249,7 +249,6 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
     },
 
     initApp: async () => {
-      applyThemeToDocument(storage.getTheme());
       const init = ++initialization;
       const attempt = ++generation;
       const token = storage.getAuthToken();

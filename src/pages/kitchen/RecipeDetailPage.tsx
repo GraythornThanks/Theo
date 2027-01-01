@@ -123,10 +123,10 @@ export function RecipeDetailPage() {
                 onClick={() => void toggleSignature(recipe.id)}
                 aria-label={recipe.isSignature ? "取消招牌" : "设为招牌"}
                 aria-pressed={Boolean(recipe.isSignature)}
-                className={recipe.isSignature ? "text-[#C4483E]" : ""}
+                className={recipe.isSignature ? "text-destructive" : ""}
               >
                 <Star
-                  className={cn("w-5 h-5", recipe.isSignature && "fill-[#C4483E]")}
+                  className={cn("w-5 h-5", recipe.isSignature && "fill-destructive")}
                   aria-hidden="true"
                 />
               </Button>
@@ -145,7 +145,7 @@ export function RecipeDetailPage() {
                 size="icon"
                 onClick={() => setConfirmDeleteOpen(true)}
                 aria-label="删除菜谱"
-                className="hover:text-[#C4483E]"
+                className="hover:text-destructive"
               >
                 <Trash2 className="w-[18px] h-[18px]" aria-hidden="true" />
               </Button>
@@ -213,7 +213,7 @@ export function RecipeDetailPage() {
             </h2>
 
             {prepBatches.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-3 gap-y-4 mb-5 items-start">
+              <div className="recipe-prep grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-3 gap-y-4 mb-5 items-start">
                 {prepBatches.map((batch) => (
                   <Bowl key={batch.id} batch={batch} index={batches.indexOf(batch)} />
                 ))}
@@ -241,7 +241,7 @@ export function RecipeDetailPage() {
                 还没写做法。
               </div>
             ) : (
-              <ol className="ic-card list-none m-0 p-2 sm:p-3 divide-y divide-border">
+              <ol className="recipe-steps ic-card list-none m-0 p-2 sm:p-3 divide-y divide-border">
                 {recipe.steps.map((step) => {
                   const segments = buildStepSegments(step);
                   return (
@@ -302,8 +302,8 @@ export function RecipeDetailPage() {
         </div>
       </div>
 
-      {/* Fixed Bottom Action Bar (desktop offsets 68px TheoRail) */}
-      <div className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
+      {/* Fixed Bottom Action Bar */}
+      <div className="fixed bottom-0 left-0 md:left-[var(--nav-width)] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-3xl mx-auto px-3 py-2.5 flex items-center gap-2.5">
           {recipe.isDraft && canEdit ? (
             <Button

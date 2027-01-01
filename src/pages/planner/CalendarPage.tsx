@@ -231,7 +231,7 @@ export function CalendarPage() {
   return (
     <div className="h-full flex flex-col overflow-hidden" {...(view === "month" ? monthSwipe : {})}>
       <span id={ignoredHint.id} hidden>{ignoredHint.text}</span>
-      <header className="flex shrink-0 items-center py-2 pl-4 pr-2 max-[420px]:px-1 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
+      <header className="calendar-head flex shrink-0 items-center py-2 pl-4 pr-2 max-[420px]:px-1 md:flex-wrap md:gap-3 md:px-6 md:pt-5 md:pb-3.5">
         {mobileHeader && view !== "month" ? (
           <h1
             className="min-w-0 flex-1"
@@ -1417,7 +1417,7 @@ function CalendarTaskList({
 }) {
   const toggleTask = usePlannerStore((s) => s.toggleTask);
   return (
-    <ul className="space-y-2">
+    <ul className="task-list space-y-2">
       {tasks.map((task) => {
         const list = listOf(task.list);
         const mark = calendarTaskMark(task);
@@ -1431,7 +1431,7 @@ function CalendarTaskList({
           <li
             key={task.id}
             className={cn(
-              "flex items-center rounded-[8px] bg-card shadow-[var(--shadow-card)]",
+              "task-entry agenda-entry flex items-center rounded-[8px] bg-card shadow-[var(--shadow-card)]",
               selId === task.id && "ic-selected"
             )}
           >

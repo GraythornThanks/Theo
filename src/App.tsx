@@ -11,7 +11,8 @@ import {
 } from "react-router-dom";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { applyThemeToDocument, storage } from "@/adapters/storage";
+import { applyThemeToDocument, storage, SYNC_STORAGE_KEYS } from "@/adapters/storage";
+import { usePlannerStore } from "@/stores/plannerStore";
 import { SyncConflictDialog } from "@/components/shell/SyncConflictDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TheoShell } from "@/components/shell/TheoShell";
@@ -162,15 +163,30 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isPublicInvite) return;
     void initApp();
+  }, [initApp, isPublicInvite]);
 
-    // Keep the page palette in sync with the SVG when the system theme changes.
+  // The device appearance also applies before sign-in and on standalone invite links.
+  useEffect(() => {
+    applyThemeToDocument(storage.getTheme());
     const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
     const syncTheme = () => {
       if (storage.getTheme() === "system") applyThemeToDocument("system");
     };
+    const syncTab = (event: StorageEvent) => {
+      if (event.key !== SYNC_STORAGE_KEYS.APPEARANCE && event.key !== SYNC_STORAGE_KEYS.THEME &&
+          event.key !== SYNC_STORAGE_KEYS.LEGACY_THEME && event.key !== null) return;
+      const theme = storage.getTheme();
+      const appearance = storage.getAppearance();
+      applyThemeToDocument(theme, appearance);
+      usePlannerStore.setState(state => ({ theme, appearance, ui: { ...state.ui, theme } }));
+    };
     scheme?.addEventListener("change", syncTheme);
-    return () => scheme?.removeEventListener("change", syncTheme);
-  }, [initApp, isPublicInvite]);
+    window.addEventListener("storage", syncTab);
+    return () => {
+      scheme?.removeEventListener("change", syncTheme);
+      window.removeEventListener("storage", syncTab);
+    };
+  }, []);
 
   // Poll only authenticated foreground views. Guest links have a separate,
   // restricted API. Never run the owner's timer on that route.

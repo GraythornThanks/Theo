@@ -181,7 +181,7 @@ function SortableBatchCard({
             type="button"
             onClick={() => removeItem(iIdx)}
             aria-label={`删除这样${isShelf ? "调料" : "用料"}`}
-            className="grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+            className="grid place-items-center w-9 h-9 rounded-[6px] shrink-0 text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -223,7 +223,7 @@ function SortableBatchCard({
             type="button"
             onClick={onRemove}
             aria-label={`删除「${groupLabel}」这组用料`}
-            className="grid place-items-center w-9 h-9 rounded-[6px] text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+            className="grid place-items-center w-9 h-9 rounded-[6px] text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
           >
             <Trash2 className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -271,7 +271,7 @@ function SortableBatchCard({
           type="button"
           onClick={onRemove}
           aria-label={`删除「${groupLabel}」这组用料`}
-          className="grid place-items-center w-8 h-8 rounded-[5px] text-foreground/75 hover:text-[#C4483E] hover:bg-card/60 cursor-pointer"
+          className="grid place-items-center w-8 h-8 rounded-[5px] text-foreground/75 hover:text-destructive hover:bg-card/60 cursor-pointer"
         >
           <Trash2 className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -439,7 +439,7 @@ function SortableStepCard({
             type="button"
             onClick={onRemove}
             aria-label={`删除第 ${index + 1} 步`}
-            className="ml-auto grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-[#C4483E] hover:bg-muted cursor-pointer"
+            className="ml-auto grid place-items-center w-8 h-8 rounded-[6px] text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
           >
             <Trash2 className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -915,11 +915,11 @@ function RecipeEditor({ edits, restored, reload }: {
               aria-pressed={isSignature}
               className={cn(
                 "h-12 w-12 shrink-0",
-                isSignature && "bg-[var(--pastel-blush)] text-[#C4483E] ic-selected",
+                isSignature && "bg-[var(--pastel-blush)] text-destructive ic-selected",
               )}
             >
               <Star
-                className={cn("w-5 h-5", isSignature && "fill-[#C4483E]")}
+                className={cn("w-5 h-5", isSignature && "fill-destructive")}
                 aria-hidden="true"
               />
             </Button>
@@ -1172,7 +1172,7 @@ function RecipeEditor({ edits, restored, reload }: {
       </div>
 
       {/* Fixed Bottom Save Bar */}
-      <div data-recipe-actions className="fixed bottom-0 left-0 md:left-[68px] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
+      <div data-recipe-actions className="fixed bottom-0 left-0 md:left-[var(--nav-width)] right-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border safe-bottom-bar">
         <div className="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-3">
           <span className="text-[12px] text-muted-foreground">
             {conflict ? "自动保存已暂停，请选择版本" : fields.title ? "编辑时自动保存" : "未填菜名时仅在本机暂存"}

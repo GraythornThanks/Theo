@@ -1,12 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * Icemint Contour Segmented Control (DESIGN.md §4):
- * Row of equal 6px-radius white-card segments with 6px gaps.
- * Resting = white card + Secondary medium label.
- * Selected = white card + 1.5px Ink inset outline + Bold foreground label.
- */
+/** Use native buttons with a visible and accessible pressed state. */
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
@@ -36,7 +31,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("inline-flex flex-wrap items-center gap-1.5", className)}
+      className={cn("segmented inline-flex flex-wrap items-center gap-1.5", className)}
     >
       {options.map((opt) => {
         const active = opt.value === value;
