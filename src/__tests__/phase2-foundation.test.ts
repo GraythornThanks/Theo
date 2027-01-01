@@ -317,7 +317,8 @@ describe("Phase 2 route guards and public routes", () => {
       )
     ).toLowerCase();
     expect(bootHtml).toContain("初始化密钥");
-    expect(bootHtml).toContain("创建主理人账号并进入");
+    expect(bootHtml).toContain("创建账号并进入");
+    expect(bootHtml).not.toContain("主理人");
     expect(bootHtml).toContain('autocomplete="new-password"');
   });
 
@@ -338,6 +339,7 @@ describe("Phase 2 route guards and public routes", () => {
     );
     expect(html).toContain("设置");
     expect(html).toContain("账号与云端同步");
+    expect(html).not.toContain("主理人");
     expect(html).not.toContain("系统账号管理");
     expect(html).not.toContain("重置口令");
     expect(html).toContain("在聚餐中分享或撤销本场链接");

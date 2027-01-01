@@ -14,7 +14,7 @@ from ..models import MealEventRecord
 from ..schemas import ActiveEventRequest, MealEventPayload, SaveEventsRequest
 from ..security import generate_id, generate_invite_token, iso_now
 from ..seed import ensure_kitchen_settings
-from ..services import AuthContext, guard_edit, serialize_event
+from ..services import AuthContext, guard_edit, normalize_ordered_dishes, serialize_event
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -27,7 +27,7 @@ def _upsert_event_record(
 ) -> MealEventRecord:
     now = iso_now()
     existing = session.get(MealEventRecord, event_id)
-    dishes = [dict(d) for d in (body.orderedDishes or []) if isinstance(d, dict)]
+    dishes = normalize_ordered_dishes(body.orderedDishes)
     meal_date = body.mealDate.strip() or date.today().isoformat()
     headcount = max(1, int(body.headcount or 4))
 
@@ -107,7 +107,12 @@ def upsert_event(
     eid = event_id.strip()
     if not eid:
         return JSONResponse(status_code=400, content={"ok": False, "message": "无效的聚餐 ID"})
-    guard_edit(session, body.ifCurrent, MealEventRecord, eid, serialize_event)
+    # An offline edit from an older client may still use the previous host label.
+    expected = body.ifCurrent
+    prior_dishes = expected.get("orderedDishes") if expected else None
+    if isinstance(prior_dishes, list) and all(isinstance(dish, dict) for dish in prior_dishes):
+        expected = {**expected, "orderedDishes": normalize_ordered_dishes(prior_dishes)}
+    guard_edit(session, expected, MealEventRecord, eid, serialize_event)
     rec = _upsert_event_record(session, eid, body)
     session.commit()
     session.refresh(rec)

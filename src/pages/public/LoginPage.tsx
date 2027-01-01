@@ -65,7 +65,7 @@ export function LoginPage() {
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.title = needsBootstrap
-        ? "初始化主理人账号 | Theo"
+        ? "初始化账号 | Theo"
         : "登录 | Theo";
     }
   }, [needsBootstrap]);
@@ -164,7 +164,7 @@ export function LoginPage() {
             <img src="/icon.svg" alt="" width={40} height={40} />
             <ScreenTitle
               bold={needsBootstrap ? "初始化" : "Theo"}
-              light={needsBootstrap ? " 主理人空间" : undefined}
+              light={needsBootstrap ? " 李娃的空间" : undefined}
               className="text-[22px] sm:text-[24px]"
             />
           </div>
@@ -173,7 +173,7 @@ export function LoginPage() {
 
           {needsBootstrap && (
             <p className="text-[13.5px] text-muted-foreground max-w-[340px]">
-              首次使用，请输入部署时设置的初始化密钥，创建唯一的主理人账号。
+              首次使用，请输入部署时设置的初始化密钥，为李娃创建登录账号。
             </p>
           )}
         </div>
@@ -233,7 +233,7 @@ export function LoginPage() {
                   htmlFor="theo-bootstrap-username"
                   className="block text-[12.5px] font-medium text-muted-foreground"
                 >
-                  主理人账号
+                  登录账号
                 </label>
                 <input
                   id="theo-bootstrap-username"
@@ -301,7 +301,7 @@ export function LoginPage() {
                 size="slab"
                 disabled={loading || savingOrigin}
               >
-                {loading ? "正在初始化..." : "创建主理人账号并进入"}
+                {loading ? "正在初始化..." : "创建账号并进入"}
               </Button>
             </form>
           ) : (

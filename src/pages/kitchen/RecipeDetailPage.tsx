@@ -79,7 +79,7 @@ export function RecipeDetailPage() {
       navigate("/events");
       return;
     }
-    const status = await addDishToEvent(recipe.id, "主理人");
+    const status = await addDishToEvent(recipe.id);
     if (status === "locked") {
       toast("当前聚餐已截单", "error");
       return;

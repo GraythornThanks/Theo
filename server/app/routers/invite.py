@@ -12,7 +12,7 @@ from ..deps import get_session
 from ..models.kitchen import MealEventRecord, RecipeRecord
 from ..schemas import InviteOrderRequest, InviteTabooRequest
 from ..security import iso_now
-from ..services import normalize_string_list
+from ..services import HOST_ALIASES, normalize_ordered_dishes, normalize_string_list
 
 router = APIRouter(prefix="/api/invite", tags=["invite"])
 
@@ -74,9 +74,9 @@ def _menu_event(event: MealEventRecord, recipe_ids: set[str]) -> dict:
             {
                 "recipeId": dish["recipeId"],
                 "portions": dish.get("portions") or 1,
-                "orderedBy": dish.get("orderedBy") or "主理人",
+                "orderedBy": dish["orderedBy"],
             }
-            for dish in event.ordered_dishes or []
+            for dish in normalize_ordered_dishes(event.ordered_dishes)
             if dish.get("recipeId") in recipe_ids
         ],
     }
@@ -129,15 +129,15 @@ def mutate_invite_order(body: InviteOrderRequest, session: Session = Depends(get
     if body.recipeId not in recipe_ids:
         raise HTTPException(400, "这道菜暂不可点")
     diner = body.orderedBy
-    if diner in ("李娃", "主理人"):
+    if diner in HOST_ALIASES:
         raise HTTPException(400, "请换一个昵称")
 
-    dishes = [dict(d) for d in (event.ordered_dishes or [])]
+    dishes = normalize_ordered_dishes(event.ordered_dishes)
     dish = next((d for d in dishes if d.get("recipeId") == body.recipeId), None)
     if dish is None:
         dishes.append({"recipeId": body.recipeId, "portions": 1, "orderedBy": diner})
     else:
-        names = normalize_string_list((dish.get("orderedBy") or "主理人").split("、"))
+        names = dish["orderedBy"].split("、")
         if diner in names:
             names.remove(diner)
         else:

@@ -290,6 +290,20 @@ def serialize_recipe(recipe: RecipeRecord) -> dict[str, Any]:
     return payload
 
 
+HOST_NAME = "李娃"
+HOST_ALIASES = (HOST_NAME, "主理人")
+
+
+def normalize_ordered_dishes(dishes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Resolve the old host label per diner, including orders seconded by guests."""
+    result = []
+    for dish in dishes or []:
+        diners = str(dish.get("orderedBy") or "").split("、")
+        names = normalize_string_list([HOST_NAME if name.strip() in HOST_ALIASES else name for name in diners])
+        result.append({**dish, "orderedBy": "、".join(names) or HOST_NAME})
+    return result
+
+
 def serialize_event(evt: MealEventRecord) -> dict[str, Any]:
     return {
         "id": evt.id,
@@ -298,7 +312,7 @@ def serialize_event(evt: MealEventRecord) -> dict[str, Any]:
         "mealDate": evt.meal_date,
         "mealSlot": evt.meal_slot,
         "headcount": evt.headcount,
-        "orderedDishes": list(evt.ordered_dishes or []),
+        "orderedDishes": normalize_ordered_dishes(evt.ordered_dishes),
         "inviteActive": bool(evt.invite_token),
         "guestTaboos": list(evt.guest_taboos or []),
         "status": evt.status,

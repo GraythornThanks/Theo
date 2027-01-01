@@ -467,6 +467,17 @@ describe("Phase 4 Kitchen Core Engines", () => {
 });
 
 describe("Phase 4 API Repository & Kitchen Stores", () => {
+  it("credits 李娃 from either ordering action and keeps guests distinct", async () => {
+    const kitchen = useKitchenStore.getState();
+    await kitchen.addDishToEvent("fish");
+    await kitchen.toggleDishInActiveEvent("soup");
+    await kitchen.addDishToEvent("rice", "小林");
+    const orders = () => kitchen.getActiveEvent()?.orderedDishes.map(dish => dish.orderedBy);
+    expect(orders()).toEqual(["李娃", "李娃", "小林"]);
+    await kitchen.updateDishOrderInfo("fish", { orderedBy: "小林、主理人、李娃、李娃同学" });
+    expect(orders()).toEqual(["小林、李娃、李娃同学", "李娃", "小林"]);
+  });
+
   it("rechecks starch requirements on shelf edits, put-away and reload without hiding manual purchases", async () => {
     const recipe = makeSampleRecipe({
       ingredientBowls: [{ id: "b", name: "用料", items: ["淀粉 2勺", "玉米淀粉 3勺"] }],
@@ -744,13 +755,13 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
     const html = renderToStaticMarkup(
       React.createElement(OrderedDishList, {
         recipes: [recipe],
-        dishes: [{ ...dish, orderedBy: "小林、阿明" }],
+        dishes: [{ ...dish, orderedBy: "小林、阿明、主理人" }],
       }),
     );
     expect(html).toContain(recipe.title);
     expect(html).toContain("中辣");
     expect(html).toContain("2 份");
-    expect(html).toContain("小林、阿明");
+    expect(html).toContain("小林、阿明、李娃点的");
     expect(html).not.toContain("少放点油");
     expect(html).not.toContain("碗备菜");
     const empty = renderToStaticMarkup(
@@ -769,6 +780,8 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
       ),
     );
     expect(eventsHtml).toContain("周六老友小聚");
+    expect(eventsHtml).toContain("李娃点的");
+    expect(eventsHtml).not.toContain("主理人");
     expect(eventsHtml).toContain("碰到了朋友的忌口");
     expect(eventsHtml).toContain("生成买菜清单");
     expect(eventsHtml).toContain("去选菜");
@@ -925,7 +938,7 @@ describe("Phase 4 Kitchen & Settings Pages SSR Rendering", () => {
         React.createElement(InvitePage),
       ),
     );
-    expect(inviteHtml).toContain("Theo 私房厨房");
+    expect(inviteHtml).toContain("李娃私厨");
     expect(inviteHtml).not.toContain('aria-label="主导航"');
   });
 });

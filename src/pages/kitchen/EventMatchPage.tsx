@@ -169,7 +169,7 @@ export function EventMatchPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      const status = await toggleDishInActiveEvent(r.id, "主理人");
+                      const status = await toggleDishInActiveEvent(r.id);
                       if (status === "locked") toast("这个聚餐已截单，不能再改菜", "error");
                     }}
                     aria-pressed={selected}

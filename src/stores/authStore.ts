@@ -147,7 +147,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
   // snapshot with a login response taken before the pending writes.
   async function acceptLogin(payload: SpaceSnapshotPayload) {
     if (!payload.authenticated || payload.role !== "owner" || payload.user?.role !== "owner" || !payload.token) {
-      throw new Error("仅主理人可访问这个空间");
+      throw new Error("只有李娃可以访问这个空间");
     }
     apiRepository.detachSyncQueue();
     storage.setAuthToken(payload.token);
@@ -216,7 +216,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
 
     hydrateFromSnapshot: (payload) => {
       if (!payload.authenticated || payload.role !== "owner" || payload.user?.role !== "owner") {
-        throw new Error("仅主理人可访问这个空间");
+        throw new Error("只有李娃可以访问这个空间");
       }
       if (payload.token) {
         storage.setAuthToken(payload.token);
@@ -348,7 +348,7 @@ const authStoreApi = createStore<AuthStoreState>((set, get) => {
       try {
         const payload = await apiRepository.bootstrapOwner(params);
         await acceptLogin(payload);
-        toast({ message: `欢迎，${payload.user.username}！主理人账号已初始化`, tone: "success" });
+        toast({ message: `欢迎，${payload.user.username}！账号已初始化`, tone: "success" });
         return payload;
       } finally {
         set({ loading: false, initialized: true });

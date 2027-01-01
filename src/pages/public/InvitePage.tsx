@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { formatOrderers, isHostName } from "@/core/kitchen/diners";
 import { formatMealDate } from "@/core/kitchen/formatDate";
 import { cn } from "@/lib/utils";
 import { toast } from "@/stores/toastStore";
@@ -28,7 +29,8 @@ export function InvitePage() {
   const eventId = searchParams.get("eventId") || "";
   const token = searchParams.get("token") || "";
 
-  const initialNick = storage.getInviteNickname();
+  const savedNick = storage.getInviteNickname();
+  const initialNick = isHostName(savedNick) || savedNick.includes("、") ? "" : savedNick;
   const completeLink = Boolean(token && eventId);
 
   const [loading, setLoading] = useState(completeLink);
@@ -59,7 +61,7 @@ export function InvitePage() {
     try {
       const res = await apiRepository.enterInvite(token, eventId);
       if (!res.ok) {
-        setErrorMsg(res.message || "该聚餐邀约链接已失效，请联系主理人获取最新链接");
+        setErrorMsg(res.message || "点菜链接已失效，请联系李娃获取新链接");
         return;
       }
       setEvent(res.event || null);
@@ -75,7 +77,7 @@ export function InvitePage() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "该聚餐邀约链接已失效，请联系主理人获取最新链接",
+          : "点菜链接已失效，请联系李娃获取新链接",
       );
     } finally {
       setBusy(false);
@@ -90,7 +92,7 @@ export function InvitePage() {
   const orderedMap = useMemo(() => {
     const m = new Map<string, OrderedDish>();
     for (const d of event?.orderedDishes || []) {
-      m.set(d.recipeId, d);
+      m.set(d.recipeId, { ...d, orderedBy: formatOrderers(d.orderedBy) });
     }
     return m;
   }, [event]);
@@ -108,10 +110,7 @@ export function InvitePage() {
 
   const isOrderedByMe = (dish?: OrderedDish) => {
     if (!dish || !nickname.trim()) return false;
-    return dish.orderedBy
-      .split("、")
-      .map((s) => s.trim())
-      .includes(nickname.trim());
+    return dish.orderedBy.split("、").includes(nickname);
   };
 
   const handleTapOrder = async (recipeId: string) => {
@@ -159,7 +158,7 @@ export function InvitePage() {
       }
       setTabooInput("");
       setTabooOpen(false);
-      toast("主理人已经收到你的忌口", "success");
+      toast("李娃已收到你的忌口", "success");
     } catch (err) {
       if (err instanceof ApiError && [404, 409].includes(err.status)) {
         setTabooOpen(false);
@@ -198,7 +197,7 @@ export function InvitePage() {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
         {loading ? (
           <div className="py-24 text-center">
-            <p className="text-[22px] font-semibold text-foreground m-0">Theo 私房厨房</p>
+            <p className="text-[22px] font-semibold text-foreground m-0">李娃私厨</p>
             <p className="text-[13.5px] text-muted-foreground mt-2">正在打开点菜菜单…</p>
           </div>
         ) : errorMsg ? (
@@ -239,10 +238,10 @@ export function InvitePage() {
                         <>
                           {formatMealDate(event.mealDate)} {event.mealSlot}
                           <span className="mx-2 opacity-50">·</span>
-                          {!isOpen ? "主理人已截单，菜单不能再改" : finished ? "截单前可加菜" : "正在点菜"}
+                          {!isOpen ? "李娃已截单，菜单不能再改" : finished ? "截单前可加菜" : "正在点菜"}
                         </>
                       ) : (
-                        "选好直接点，立即同步给主理人"
+                        "选好直接点，立即同步给李娃"
                       )}
                     </p>
                   </div>
@@ -464,15 +463,17 @@ export function InvitePage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!nickname.trim()) {
-                toast("填一个昵称，主理人才知道是谁点的");
+              const name = String(new FormData(e.currentTarget).get("nickname") || "").trim();
+              if (!name) {
+                toast("填个昵称，方便李娃知道是谁点的");
                 return;
               }
-              if (nickname.includes("、") || ["主理人", "李娃"].includes(nickname.trim())) {
-                toast("请换一个昵称，不能包含顿号或使用主理人的名字");
+              if (name.includes("、") || isHostName(name)) {
+                toast(name.includes("、") ? "昵称里不能用顿号" : "这个昵称已保留，请换一个");
                 return;
               }
-              storage.setInviteNickname(nickname);
+              setNickname(name);
+              storage.setInviteNickname(name);
               setNicknameModalOpen(false);
             }}
             className="flex flex-col gap-3"
@@ -480,8 +481,8 @@ export function InvitePage() {
             <input
               type="text"
               maxLength={32}
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
+              name="nickname"
+              defaultValue={nickname}
               placeholder="你的昵称"
               aria-label="你的昵称"
               autoFocus
@@ -519,7 +520,7 @@ export function InvitePage() {
             />
             <p className="text-[12.5px] text-muted-foreground m-0">仅李娃可查看本场忌口。</p>
             <Button type="submit" className="w-full h-11">
-              告诉主理人
+              告诉李娃
             </Button>
           </form>
         </DialogContent>

@@ -541,8 +541,7 @@ export function SettingsPage() {
                 账号与云端同步
               </h2>
               <p className="text-[12.5px] text-muted-foreground m-0 mt-0.5">
-                {user?.username || "未登录"}（主理人 ·{" "}
-                {authType === "api_token" ? "访问令牌" : "会话登录"}）
+                {user?.username || "未登录"}（{authType === "api_token" ? "访问令牌" : "会话登录"}）
               </p>
             </div>
             <Button

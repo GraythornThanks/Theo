@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sqlmodel import Session
+
+from app.models import MealEventRecord
 from tests.conftest import bootstrap_owner, make_client
 
 
@@ -173,6 +176,7 @@ def test_kitchen_recipes_events_fk_cascade_fridge_and_transactional_restock(tmp_
             },
         )
         assert evt.status_code == 200
+        assert evt.json()["event"]["orderedDishes"][0]["orderedBy"] == "李娃"
         assert client.put("/api/events/active", headers=headers, json={"activeEventId": "evt-banquet-9"}).status_code == 200
 
         prep_task = client.put(
@@ -391,7 +395,7 @@ def test_only_explicitly_shared_gathering_is_visible(tmp_path: Path):
         assert guest["event"]["id"] == "one"
         assert set(guest["event"]) == {"id", "title", "mealSlot", "mealDate", "orderedDishes", "status"}
         assert guest["event"]["orderedDishes"] == [
-            {"recipeId": "fish", "orderedBy": "主理人", "portions": 1}
+            {"recipeId": "fish", "orderedBy": "李娃", "portions": 1}
         ]
         assert guest["tags"] == ["fish"]
         assert guest["recipes"] == [{
@@ -400,6 +404,34 @@ def test_only_explicitly_shared_gathering_is_visible(tmp_path: Path):
         }]
         assert token not in client.get("/api/space/snapshot", headers=owner).text
         assert client.get("/api/events", headers={"Authorization": "Bearer " + token}).status_code == 401
+
+
+def test_legacy_orderers_survive_offline_edits_and_guest_seconds(tmp_path: Path):
+    with make_client(tmp_path, seed_demo=False) as client:
+        owner, _ = bootstrap_owner(client)
+        url = "/api/events/dinner"
+        client.put(url, headers=owner, json={"title": "晚餐"}).raise_for_status()
+        client.put("/api/recipes/soup", headers=owner, json={"title": "汤"}).raise_for_status()
+        token = client.post(url + "/invite", headers=owner).json()["inviteToken"]
+        old = {"recipeId": "soup", "orderedBy": "主理人、小林、李娃", "note": "少盐"}
+        with Session(client.app.state.engine) as db:
+            event = db.get(MealEventRecord, "dinner")
+            event.ordered_dishes = [old]
+            db.commit()
+
+        snapshot = client.get("/api/space/snapshot", headers=owner).json()
+        assert snapshot["events"][0]["orderedDishes"] == [{**old, "orderedBy": "李娃、小林"}]
+        menu = client.get("/api/invite?eventId=dinner", headers={"X-Invite-Token": token}).json()
+        assert menu["event"]["orderedDishes"][0]["orderedBy"] == "李娃、小林"
+        edit = {"ifCurrent": {"orderedDishes": [old]}, "orderedDishes": [{**old, "portions": 2}]}
+        client.put(url, headers=owner, json=edit).raise_for_status()
+        guest = {"eventId": "dinner", "inviteToken": token, "recipeId": "soup", "orderedBy": "阿明"}
+        menu = client.post("/api/invite/orders", json=guest).json()
+        assert menu["event"]["orderedDishes"][0]["orderedBy"] == "李娃、小林、阿明"
+        edit["ifCurrent"]["orderedDishes"] = edit["orderedDishes"]
+        assert client.put(url, headers=owner, json=edit).status_code == 409
+        menu = client.post("/api/invite/orders", json=guest).json()
+        assert menu["event"]["orderedDishes"] == [{"recipeId": "soup", "portions": 2, "orderedBy": "李娃、小林"}]
 
 
 def test_invite_guest_actions_are_scoped_and_revocable(tmp_path: Path):
@@ -428,6 +460,7 @@ def test_invite_guest_actions_are_scoped_and_revocable(tmp_path: Path):
         assert order(eventId="other").status_code == report("other").status_code == 404
         assert order(recipeId="draft").status_code == order(recipeId="missing").status_code == 400
         assert order(orderedBy="主理人").status_code == 400
+        assert order(orderedBy="李娃").status_code == 400
         assert order(op="removeDish").status_code == order(op="updateNote").status_code == 422
         assert order(portions=9).status_code == 422
         assert order().json()["event"]["orderedDishes"][0]["orderedBy"] == "小红"

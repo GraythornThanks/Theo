@@ -5,6 +5,7 @@ import { storage } from "@/adapters/storage";
 import { resolvePublicOrigin } from "@/adapters/updater";
 import { previewShopping, shoppingDiff, sameShoppingRow, withManualAmount, type ShoppingChange } from "@/core/kitchen/shoppingPlan";
 import { shoppingAddition } from "@/core/kitchen/aggregator";
+import { formatOrderers } from "@/core/kitchen/diners";
 import {
   AISLE_ORDER,
   classifyShoppingMisc,
@@ -547,7 +548,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     }
   },
 
-  addDishToEvent: async (recipeId, orderedBy = "主理人", note) => {
+  addDishToEvent: async (recipeId, orderedBy, note) => {
     let evt = get().getActiveEvent();
     if (!evt) {
       evt = await get().createEvent({ title: "本场聚餐" });
@@ -557,7 +558,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
 
     const nextDishes: OrderedDish[] = [
       ...evt.orderedDishes,
-      { recipeId, portions: 1, orderedBy, note: note?.trim() || undefined },
+      { recipeId, portions: 1, orderedBy: formatOrderers(orderedBy), note: note?.trim() || undefined },
     ];
     const updated: MealEvent = {
       ...evt,
@@ -568,7 +569,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     return "added";
   },
 
-  toggleDishInActiveEvent: async (recipeId, orderedBy = "主理人") => {
+  toggleDishInActiveEvent: async (recipeId, orderedBy) => {
     let evt = get().getActiveEvent();
     if (!evt) {
       evt = await get().createEvent({ title: "本场聚餐" });
@@ -577,7 +578,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
     const exists = evt.orderedDishes.some((d) => d.recipeId === recipeId);
     const nextDishes = exists
       ? evt.orderedDishes.filter((d) => d.recipeId !== recipeId)
-      : [...evt.orderedDishes, { recipeId, portions: 1, orderedBy }];
+      : [...evt.orderedDishes, { recipeId, portions: 1, orderedBy: formatOrderers(orderedBy) }];
     const updated: MealEvent = {
       ...evt,
       orderedDishes: nextDishes,
@@ -606,7 +607,7 @@ const kitchenStoreApi = createStore<KitchenStoreState>((set, get) => ({
         ? {
             ...d,
             ...(patch.orderedBy !== undefined
-              ? { orderedBy: patch.orderedBy.trim() || d.orderedBy }
+              ? { orderedBy: formatOrderers(patch.orderedBy.trim() || d.orderedBy) }
               : {}),
             ...(patch.note !== undefined ? { note: patch.note.trim() || undefined } : {}),
           }

@@ -19,6 +19,7 @@ from .models import (
     User,
 )
 from .security import iso_now
+from .services import HOST_NAME
 
 FRIDGE_ZONES: tuple[str, ...] = ("冷藏", "冷冻", "常温")
 
@@ -275,8 +276,8 @@ def _build_demo_kitchen_records(
         headcount=4,
         status="open",
         ordered_dishes=[
-            {"recipeId": "demo-zhuhou-brisket", "portions": 1, "orderedBy": "主理人"},
-            {"recipeId": "demo-stirfry-beef", "portions": 1, "orderedBy": "主理人", "note": "微辣"},
+            {"recipeId": "demo-zhuhou-brisket", "portions": 1, "orderedBy": HOST_NAME},
+            {"recipeId": "demo-stirfry-beef", "portions": 1, "orderedBy": HOST_NAME, "note": "微辣"},
         ],
         sort_order=0,
         created_at=_day_offset(0),

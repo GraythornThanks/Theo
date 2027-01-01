@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ScreenTitle } from "@/components/ui/screen-title";
+import { formatOrderers } from "@/core/kitchen/diners";
 import { formatMealDate } from "@/core/kitchen/formatDate";
 import type { TabooConflict } from "@/core/kitchen/taboo";
 import { cn } from "@/lib/utils";
@@ -151,7 +152,8 @@ export function EventsPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [noteBase, setNoteBase] = useState("");
   const currentDish = activeEvent?.orderedDishes.find(dish => dish.recipeId === editingNoteId);
-  const noteVersion = JSON.stringify([activeEvent?.id, currentDish?.orderedBy, currentDish?.note || ""]);
+  const currentOrderers = currentDish ? formatOrderers(currentDish.orderedBy) : "";
+  const noteVersion = JSON.stringify([activeEvent?.id, currentOrderers, currentDish?.note || ""]);
   const noteChanged = noteBase !== noteVersion || activeEvent?.status !== "open";
   const [noteDraft, setNoteDraft] = useState("");
   const [ordererDraft, setOrdererDraft] = useState("");
@@ -366,6 +368,7 @@ export function EventsPage() {
                   <ul className="list-none m-0 p-0 divide-y divide-border">
                     {activeEvent.orderedDishes.map((dish) => {
                       const recipe = recipeMap.get(dish.recipeId);
+                      const orderers = formatOrderers(dish.orderedBy);
                       const conflict = tabooSummary.find((c) => c.recipeId === dish.recipeId);
                       const warning = conflict && tabooStyle[conflict.hits.some(h => h.level === "confirmed") ? "confirmed" : "review"];
                       const editable = activeEvent.status === "open";
@@ -392,7 +395,7 @@ export function EventsPage() {
                               )}
                             </div>
                             <div className="text-[12.5px] text-muted-foreground mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                              <span>{dish.orderedBy} 点的</span>
+                              <span>{orderers}点的</span>
                               {dish.note && (
                                 <span className="text-foreground">“{dish.note}”</span>
                               )}
@@ -401,8 +404,8 @@ export function EventsPage() {
                                   type="button"
                                   onClick={() => {
                                     setEditingNoteId(dish.recipeId);
-                                    setNoteBase(JSON.stringify([activeEvent.id, dish.orderedBy, dish.note || ""]));
-                                    setOrdererDraft(dish.orderedBy);
+                                    setNoteBase(JSON.stringify([activeEvent.id, orderers, dish.note || ""]));
+                                    setOrdererDraft(orderers);
                                     setNoteDraft(dish.note || "");
                                   }}
                                   className="text-primary font-semibold cursor-pointer hover:underline"
@@ -750,7 +753,7 @@ export function EventsPage() {
                 {currentDish && activeEvent?.status === "open" && (
                   <Button type="button" variant="outline" size="sm" onClick={() => {
                     setNoteBase(noteVersion);
-                    setOrdererDraft(currentDish.orderedBy);
+                    setOrdererDraft(currentOrderers);
                     setNoteDraft(currentDish.note || "");
                   }}>载入最新备注</Button>
                 )}

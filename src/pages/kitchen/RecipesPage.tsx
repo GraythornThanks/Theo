@@ -90,7 +90,7 @@ export function RecipesPage() {
   };
 
   const handleQuickOrder = async (recipeId: string, title: string) => {
-    const status = await toggleDishInActiveEvent(recipeId, "主理人");
+    const status = await toggleDishInActiveEvent(recipeId);
     if (status === "locked") {
       toast("当前聚餐已截单锁定", "error");
       return;

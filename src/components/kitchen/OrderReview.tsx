@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { formatOrderers } from "@/core/kitchen/diners";
 import type { InviteEvent, OrderedDish, Recipe } from "@/types/kitchen";
 import { RecipeSpice } from "./RecipeSpice";
 
@@ -31,7 +32,7 @@ export function OrderedDishList({ dishes, recipes }: { dishes: OrderedDish[]; re
                 <span className="text-[16px] font-semibold leading-snug">{recipe?.title || dish.recipeId}</span>
                 <RecipeSpice level={recipe?.spiceLevel} />
               </div>
-              <div className="mt-1 text-[13px] text-muted-foreground">{dish.orderedBy} 点的</div>
+              <div className="mt-1 text-[13px] text-muted-foreground">{formatOrderers(dish.orderedBy)}点的</div>
             </div>
             <span className="shrink-0 text-[14px] font-semibold tabular-nums">{dish.portions || 1} 份</span>
           </li>
