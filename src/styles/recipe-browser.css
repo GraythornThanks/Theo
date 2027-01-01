@@ -1,0 +1,157 @@
+/* Mouse users keep the horizontally scrollable strip and its two arrow buttons. */
+.category-strip :is([aria-pressed], .category-manage) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--radius-ctl);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+.category-strip [aria-pressed=false] { box-shadow: var(--shadow-card); }
+.category-strip [aria-pressed=true] { color: var(--foreground); font-weight: 600; }
+.category-strip .category-manage { border: 1px dashed var(--border); }
+.category-strip button:hover { color: var(--foreground); }
+
+/* Let both lists use the space below search. Only very short screens need to scroll the header. */
+.recipe-scroll:has(.recipe-split) { padding-bottom: 0; }
+.recipe-catalog:has(> .recipe-split) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.recipe-catalog:has(> .recipe-split) > :not(.recipe-split) { flex-shrink: 0; }
+/* Keep the scrollport itself above the fixed order bar, even when the header overflows. */
+.recipe-match:has(.recipe-split) { height: calc(100% - 76px - env(safe-area-inset-bottom, 0px)); }
+.invite-menu:has(> .recipe-split) {
+  height: calc(100dvh - 76px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+.recipe-split {
+  display: grid;
+  flex: 1;
+  min-height: min(11rem, 50dvh);
+  grid-template-columns: clamp(6.5rem, 28vw, 7.5rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 6px;
+  margin-inline: -6px;
+  padding-bottom: 5px;
+}
+.category-results, .category-sidebar {
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+}
+.category-results::-webkit-scrollbar, .category-sidebar::-webkit-scrollbar { display: none; }
+.category-results { padding: 1px 4px 12px; }
+.category-results .category-summary {
+  flex-wrap: wrap;
+  gap: 0 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.category-results .category-summary button { min-height: 36px; }
+.category-sidebar {
+  align-self: start;
+  max-height: 100%;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  color: var(--muted-foreground);
+  scroll-padding-block-start: 46px;
+}
+.category-sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  text-align: left;
+  cursor: pointer;
+}
+.category-sidebar button:focus-visible { outline-offset: -3px; }
+.category-sidebar .category-all, .category-sidebar .category-manage {
+  width: 100%;
+  justify-content: center;
+}
+.category-sidebar .category-all {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.category-sidebar .category-manage { border-top: 1px solid var(--border); }
+.category-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.category-choice button { padding: 6px 0 6px 9px; }
+.category-choice button > span { min-width: 0; }
+.category-sidebar .category-all[aria-pressed=true],
+.category-choice[data-selected=true] {
+  background: var(--ic-band);
+  color: var(--foreground);
+  box-shadow: inset 3px 0 var(--primary);
+  font-weight: 600;
+}
+.category-check {
+  display: grid;
+  position: relative;
+  place-items: center;
+}
+.category-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.category-check > span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ic-ring-rest);
+  border-radius: 5px;
+}
+.category-check input:checked + span {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.category-check input:focus-visible + span {
+  outline: 2px solid var(--ic-ink);
+  outline-offset: 2px;
+}
+
+/* Keep both columns usable in landscape and when the keyboard reduces the viewport. */
+@media (max-height: 480px) and (min-width: 520px) {
+  .recipe-catalog:has(> .recipe-split) > header { margin-bottom: 8px; }
+  .recipe-catalog:has(> .recipe-split) > search { margin-bottom: 6px; }
+  .recipe-library:has(> .recipe-split) > search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .recipe-library:has(> .recipe-split) > search > div { margin-bottom: 0; }
+  .recipe-library:has(> .recipe-split) .recipe-views button { padding-inline: 8px; }
+  .invite-menu:has(> .recipe-split) .meal-header { padding-block: 8px; }
+  .invite-menu:has(> .recipe-split) .meal-header > div:last-child > svg { display: none; }
+}
+
+/* The results column needs room for a dish name and a separate order action. */
+@container recipes (width < 330px) {
+  .recipes-grid { grid-template-columns: minmax(0, 1fr); }
+  :root[data-appearance="indigo"] .recipe-tile:has(.recipe-photo, .ui-button) { flex-wrap: wrap; }
+  :root[data-appearance="indigo"] .recipe-tile:has(.recipe-photo, .ui-button) .recipe-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}

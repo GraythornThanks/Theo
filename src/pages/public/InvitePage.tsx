@@ -5,7 +5,7 @@ import { apiRepository, ApiError } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
-import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
+import { RecipeBrowser } from "@/components/kitchen/RecipeBrowser";
 import { MenuDishMeta } from "@/components/kitchen/MenuDishMeta";
 import { OrderedDishList, OrderReview } from "@/components/kitchen/OrderReview";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatOrderers, isHostName } from "@/core/kitchen/diners";
 import { formatMealDate } from "@/core/kitchen/formatDate";
+import { filterMenu } from "@/core/kitchen/recipeCategories";
 import { cn } from "@/lib/utils";
 import { toast } from "@/stores/toastStore";
 import type { InviteEvent, OrderedDish, InviteRecipe } from "@/types/kitchen";
@@ -45,7 +46,7 @@ export function InvitePage() {
 
   const [nickname, setNickname] = useState(initialNick);
   const [nicknameModalOpen, setNicknameModalOpen] = useState(!initialNick && completeLink);
-  const [selectedTag, setSelectedTag] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
   const [previewRecipe, setPreviewRecipe] = useState<InviteRecipe | null>(null);
 
@@ -67,7 +68,10 @@ export function InvitePage() {
       setEvent(res.event || null);
       setRecipes(res.recipes);
       setTags(res.tags || []);
-      setSelectedTag(tag => res.tags?.includes(tag) ? tag : "");
+      setSelectedTags(current => {
+        const available = current.filter(tag => res.tags?.includes(tag));
+        return available.length === current.length ? current : available;
+      });
       setPreviewRecipe(current => res.recipes.find(r => r.id === current?.id) ?? null);
     } catch (err) {
       if (review && !(err instanceof ApiError && err.status === 404)) {
@@ -97,16 +101,10 @@ export function InvitePage() {
     return m;
   }, [event]);
 
-  const filteredRecipes = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    return recipes.filter((r) => {
-      if (selectedTag && !r.tags.includes(selectedTag)) return false;
-      if (!q) return true;
-      return (
-        r.title.toLowerCase().includes(q) || r.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  }, [recipes, selectedTag, keyword]);
+  const filteredRecipes = useMemo(
+    () => filterMenu(recipes, selectedTags, keyword),
+    [recipes, selectedTags, keyword],
+  );
 
   const isOrderedByMe = (dish?: OrderedDish) => {
     if (!dish || !nickname.trim()) return false;
@@ -185,7 +183,7 @@ export function InvitePage() {
 
   const addMore = () => {
     setKeyword("");
-    setSelectedTag("");
+    setSelectedTags([]);
     if (finished) showOrderSummary(false);
     else window.scrollTo(0, 0);
   };
@@ -194,7 +192,7 @@ export function InvitePage() {
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+      <div className="recipe-catalog invite-menu max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
         {loading ? (
           <div className="py-24 text-center">
             <p className="text-[22px] font-semibold text-foreground m-0">李娃私厨</p>
@@ -278,7 +276,6 @@ export function InvitePage() {
               </section>
             ) : (
               <>
-                {/* Search & Single-Row Category Filters */}
                 <search className="block mb-4">
                   <div className="flex items-center gap-2 mb-2.5">
                     <div className="relative flex-1 min-w-0">
@@ -318,127 +315,99 @@ export function InvitePage() {
                       <RefreshCw className="w-4 h-4" aria-hidden="true" />
                     </Button>
                   </div>
-
-                  <RecipeCategoryBar>
-                    <button
-                      type="button"
-                      aria-pressed={!selectedTag}
-                      onClick={() => setSelectedTag("")}
-                      className={cn(
-                        "shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-[6px] text-[13px] cursor-pointer transition-colors",
-                        !selectedTag
-                          ? "bg-card text-foreground font-semibold ic-selected"
-                          : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-                      )}
-                    >
-                      全部 <span className="tabular-nums opacity-70">{recipes.length}</span>
-                    </button>
-                    {tags.map((t) => {
-                      const active = selectedTag === t;
-                      return (
-                        <button
-                          key={t}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setSelectedTag(active ? "" : t)}
-                          className={cn(
-                            "shrink-0 h-8 px-3 rounded-[6px] text-[13px] cursor-pointer transition-colors",
-                            active
-                              ? "bg-[var(--pastel-mint)] text-foreground font-semibold ic-selected"
-                              : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-                          )}
-                        >
-                          {t}
-                        </button>
-                      );
-                    })}
-                  </RecipeCategoryBar>
                 </search>
 
-                {/* Dish Grid */}
-                {filteredRecipes.length === 0 ? (
-                  <div className="ic-card py-12 text-center text-[13.5px] text-muted-foreground">
-                    没有找到这道菜，换个词试试。
-                  </div>
-                ) : (
-                  <div className="recipes-grid-container">
-                    <div className="recipes-grid">
-                      {filteredRecipes.map((r) => {
-                        const dish = orderedMap.get(r.id);
-                        const mine = isOrderedByMe(dish);
-                        return (
-                          <article
-                            key={r.id}
-                            className={cn(
-                              "ic-card flex flex-col overflow-hidden",
-                              mine && "ic-selected",
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setPreviewRecipe(r)}
-                              className="text-left flex-1 flex flex-col cursor-pointer"
-                            >
-                              {r.coverImage && (
-                                <RecipeCover
-                                  src={r.coverImage}
-                                  invite={{ eventId, token }}
-                                  alt=""
-                                  loading="lazy"
-                                  className="w-full aspect-[4/3] object-cover"
-                                />
-                              )}
-                              <span className="block w-full px-3.5 pt-3 pb-2.5 flex-1">
-                                <h2 className="text-[16px] font-semibold leading-snug text-foreground m-0">
-                                  {r.title}
-                                </h2>
-                                <MenuDishMeta recipe={r} />
-                                {dish && (
-                                  <span className="block mt-1.5 text-[12px] text-primary font-semibold truncate">
-                                    已点：{dish.orderedBy}
-                                  </span>
-                                )}
-                              </span>
-                            </button>
-
-                            {isOpen && (
-                              <div className="px-2.5 pb-2.5">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleTapOrder(r.id)}
-                                  aria-pressed={mine}
-                                  className={cn(
-                                    "w-full h-9 rounded-[6px] text-[13px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors",
-                                    mine
-                                      ? "bg-primary text-primary-foreground"
-                                      : dish
-                                        ? "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground"
-                                        : "bg-muted text-foreground hover:bg-primary hover:text-primary-foreground",
-                                  )}
-                                >
-                                  {mine ? (
-                                    <>
-                                      <Check className="w-4 h-4" aria-hidden="true" />
-                                      <span>我点了</span>
-                                    </>
-                                  ) : dish ? (
-                                    <span>+1 附议</span>
-                                  ) : (
-                                    <>
-                                      <Plus className="w-4 h-4" aria-hidden="true" />
-                                      <span>点这道</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
+                <RecipeBrowser
+                  tags={tags}
+                  selectedTags={selectedTags}
+                  keyword={keyword}
+                  total={recipes.length}
+                  onChange={next => setSelectedTags(next)}
+                >
+                  {filteredRecipes.length === 0 ? (
+                    <div className="ic-card py-12 text-center text-[13.5px] text-muted-foreground">
+                      没有找到这道菜，换个分类或搜索词试试。
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="recipes-grid-container">
+                      <div className="recipes-grid">
+                        {filteredRecipes.map((r) => {
+                          const dish = orderedMap.get(r.id);
+                          const mine = isOrderedByMe(dish);
+                          return (
+                            <article
+                              key={r.id}
+                              className={cn(
+                                "ic-card flex flex-col overflow-hidden",
+                                mine && "ic-selected",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewRecipe(r)}
+                                className="text-left flex-1 flex flex-col cursor-pointer"
+                              >
+                                {r.coverImage && (
+                                  <RecipeCover
+                                    src={r.coverImage}
+                                    invite={{ eventId, token }}
+                                    alt=""
+                                    loading="lazy"
+                                    className="w-full aspect-[4/3] object-cover"
+                                  />
+                                )}
+                                <span className="block w-full px-3.5 pt-3 pb-2.5 flex-1">
+                                  <h2 className="text-[16px] font-semibold leading-snug text-foreground m-0">
+                                    {r.title}
+                                  </h2>
+                                  <MenuDishMeta recipe={r} />
+                                  {dish && (
+                                    <span className="block mt-1.5 text-[12px] text-primary font-semibold truncate">
+                                      已点：{dish.orderedBy}
+                                    </span>
+                                  )}
+                                </span>
+                              </button>
+
+                              {isOpen && (
+                                <div className="px-2.5 pb-2.5">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleTapOrder(r.id)}
+                                    aria-pressed={mine}
+                                    className={cn(
+                                      "w-full h-9 rounded-[6px] text-[13px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors",
+                                      mine
+                                        ? "bg-primary text-primary-foreground"
+                                        : dish
+                                          ? "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground"
+                                          : "bg-muted text-foreground hover:bg-primary hover:text-primary-foreground",
+                                    )}
+                                  >
+                                    {mine ? (
+                                      <>
+                                        <Check className="w-4 h-4" aria-hidden="true" />
+                                        <span>我点了</span>
+                                      </>
+                                    ) : dish ? (
+                                      <span>+1 附议</span>
+                                    ) : (
+                                      <>
+                                        <Plus className="w-4 h-4" aria-hidden="true" />
+                                        <span>点这道</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </RecipeBrowser>
                 <OrderReview
                   event={event}
                   recipes={recipes}

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { apiRepository } from "@/adapters/apiRepository";
 import { storage } from "@/adapters/storage";
+import { matchesSelectedTags } from "@/core/kitchen/recipeCategories";
 import { isPendingRecipe } from "@/core/kitchen/recipeIdeas";
 import { INITIAL_RECIPE_TAGS, normalizeIngredient } from "@/core/kitchen/dict/ingredients";
 import type { Recipe, SpaceSnapshotPayload } from "@/types/kitchen";
@@ -9,11 +10,6 @@ import { toast } from "./toastStore";
 
 export function recipeEdits() {
   return storage.recipeEdits(apiRepository.resolveServerOrigin());
-}
-
-export function matchesSelectedTags(recipeTags: string[], selectedTags: string[]): boolean {
-  if (selectedTags.length === 0) return true;
-  return selectedTags.every((tag) => recipeTags.includes(tag));
 }
 
 type RecipeFilter = "completed" | "ideas" | "draft";
@@ -40,10 +36,7 @@ interface RecipeStoreState {
   setActiveTag: (tag: string) => void;
   setOnlySignature: (val: boolean) => void;
   setShowDrafts: (val: boolean) => void;
-  handleSignatureClick: () => void;
-  toggleSignatureCheck: () => void;
-  handleTagClick: (tag: string) => void;
-  toggleTagCheck: (tag: string) => void;
+  setCategoryFilters: (tags: string[], onlySignature: boolean) => void;
   clearFilters: () => void;
 
   getById: (id: string) => Recipe | undefined;
@@ -103,47 +96,13 @@ const recipeStoreApi = createStore<RecipeStoreState>((set, get) => ({
     set({ statusFilter, showDrafts: statusFilter === "draft" }),
   setKeyword: (keyword) => set({ keyword, searchQuery: keyword }),
   setSearchQuery: (q) => set({ keyword: q, searchQuery: q }),
-  setActiveTag: (tag) =>
-    set({
-      activeTag: tag,
-      selectedFilterTags: tag ? [tag] : [],
-      onlySignature: false,
-    }),
+  setActiveTag: (tag) => get().setCategoryFilters(tag ? [tag] : [], false),
   setOnlySignature: (onlySignature) => set({ onlySignature }),
   setShowDrafts: (showDrafts) =>
     set({ showDrafts, statusFilter: showDrafts ? "draft" : "completed" }),
 
-  handleSignatureClick: () => {
-    const { onlySignature, selectedFilterTags } = get();
-    if (onlySignature && selectedFilterTags.length === 0) {
-      set({ onlySignature: false });
-    } else {
-      set({ selectedFilterTags: [], activeTag: "", onlySignature: true });
-    }
-  },
-
-  toggleSignatureCheck: () => {
-    set((s) => ({ onlySignature: !s.onlySignature }));
-  },
-
-  handleTagClick: (tag) => {
-    const { onlySignature, selectedFilterTags } = get();
-    if (!onlySignature && selectedFilterTags.length === 1 && selectedFilterTags[0] === tag) {
-      set({ selectedFilterTags: [], activeTag: "" });
-    } else {
-      set({ onlySignature: false, selectedFilterTags: [tag], activeTag: tag });
-    }
-  },
-
-  toggleTagCheck: (tag) => {
-    set((s) => {
-      const exists = s.selectedFilterTags.includes(tag);
-      const next = exists
-        ? s.selectedFilterTags.filter((t) => t !== tag)
-        : [...s.selectedFilterTags, tag];
-      return { selectedFilterTags: next, activeTag: next[0] ?? "" };
-    });
-  },
+  setCategoryFilters: (selectedFilterTags, onlySignature) =>
+    set({ selectedFilterTags, activeTag: selectedFilterTags[0] ?? "", onlySignature }),
 
   clearFilters: () =>
     set({

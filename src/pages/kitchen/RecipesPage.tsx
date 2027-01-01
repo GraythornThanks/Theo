@@ -8,14 +8,13 @@ import {
   Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Star,
   X,
 } from "lucide-react";
 import { RecipeIdeas } from "@/components/kitchen/RecipeIdeas";
 import { isPendingRecipe } from "@/core/kitchen/recipeIdeas";
 import { RecipeCover } from "@/components/kitchen/RecipeCover";
-import { RecipeCategoryBar } from "@/components/kitchen/RecipeCategoryBar";
+import { RecipeBrowser } from "@/components/kitchen/RecipeBrowser";
 import { ContourDrawing } from "@/components/contour/ContourDrawing";
 import { BowlGlyphs } from "@/components/kitchen/Bowls";
 import { RecipeSpice } from "@/components/kitchen/RecipeSpice";
@@ -47,8 +46,7 @@ export function RecipesPage() {
   const onlySignature = useRecipeStore((s) => s.onlySignature);
   const setStatusFilter = useRecipeStore((s) => s.setStatusFilter);
   const setKeyword = useRecipeStore((s) => s.setKeyword);
-  const toggleSignatureCheck = useRecipeStore((s) => s.toggleSignatureCheck);
-  const toggleTagCheck = useRecipeStore((s) => s.toggleTagCheck);
+  const setCategoryFilters = useRecipeStore((s) => s.setCategoryFilters);
   const clearFilters = useRecipeStore((s) => s.clearFilters);
   const getAllIngredientTags = useRecipeStore((s) => s.getAllIngredientTags);
   const getVisibleRecipes = useRecipeStore((s) => s.getVisibleRecipes);
@@ -104,8 +102,8 @@ export function RecipesPage() {
   const totalInView = statusFilter === "draft" ? draftCount : completedCount;
 
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-10">
-      <div className="recipe-library max-w-5xl mx-auto">
+    <div className="recipe-scroll h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-10">
+      <div className="recipe-catalog recipe-library max-w-5xl mx-auto">
         {/* Masthead */}
         <header className="flex items-center justify-between gap-2 mb-4">
           <ScreenTitle bold="私房" light="菜本" />
@@ -145,7 +143,7 @@ export function RecipesPage() {
           </div>
         </header>
 
-        {/* Search & Single-Row Category Filters */}
+        {/* Search and cookbook views */}
         <search className="block mb-3">
           <div className="relative mb-2.5">
             <Search
@@ -191,233 +189,179 @@ export function RecipesPage() {
               </button>
             ))}
           </div>
-
-          {!ideas && <div className="mt-2 sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-1 bg-background/95 backdrop-blur-xs">
-            <RecipeCategoryBar label="按分类筛选，可多选">
-              <button
-                type="button"
-                aria-pressed={noFilter}
-                onClick={clearFilters}
-                className={cn(
-                  "shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-[6px] text-[13px] font-medium cursor-pointer transition-colors",
-                  noFilter
-                    ? "bg-card text-foreground font-semibold ic-selected"
-                    : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-                )}
-              >
-                全部
-              </button>
-              <button
-                type="button"
-                aria-pressed={onlySignature}
-                onClick={toggleSignatureCheck}
-                className={cn(
-                  "shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-[6px] text-[13px] font-medium cursor-pointer transition-colors",
-                  onlySignature
-                    ? "bg-[var(--pastel-blush)] text-foreground font-semibold ic-selected"
-                    : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-                )}
-              >
-                <Star
-                  className={cn(
-                    "w-3.5 h-3.5",
-                    onlySignature ? "fill-destructive text-destructive" : "text-destructive",
-                  )}
-                  aria-hidden="true"
-                />
-                <span>招牌</span>
-              </button>
-              {allTags.map((tag) => {
-                const active = selectedFilterTags.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleTagCheck(tag)}
-                    className={cn(
-                      "shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-[6px] text-[13px] font-medium cursor-pointer transition-colors",
-                      active
-                        ? "bg-[var(--pastel-mint)] text-foreground font-semibold ic-selected"
-                        : "bg-card text-muted-foreground hover:text-foreground shadow-[var(--shadow-card)]",
-                    )}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => navigate("/tags")}
-                className="shrink-0 inline-flex items-center gap-1 h-8 px-3 rounded-[6px] border border-dashed border-border text-[13px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/60 cursor-pointer transition-colors"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>管理分类</span>
-              </button>
-            </RecipeCategoryBar>
-          </div>}
         </search>
 
         {ideas ? (
           <RecipeIdeas visible={visibleRecipes} adding={addingIdea} setAdding={setAddingIdea} />
-        ) : <>
-        {(!noFilter || keyword) && (
-          <div className="mb-3 flex items-center justify-between gap-2 text-[13px]">
-            <p className="m-0 text-muted-foreground tabular-nums">
-              找到 <strong className="text-foreground">{visibleRecipes.length}</strong> / {totalInView} 道
-            </p>
-            <button type="button" onClick={clearFilters} className="cursor-pointer px-1 font-semibold text-primary">
-              清空筛选
-            </button>
-          </div>
-        )}
+        ) : (
+          <RecipeBrowser
+            key={statusFilter}
+            tags={allTags}
+            selectedTags={selectedFilterTags}
+            signature={onlySignature}
+            keyword={keyword}
+            onChange={setCategoryFilters}
+            onClearAll={clearFilters}
+            onManage={() => navigate("/tags")}
+          >
+            {(!noFilter || keyword) && (
+              <div className="category-summary mb-3 flex items-center justify-between gap-2 text-[13px]">
+                <p role="status" className="m-0 text-muted-foreground tabular-nums">
+                  找到 <strong className="text-foreground">{visibleRecipes.length}</strong> / {totalInView} 道
+                </p>
+                <button type="button" onClick={clearFilters} className="cursor-pointer px-1 font-semibold text-primary">
+                  清空筛选
+                </button>
+              </div>
+            )}
 
-        {/* Container-Query Recipe Grid */}
-        <section className="recipes-grid-container" aria-label="菜谱列表">
-          {visibleRecipes.length === 0 ? (
-            <div className="ic-card py-12 px-6 flex flex-col items-center justify-center text-center">
-              <ContourDrawing variant="cookbook" className="w-40 h-28 mb-3" />
-              <p className="text-[17px] font-semibold text-foreground m-0">
-                {statusFilter === "draft"
-                  ? "草稿箱是空的"
-                  : recipes.length === 0
-                    ? "菜本还没有菜谱"
-                    : "没有找到匹配的菜"}
-              </p>
-              <p className="text-[13px] text-muted-foreground mt-1.5 mb-4 max-w-xs">
-                {statusFilter === "draft"
-                  ? "填好菜名就会出现在这里。还没填菜名的内容，点「新建」可在本机继续写。"
-                  : recipes.length === 0
-                    ? "点击右上角「新建」记下第一道拿手菜，或直接粘贴菜谱文本自动拆解。"
-                    : "换个分类，或者清空搜索词再试试。"}
-              </p>
-              {selectedFilterTags.length > 0 || onlySignature || keyword ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    clearFilters();
-                    setKeyword("");
-                  }}
-                >
-                  显示全部菜谱
-                </Button>
+            {/* Container-Query Recipe Grid */}
+            <section className="recipes-grid-container" aria-label="菜谱列表">
+              {visibleRecipes.length === 0 ? (
+                <div className="ic-card py-12 px-6 flex flex-col items-center justify-center text-center">
+                  <ContourDrawing variant="cookbook" className="w-40 h-28 mb-3" />
+                  <p className="text-[17px] font-semibold text-foreground m-0">
+                    {statusFilter === "draft"
+                      ? "草稿箱是空的"
+                      : recipes.length === 0
+                        ? "菜本还没有菜谱"
+                        : "没有找到匹配的菜"}
+                  </p>
+                  <p className="text-[13px] text-muted-foreground mt-1.5 mb-4 max-w-xs">
+                    {statusFilter === "draft"
+                      ? "填好菜名就会出现在这里。还没填菜名的内容，点「新建」可在本机继续写。"
+                      : recipes.length === 0
+                        ? "点击右上角「新建」记下第一道拿手菜，或直接粘贴菜谱文本自动拆解。"
+                        : "换个分类，或者清空搜索词再试试。"}
+                  </p>
+                  {selectedFilterTags.length > 0 || onlySignature || keyword ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        clearFilters();
+                        setKeyword("");
+                      }}
+                    >
+                      显示全部菜谱
+                    </Button>
+                  ) : (
+                    <Button type="button" onClick={() => navigate("/recipes/new")}>
+                      <Plus className="w-4 h-4" />
+                      新建菜谱
+                    </Button>
+                  )}
+                </div>
               ) : (
-                <Button type="button" onClick={() => navigate("/recipes/new")}>
-                  <Plus className="w-4 h-4" />
-                  新建菜谱
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="recipes-grid">
-              {visibleRecipes.map((r) => {
-                const bowls = countPrepBowls(r.ingredientBowls || []);
-                const isOrdered = orderedSet.has(r.id);
-                const coverSrc = r.coverImage;
+                <div className="recipes-grid">
+                  {visibleRecipes.map((r) => {
+                    const bowls = countPrepBowls(r.ingredientBowls || []);
+                    const isOrdered = orderedSet.has(r.id);
+                    const coverSrc = r.coverImage;
 
-                return (
-                  <article
-                    key={r.id}
-                    className={cn(
-                      "recipe-tile ic-card card-stretched flex flex-col overflow-hidden transition-shadow hover:shadow-[var(--shadow-card-hover)]",
-                      isOrdered && "ic-selected",
-                    )}
-                  >
-                    {coverSrc && (
-                      <RecipeCover
-                        src={coverSrc}
-                        alt=""
-                        loading="lazy"
-                        className="recipe-photo w-full aspect-[4/3] object-cover"
-                      />
-                    )}
-                    <div className="recipe-copy flex-1 flex flex-col p-3.5 pb-14">
-                      <div className="recipe-flags flex flex-wrap items-center gap-1.5 mb-1 min-h-[18px]">
-                        {r.isSignature && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
-                            <Star className="w-3 h-3 fill-current" aria-hidden="true" />
-                            招牌
-                          </span>
+                    return (
+                      <article
+                        key={r.id}
+                        className={cn(
+                          "recipe-tile ic-card card-stretched flex flex-col overflow-hidden transition-shadow hover:shadow-[var(--shadow-card-hover)]",
+                          isOrdered && "ic-selected",
                         )}
-                        {r.isDraft && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-cream)] text-foreground text-[11px] font-semibold">
-                            草稿
-                          </span>
+                      >
+                        {coverSrc && (
+                          <RecipeCover
+                            src={coverSrc}
+                            alt=""
+                            loading="lazy"
+                            className="recipe-photo w-full aspect-[4/3] object-cover"
+                          />
                         )}
-                        {!r.isDraft && !isOnGuestMenu(r) && (
-                          <span className="inline-flex items-center gap-1 rounded-[5px] bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                            <EyeOff className="size-3" aria-hidden="true" />
-                            点菜页隐藏
-                          </span>
-                        )}
-                        <RecipeSpice level={r.spiceLevel} compact />
-                      </div>
+                        <div className="recipe-copy flex-1 flex flex-col p-3.5 pb-14">
+                          <div className="recipe-flags flex flex-wrap items-center gap-1.5 mb-1 min-h-[18px]">
+                            {r.isSignature && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-blush)] text-[#B83B32] dark:text-[#F89C94] text-[11px] font-semibold">
+                                <Star className="w-3 h-3 fill-current" aria-hidden="true" />
+                                招牌
+                              </span>
+                            )}
+                            {r.isDraft && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--pastel-cream)] text-foreground text-[11px] font-semibold">
+                                草稿
+                              </span>
+                            )}
+                            {!r.isDraft && !isOnGuestMenu(r) && (
+                              <span className="inline-flex items-center gap-1 rounded-[5px] bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                <EyeOff className="size-3" aria-hidden="true" />
+                                点菜页隐藏
+                              </span>
+                            )}
+                            <RecipeSpice level={r.spiceLevel} compact />
+                          </div>
 
-                      <h2 className="m-0 text-[16.5px] font-semibold leading-snug text-foreground">
-                        <Link to={`/recipes/${r.id}${r.isDraft && r.idea ? "/edit" : ""}`} className="card-link">
-                          {r.title}
-                        </Link>
-                      </h2>
+                          <h2 className="m-0 text-[16.5px] font-semibold leading-snug text-foreground">
+                            <Link to={`/recipes/${r.id}${r.isDraft && r.idea ? "/edit" : ""}`} className="card-link">
+                              {r.title}
+                            </Link>
+                          </h2>
 
-                      <div className="mt-1.5 text-[12px] text-muted-foreground truncate tabular-nums">
-                        {r.steps.length} 步
-                        {(r.isDraft || compact) && bowls > 0 && <span className="ml-2">{bowls} 碗</span>}
-                        {compact && !r.isDraft && !bowls && <span className="ml-2">只用调料</span>}
-                        {r.tags.length > 0 && (
-                          <span className="ml-2">{r.tags.slice(0, 3).join(" · ")}</span>
-                        )}
-                      </div>
-                    </div>
+                          <div className="mt-1.5 text-[12px] text-muted-foreground truncate tabular-nums">
+                            {r.steps.length} 步
+                            {(r.isDraft || compact) && bowls > 0 && <span className="ml-2">{bowls} 碗</span>}
+                            {compact && !r.isDraft && !bowls && <span className="ml-2">只用调料</span>}
+                            {r.tags.length > 0 && (
+                              <span className="ml-2">{r.tags.slice(0, 3).join(" · ")}</span>
+                            )}
+                          </div>
+                        </div>
 
-                    <div className="recipe-actions absolute left-3.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 pointer-events-none">
-                      {r.isDraft ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          className="card-action pointer-events-auto w-full"
-                          onClick={() => navigate(`/recipes/${r.id}/edit`)}
-                        >
-                          <Pencil className="size-3.5" aria-hidden="true" />
-                          继续编辑
-                        </Button>
-                      ) : (
-                        <>
-                          {!compact && (
-                            <span className="flex items-center text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
-                              {bowls > 0 ? <BowlGlyphs count={bowls} className="text-primary" /> : "只用调料"}
-                            </span>
+                        <div className="recipe-actions absolute left-3.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                          {r.isDraft ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="card-action pointer-events-auto w-full"
+                              onClick={() => navigate(`/recipes/${r.id}/edit`)}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              继续编辑
+                            </Button>
+                          ) : (
+                            <>
+                              {!compact && (
+                                <span className="flex items-center text-[12px] text-muted-foreground tabular-nums whitespace-nowrap min-w-0">
+                                  {bowls > 0 ? <BowlGlyphs count={bowls} className="text-primary" /> : "只用调料"}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleQuickOrder(r.id, r.title)}
+                                aria-pressed={isOrdered}
+                                aria-label={isOrdered ? `从聚餐移出 ${r.title}` : `点 ${r.title}`}
+                                className={cn(
+                                  "order-button card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
+                                  isOrdered
+                                    ? "bg-primary text-primary-foreground"
+                                    : "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground",
+                                )}
+                              >
+                                {isOrdered ? (
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                <span>{isOrdered ? "已点" : "点菜"}</span>
+                              </button>
+                            </>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => void handleQuickOrder(r.id, r.title)}
-                            aria-pressed={isOrdered}
-                            aria-label={isOrdered ? `从聚餐移出 ${r.title}` : `点 ${r.title}`}
-                            className={cn(
-                              "order-button card-action pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors",
-                              isOrdered
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-[var(--pastel-mint)] text-foreground hover:bg-primary hover:text-primary-foreground",
-                            )}
-                          >
-                            {isOrdered ? (
-                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                            <span>{isOrdered ? "已点" : "点菜"}</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-        </>}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </RecipeBrowser>
+        )}
       </div>
 
       {/* Random Dish Modal */}
